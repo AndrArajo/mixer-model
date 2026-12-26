@@ -378,3 +378,172 @@ fn nunca_grava_por_cima() {
     assert_eq!(fs::read(mtl).unwrap(), b"meu");
     assert_eq!(fs::read_dir(&p.0).unwrap().count(), 7);
 }
+
+#[test]
+fn ply_com_todo_tipo_de_numero() {
+    let p = Pasta::nova("ply-tipos");
+    // Um elemento de fora, com um campo de cada tipo, vem antes e é pulado.
+    let tipos = [
+        "char", "uint8", "short", "ushort", "int32", "uint", "float32", "double",
+    ];
+    let extra: String = (0..8)
+        .map(|i| format!("property {} e{i}\n", tipos[i]))
+        .collect();
+    let cabecalho = |f: &str| {
+        format!(
+            "ply\nformat {f} 1.0\nelement camera 1\n{extra}element vertex 3\nproperty short x\n\
+             property short y\nproperty short z\nproperty list uchar uchar lixo\nproperty uchar green\n\
+             property ushort nada\nelement face 1\nproperty uchar grupo\n\
+             property list uchar ushort vertex_indices\nend_header\n"
+        )
+    };
+    let mut b = cabecalho("binary_little_endian").into_bytes();
+    b.push(1);
+    b.push(2);
+    b.extend(3_i16.to_le_bytes());
+    b.extend(4_u16.to_le_bytes());
+    b.extend(5_i32.to_le_bytes());
+    b.extend(6_u32.to_le_bytes());
+    b.extend(7_f32.to_le_bytes());
+    b.extend(8_f64.to_le_bytes());
+    for v in [[0_i16, 0, 0], [-5, 0, 0], [0, 300, 0]] {
+        v.iter().for_each(|c| b.extend(c.to_le_bytes()));
+        b.extend([2, 9, 9, 51, 0, 0]);
+    }
+    b.extend([7, 3, 0, 0, 1, 0, 2, 0]);
+    let m = ler(&p.com("t.ply", &b)).objetos.remove(0).malha;
+    assert_eq!(m.posicoes, [[0.0; 3], [-5.0, 0.0, 0.0], [0.0, 300.0, 0.0]]);
+    assert_eq!(
+        (m.triangulos, m.cor[0]),
+        (vec![[0, 1, 2]], [255, 51, 255, 255])
+    );
+
+    let texto = cabecalho("ascii")
+        + "1 2 3 4 5 6 7 8\n0 0 0 2 9 9 51 0\n-5 0 0 0 51 0\n0 300 0 1 9 51 0\n7 3 0 1 2\n";
+    let t = ler(&p.com("a.ply", texto)).objetos.remove(0).malha;
+    assert_eq!(t.posicoes, m.posicoes);
+}
+
+#[test]
+fn ply_estragado_e_recusado() {
+    let p = Pasta::nova("ply-ruim");
+    let bom = "ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\n\
+               property float z\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n\
+               0 0 0\n1 0 0\n0 1 0\n3 0 1 2\n";
+    assert!(arquivos::ler(&p.com("bom.ply", bom), None).is_ok());
+    for (de, para, diz) in [
+        ("ply", "plx", "não é um arquivo PLY"),
+        ("end_header", "fim", "cabeçalho sem fim"),
+        (
+            "format ascii",
+            "format morse",
+            "formato \"morse\" desconhecido",
+        ),
+        (
+            "property float x",
+            "property texto x",
+            "tipo texto desconhecido",
+        ),
+        (
+            "property float x",
+            "property float",
+            "não entendi: property float",
+        ),
+        (
+            "element vertex 3",
+            "element vertex tres",
+            "quantidade inválida",
+        ),
+        ("element vertex 3\n", "", "propriedade sem elemento"),
+        (
+            "0 1 0\n",
+            "0 um 0\n",
+            "vertex 2: arquivo cortado ou número inválido",
+        ),
+        ("3 0 1 2", "3 0 1", "face 0: arquivo cortado"),
+        (
+            "3 0 1 2",
+            "3 0 1 -2",
+            "face 0: arquivo cortado ou número inválido",
+        ),
+        (
+            "3 0 1 2",
+            "3 0 1 1.5",
+            "face 0: arquivo cortado ou número inválido",
+        ),
+        ("3 0 1 2", "0", "face 0: arquivo cortado"),
+        ("3 0 1 2", "3 0 1 9", "usa vértice que não existe"),
+        ("3 0 1 2", "2 0 1", "não tem nenhum triângulo"),
+    ] {
+        let ruim = p.com("r.ply", bom.replacen(de, para, 1));
+        let e = arquivos::ler(&ruim, None).unwrap_err();
+        assert!(e.contains(diz), "{para}: {e}");
+    }
+    let mut b = bom.as_bytes().to_vec();
+    b.push(0xff);
+    let e = arquivos::ler(&p.com("r.ply", b), None).unwrap_err();
+    assert!(e.contains("texto inválido"), "{e}");
+}
+
+#[test]
+fn formato_que_nao_existe_e_eixo_que_nao_cabe() {
+    let p = Pasta::nova("formato");
+    let cena = Cena::de("x", formas::cubo(1.0));
+    let e = arquivos::gravar(&cena, &p.0.join("x.fbx")).unwrap_err();
+    assert!(e.contains("só gravo"), "{e}");
+    assert!(
+        arquivos::ler(&p.com("x.fbx", ""), None)
+            .unwrap_err()
+            .contains("só leio")
+    );
+    assert!(
+        arquivos::ler(&p.0.join("sem_nada"), None)
+            .unwrap_err()
+            .contains("só leio")
+    );
+    let a = p.0.join("x.mixer");
+    arquivos::gravar(&cena, &a).unwrap();
+    let e = arquivos::ler(&a, Some(Cima::Y)).unwrap_err();
+    assert!(e.contains("já diz qual eixo"), "{e}");
+    // Pasta que não existe: não sobra arquivo pela metade.
+    assert!(arquivos::gravar(&cena, &p.0.join("falta/x.stl")).is_err());
+    assert!(!p.0.join("falta").exists());
+}
+
+#[test]
+fn obj_com_nomes_e_material_dificeis() {
+    let p = Pasta::nova("obj-nomes");
+    let mut cena = completa();
+    // Dois materiais com o mesmo nome, um sem nome e as duas peças com a mesma imagem.
+    for (m, nome) in cena.materiais.iter_mut().zip(["tinta  azul", "tinta azul"]) {
+        m.nome = nome.into();
+        m.imagem = Some(0);
+    }
+    cena.materiais.push(Material::novo(" "));
+    let a = p.0.join("com espaço.obj");
+    arquivos::gravar(&cena, &a).unwrap();
+    let nomes: Vec<String> = ler(&a).materiais.into_iter().map(|m| m.nome).collect();
+    assert_eq!(nomes, ["tinta_azul", "tinta_azul_1", "_2"]);
+    assert!(p.0.join("com_espaço.mtl").exists());
+
+    p.com(
+        "t.mtl",
+        "Kd 1 1 1\nnewmtl a\nKd 2 0.5 x\nKd 2 0.5 0\nd 0.5\nmap_Kd falta.png\nbump b.png\nNs 3\n",
+    );
+    let texto =
+        "mtllib t.mtl\nv 0 0 0\nv 1 0 0\nv 1 2 0\nusemtl a\nf 1 2 3\nusemtl nova\nf 3 2 1\n";
+    let l = arquivos::ler(&p.com("t.obj", texto), None).unwrap();
+    assert_eq!(l.cena.materiais[0].cor, [1.0, 0.5, 0.0, 0.5]);
+    assert_eq!(
+        (l.cena.materiais.len(), l.avisos.len()),
+        (2, 2),
+        "{:?}",
+        l.avisos
+    );
+    // Imagem que não é PNG nem JPEG não tem extensão para usar.
+    cena.imagens[0].dados = b"GIF89a".to_vec();
+    for nome in ["x.obj", "x.glb"] {
+        assert!(arquivos::gravar(&cena, &p.0.join(nome)).is_err(), "{nome}");
+        assert!(!p.0.join(nome).exists());
+    }
+}

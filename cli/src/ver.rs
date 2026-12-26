@@ -94,6 +94,9 @@ pub fn render(args: &[&str]) -> Result<String, String> {
             grade: !o.tem("sem-grade"),
         };
         let colunas = o.numero("colunas")?.unwrap_or(3);
+        if colunas == 0 {
+            return Err("--colunas precisa ser 1 ou mais".into());
+        }
         let t = painel(
             &f,
             &cameras,
@@ -243,7 +246,7 @@ fn pintura(
             texto.push(format!(
                 "{:.2}% dos vértices mudaram mais de 0,01 mm; de {:.3} para dentro a {:.3} mm para fora{}",
                 100.0 * mudou as f64 / total.max(1) as f64,
-                -vale().fold(0.0, f32::min),
+                vale().fold(0.0, f32::min).abs(),
                 vale().fold(0.0, f32::max),
                 match total - vale().count() {
                     0 => String::new(),

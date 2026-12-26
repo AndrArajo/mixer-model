@@ -1,5 +1,7 @@
 //! O que os testes do motor e do comando dividem.
 
+#![allow(dead_code)] // cada grupo usa só uma parte
+
 use glam::{DAffine3, DQuat, DVec3};
 use motor::Cena;
 use serde_json::json;

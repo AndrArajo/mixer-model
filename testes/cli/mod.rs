@@ -19,6 +19,11 @@ fn mover(mut m: Malha, d: [f32; 3]) -> Malha {
     m
 }
 
+fn virar(mut m: Malha) -> Malha {
+    m.triangulos.iter_mut().for_each(|t| t.swap(1, 2));
+    m
+}
+
 /// Grava a cena na pasta do teste e devolve o caminho em texto.
 fn gravar(p: &Pasta, nome: &str, cena: &Cena) -> String {
     let a = p.em(nome);

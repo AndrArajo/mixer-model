@@ -3,9 +3,15 @@
 use glam::DVec3;
 use motor::{
     Arvore, Camera, Cena, Corte, Imagem, Malha, Material, VISTAS,
+    analise::Detalhe,
+    defeitos::cruzamentos,
     desenho::{Desenhista, Pedido, Pintura, Referencia},
-    formas::{cubo, esfera, juntar},
-    mapas::gravar_mapas,
+    formas::{chapa_fina, cubo, duas_esferas, esfera, juntar, malha_furada},
+    impressao::Perfil,
+    mapas::{
+        cores_de_diferenca, cores_de_espessura, cores_de_problemas, escala_da_diferenca,
+        gravar_mapas, legenda_de_diferenca, legenda_de_espessura, legenda_de_problemas,
+    },
     olhar::{Visto, angulo, olhar},
     tela::{Tela, montar},
 };
@@ -478,4 +484,180 @@ fn angulo_entre_tres_pontos() {
     let a = angulo(DVec3::X, DVec3::ZERO, DVec3::new(1.0, 1.0, 0.0)).unwrap();
     assert!((a - 45.0).abs() < 1e-12);
     assert_eq!(angulo(DVec3::X, DVec3::X, DVec3::Y), None);
+}
+
+#[test]
+fn camera_diz_o_nome_e_o_tamanho_da_vista() {
+    let mut caixa = cubo(10.0);
+    caixa.posicoes.iter_mut().for_each(|p| p[2] *= 3.0);
+    let cena = Cena::de("Caixa", caixa);
+    let frente = Camera::da_vista("frente", DVec3::ZERO).unwrap();
+    assert_eq!(frente.titulo(), "FRENTE");
+    let [largura, altura] = frente.tamanho_visto(&cena);
+    assert!((largura - 10.0).abs() < 1e-6 && (altura - 30.0).abs() < 1e-6);
+    let livre = Camera::nova("direcao", DVec3::new(1.0, 1.0, 0.0), DVec3::ZERO).unwrap();
+    assert_eq!(livre.titulo(), "DIREÇÃO LIVRE");
+    // De canto se vê a diagonal.
+    assert!((livre.tamanho_visto(&cena)[0] - 200.0_f64.sqrt()).abs() < 1e-6);
+    assert!(Camera::nova("direcao", DVec3::ZERO, DVec3::ZERO).is_err());
+    // Cena sem nada não tem o que enquadrar, e não vira conta inválida.
+    let mut c = frente.clone();
+    c.enquadrar(&Cena::default(), 90, 60, None);
+    assert_eq!((c.largura, c.altura, c.centro), (90, 60, frente.centro));
+}
+
+#[test]
+fn atras_do_olho_nao_aparece() {
+    let mut c = camera("frente", &bola());
+    c.enquadrar(&bola(), 100, 100, Some(40.0));
+    let olho = c.raio(50.0, 50.0).0;
+    assert!(c.projetar(olho - DVec3::from(c.frente)).is_none());
+    assert!(c.projetar(olho + DVec3::from(c.frente)).is_some());
+}
+
+#[test]
+fn cada_faixa_de_espessura_tem_a_sua_cor() {
+    let p = Perfil::de("fdm").unwrap(); // mínimo 1,2 e recomendado 1,6
+    let c = cores_de_espessura(&[0.3, 1.4, 1.6, 9.0, f32::INFINITY], &p);
+    let legenda = legenda_de_espessura(&p);
+    assert_eq!(
+        (c[0], c[1], c[2], c[3]),
+        (legenda[0].0, legenda[1].0, legenda[2].0, legenda[3].0)
+    );
+    assert_eq!(c[3], c[4], "sem medida é o mesmo que grosso");
+    let textos: Vec<_> = legenda.iter().map(|l| l.1.as_str()).collect();
+    assert_eq!(
+        textos,
+        [
+            "menos de 1.2 mm",
+            "1.2 a 1.6 mm",
+            "mais de 1.6 mm",
+            "mais de 4.8 mm"
+        ]
+    );
+}
+
+#[test]
+fn diferenca_cresce_em_vermelho_e_encolhe_em_azul() {
+    let c = cores_de_diferenca(&[0.0, 0.5, -0.5, 9.0, 0.05], 0.5);
+    let [fora, igual, dentro] = [0, 1, 2].map(|i| legenda_de_diferenca(0.5)[i].0);
+    assert_eq!((c[0], c[1], c[2], c[3]), (igual, fora, dentro, fora));
+    assert!(c[4] != igual && c[4] != fora, "o pouco também aparece");
+    // Escala redonda, que ignora o que ficou longe demais e o que não mudou.
+    let escala = |d: &[f32]| escala_da_diferenca(&[d.to_vec()]);
+    assert_eq!(escala(&[0.0, 0.03, -0.04, f32::INFINITY]), 0.05);
+    assert_eq!((escala(&[0.0]), escala(&[3.5])), (0.1, 5.0));
+}
+
+#[test]
+fn problema_mais_grave_pinta_por_cima() {
+    let p = Perfil::de("fdm").unwrap();
+    let legenda = legenda_de_problemas(&p);
+    assert_eq!(legenda.len(), 4);
+    let [furo, cruza, fina, balanco] = [0, 1, 2, 3].map(|i| legenda[i].0);
+    let cores = |m: &Malha| {
+        let d = Detalhe::medir(m);
+        assert_eq!(d.espessura.len(), m.posicoes.len());
+        cores_de_problemas(m, &d, &p)
+    };
+    let conta = |c: &[[u8; 3]], cor| c.iter().filter(|x| **x == cor).count();
+
+    // Bola na mesa: o lado de baixo está em balanço, menos onde ela encosta.
+    let m = esfera([0.0, 0.0, 30.0], 10.0, 4);
+    let c = cores(&m);
+    let baixo = |v: usize| (20.5..22.0).contains(&m.posicoes[v][2]);
+    assert!((0..c.len()).filter(|&v| baixo(v)).all(|v| c[v] == balanco));
+    assert!(
+        (0..c.len())
+            .filter(|&v| m.posicoes[v][2] > 25.0)
+            .all(|v| c[v] != balanco)
+    );
+
+    assert!(conta(&cores(&malha_furada()), furo) > 3);
+    let m = duas_esferas();
+    assert!(!cruzamentos(&Arvore::nova(&m)).is_empty());
+    let c = cores(&m);
+    assert!(conta(&c, cruza) > 10 && conta(&c, furo) == 0);
+    let mut dentro = esfera([0.0, 0.0, 10.0], 9.5, 4);
+    dentro.triangulos.iter_mut().for_each(|t| t.swap(1, 2));
+    let c = cores(&juntar(&[esfera([0.0, 0.0, 10.0], 10.0, 4), dentro]));
+    assert_eq!(conta(&c, fina), c.len(), "casca de 0,5 mm é toda fina");
+}
+
+#[test]
+fn pintura_por_vertice_e_cor_do_material_aparecem() {
+    let mut cena = bola();
+    cena.materiais = vec![Material {
+        cor: [0.0, 0.0, 1.0, 1.0],
+        ..Material::novo("azul")
+    }];
+    let c = camera("frente", &cena);
+    let meio = |cena: &Cena| {
+        let t = desenhar(
+            cena,
+            &c,
+            &Pedido {
+                pintura: Pintura::Textura,
+                ..sem_grade()
+            },
+        );
+        t.pontos[t.altura / 2 * t.largura + t.largura / 2].map(i32::from)
+    };
+    let [r, _, b] = meio(&cena);
+    assert!(b > r + 100, "cor do material: {r} {b}");
+    let m = &mut cena.objetos[0].malha;
+    m.cor = vec![[255, 0, 0, 255]; m.posicoes.len()];
+    let [r, _, b] = meio(&cena);
+    assert!(r > b + 100, "pintura vale mais que o material: {r} {b}");
+}
+
+#[test]
+fn imagem_estragada_e_recusada() {
+    let d = pasta("ruim");
+    let a = d.join("a.png");
+    assert!(Tela::ler(&a).unwrap_err().contains("a.png"));
+    std::fs::write(&a, "não sou imagem").unwrap();
+    assert!(Tela::ler(&a).unwrap_err().contains("não abri a imagem"));
+    // A textura estragada também, com o nome dela no erro.
+    let cena = quadro("não sou imagem".into());
+    let p = Pedido {
+        pintura: Pintura::Textura,
+        ..sem_grade()
+    };
+    let e = Desenhista::novo(&cena, &p).err().unwrap();
+    assert!(e.starts_with("cor: não abri"), "{e}");
+    assert!(
+        Desenhista::novo(&cena, &sem_grade()).is_ok(),
+        "em cinza ela não faz falta"
+    );
+    // Não dá para gravar onde já existe um arquivo com o nome da pasta.
+    assert!(Tela::nova(2, 2, [0; 3]).gravar(&a.join("b.png")).is_err());
+    let c = camera("frente", &bola());
+    assert!(gravar_mapas(&bola(), &c, &[], &a).is_err());
+}
+
+#[test]
+fn letra_fora_da_imagem_nao_derruba() {
+    let mut t = Tela::nova(20, 10, [255; 3]);
+    t.texto(-6, 1, 1, "ção→A", [0; 3]);
+    assert!(t.pontos.contains(&[0; 3]));
+    assert_eq!(Tela::largura_do_texto("ção", 2), 48);
+    let mut u = Tela::nova(4, 4, [255; 3]);
+    u.retangulo(-5, -5, 7, 7, [0; 3]);
+    assert_eq!(u.pontos.iter().filter(|p| **p == [0; 3]).count(), 4);
+}
+
+#[test]
+fn mapa_de_area_sem_regiao_usa_as_pecas() {
+    let mut cena = bola();
+    cena.objetos
+        .push(motor::Objeto::novo("Chapa", chapa_fina(1.0)));
+    let c = camera("topo", &cena);
+    let d = pasta("mapa-pecas");
+    gravar_mapas(&cena, &c, &[], &d).unwrap();
+    let area = image::open(d.join("topo_area.png")).unwrap().into_luma16();
+    let mut vistas: Vec<u16> = area.pixels().map(|p| p.0[0]).collect();
+    vistas.sort_unstable();
+    vistas.dedup();
+    assert_eq!(vistas, [0, 1, 2]);
 }

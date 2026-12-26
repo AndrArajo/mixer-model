@@ -1,14 +1,9 @@
-use super::{bola, comum::Pasta, diz, gravar, mover, recusa, tres_pecas};
+use super::{bola, comum::Pasta, diz, gravar, mover, recusa, tres_pecas, virar};
 use crate::medir::{
     analisar, medir_degrau, medir_frestas, medir_rugosidade, medir_secao, pre_analisar, regiao,
 };
-use motor::{Cena, Malha, Objeto, formas, tela::Tela};
+use motor::{Cena, Objeto, formas, tela::Tela};
 use std::path::Path;
-
-fn virar(mut m: Malha) -> Malha {
-    m.triangulos.iter_mut().for_each(|t| t.swap(1, 2));
-    m
-}
 
 #[test]
 fn analisar_peca_boa_nao_faz_imagem() {
@@ -61,7 +56,7 @@ fn analisar_peca_ruim_mostra_onde() {
         &sem,
         &[
             "cascas 3",
-            "parede mínima 0.7",
+            "parede mínima 0.800 mm",
             "mm em ",
             "1 casca(s) solta(s) no ar",
             "parede abaixo de 1.2 mm",
@@ -93,7 +88,7 @@ fn analisar_muitas_pecas_cabe_em_dez_linhas() {
             .push(Objeto::novo(format!("Figura.p{i}"), formas::malha_furada()));
     }
     let a = gravar(&p, "f.mixer", &c);
-    let t = analisar(&[&a]).unwrap();
+    let t = analisar(&[&a, "--sem-imagem"]).unwrap();
     assert!(t.lines().count() <= 10, "{t}");
     diz(
         &t,
@@ -204,7 +199,29 @@ fn secao_diz_se_aguenta() {
         &medir_secao(&[&a, "40,0,10", "z", "--perfil", "fdm_bico02_petg"]).unwrap(),
         &["mm, ok"],
     );
-    recusa(medir_secao(&[&a, "0,0,90", "z"]), "nesse corte");
+    recusa(
+        medir_secao(&[&a, "0,0,90", "z"]),
+        "o plano não corta a peça",
+    );
+    recusa(medir_secao(&[&a, "13,0,10", "z"]), "nesse corte");
+    // Peça furada bem no corte: recusa com o nome dela, mesmo havendo outras.
+    let mut furada = c.clone();
+    let m = &mut furada.objetos[0].malha;
+    let lado = |t: &[u32; 3]| t.iter().all(|&v| m.posicoes[v as usize][0] > 9.0);
+    let t = m.triangulos.iter().position(lado).unwrap();
+    m.triangulos.remove(t);
+    let b = gravar(&p, "g.mixer", &furada);
+    let erros: Vec<String> = ["-1,-1,10", "-1,1,10", "1,-1,10", "1,1,10"]
+        .iter()
+        .filter_map(|q| medir_secao(&[&b, q, "z"]).err())
+        .collect();
+    assert_eq!(erros.len(), 4);
+    assert!(
+        erros
+            .iter()
+            .any(|e| e.starts_with("corpo: a malha está aberta")),
+        "{erros:?}"
+    );
     recusa(medir_secao(&[&a, "0,0,10"]), "uso: mixer secao");
     recusa(medir_secao(&[&a, "0,0,10", "w"]), "esperava 3 número(s)");
     recusa(medir_secao(&[&a, "0,0", "z"]), "esperava 3 número(s)");
@@ -274,16 +291,21 @@ fn regiao_criar_listar_trocar_e_apagar() {
         regiao(&[&a, "criar", "nada", "--esfera", "0,0,90,1"]),
         "não pegou nenhum vértice",
     );
+    // Área que existe na outra figura e não nesta.
+    let onde = p.em("outra.json");
+    regiao(&[
+        &b,
+        "criar",
+        "longe",
+        "--esfera",
+        "90,0,10,6",
+        "--regioes",
+        &onde,
+    ])
+    .unwrap();
     diz(
-        &{
-            let onde = p.em("outra.json");
-            p.com(
-                "outra.json",
-                r#"{"longe": {"forma": {"esfera": {"centro": [0, 0, 90], "raio": 1}}}}"#,
-            );
-            regiao(&[&a, "--regioes", &onde]).unwrap_or_else(|e| e)
-        },
-        &["longe"],
+        &regiao(&[&a, "--regioes", &onde]).unwrap(),
+        &["longe: a área não pegou nenhum vértice"],
     );
 }
 

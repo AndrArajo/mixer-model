@@ -5,7 +5,7 @@ use super::{
 };
 use crate::figura::{Figura, analise_de, arquivo_de_regioes, nao_existe, pasta_da_analise};
 use motor::{
-    Cena, Malha, formas,
+    Cena, formas,
     regiao::{Forma, Regiao, Regioes, gravar_regioes},
 };
 use std::{fs, path::Path};
@@ -142,5 +142,4 @@ fn sem_lugar_para_guardar_e_erro() {
     // Um arquivo ocupa o nome da pasta.
     p.com("analise", "");
     recusa(analise_de(&a, "fdm"), "analise_fdm.json");
-    assert_eq!(Malha::default().triangulos.len(), 0);
 }

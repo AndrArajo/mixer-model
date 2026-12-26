@@ -1,4 +1,4 @@
-use super::{bola, comum::Pasta, diz, gravar, mover, recusa, tres_pecas};
+use super::{bola, comum::Pasta, diz, gravar, mover, recusa, tres_pecas, virar};
 use crate::{
     medir::regiao,
     ver::{montar, ponto, regua, render},
@@ -114,7 +114,7 @@ fn render_recusa_pedido_errado() {
         (&["--close", "0,0,0,5", "--regiao", "x"], "não os dois"),
         (&["--vistas", "lado"], "não conheço a vista lado"),
         (&["--vistas", ","], "nenhuma vista pedida"),
-        (&["--direcao", "0,0,0"], ""),
+        (&["--direcao", "0,0,0"], "não pode ser zero"),
         (&["--modo", "raio-x"], "não conheço o modo raio-x"),
         (&["--modo", "diferenca"], "andam juntos"),
         (&["--modo", "cinza", "--contra", "x"], "andam juntos"),
@@ -132,7 +132,7 @@ fn render_recusa_pedido_errado() {
             "maior que zero",
         ),
         (&["--perfil", "resina"], "não conheço o perfil"),
-        (&["--colunas", "0"], "nada para montar"),
+        (&["--colunas", "0"], "--colunas precisa ser 1 ou mais"),
         (&["--regiao", "x"], "não há região x"),
     ] {
         recusa(
@@ -166,9 +166,15 @@ fn render_pinta_o_que_o_modo_pede() {
     let (_, cinza) = desenho(&bola(10.0), &[]);
     assert_eq!(conta(&cinza, vermelho) + conta(&cinza, azul), 0);
 
-    // Chapa em pé, de 0,8 mm: toda fina. A legenda desce uma linha por item.
-    let chapa = Cena::de("x", formas::caixa(20.0, 0.8, 20.0));
-    let (_, t) = desenho(&chapa, &["--modo", "espessura"]);
+    // Casca de bola com 0,8 mm: toda fina. A legenda desce uma linha por item.
+    let casca = Cena::de(
+        "x",
+        formas::juntar(&[
+            formas::esfera([0.0; 3], 10.0, 4),
+            virar(formas::esfera([0.0; 3], 9.2, 4)),
+        ]),
+    );
+    let (_, t) = desenho(&casca, &["--modo", "espessura"]);
     assert!(conta(&t, vermelho) > 3000);
     assert!(
         t.altura > cinza.altura + 40,
@@ -176,7 +182,7 @@ fn render_pinta_o_que_o_modo_pede() {
         t.altura,
         cinza.altura
     );
-    let (_, t) = desenho(&chapa, &["--modo", "problemas"]);
+    let (_, t) = desenho(&casca, &["--modo", "problemas"]);
     assert!(conta(&t, vermelho) > 3000);
     let furada = Cena::de("x", formas::malha_furada());
     let (_, t) = desenho(&furada, &["--modo", "problemas"]);

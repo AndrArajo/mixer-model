@@ -231,6 +231,9 @@ pub struct Secao {
     pub centro: [f64; 3],
 }
 
+/// Recusa de [`secao`] quando o ponto está na peça, mas ela tem furo bem no corte.
+pub const CORTE_ABERTO: &str = "a malha está aberta nesse corte; feche os furos antes de medir";
+
 /// Corta a malha no plano de `eixo` e mede só o contorno em volta de `ponto`.
 pub fn secao(m: &Malha, ponto: DVec3, eixo: DVec3) -> Result<Secao, String> {
     let n = eixo
@@ -316,6 +319,14 @@ pub fn secao(m: &Malha, ponto: DVec3, eixo: DVec3) -> Result<Secao, String> {
         })
         .filter(|l| area(&l.1) > 0.0)
         .ok_or("o ponto não está dentro da peça nesse corte")?;
+    // Num contorno aberto a área seria chute: melhor recusar.
+    let mut pontas = vec![false; nos.len()];
+    for &i in fora.as_flattened() {
+        pontas[i as usize] ^= true;
+    }
+    if pontas.contains(&true) {
+        return Err(CORTE_ABERTO.into());
+    }
     let vazios: f64 = lacos
         .iter()
         .filter(|l| area(&l.1) < 0.0 && contem(fora, nos[l.1[0][0] as usize]))

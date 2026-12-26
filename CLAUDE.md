@@ -6,6 +6,7 @@ Plano: `PLANO.md`. Faça uma etapa por conversa, na ordem, e marque `[x]` só no
 ## Regras
 - **Tudo roda pelo `./dev`** (Docker). Não instale nada na máquina.
 - Antes de dizer que terminou: `./dev teste`.
+- Todo código novo ganha teste unitário em `testes/`. O `./dev teste` reprova arquivo com menos de 90% das linhas testadas; `./dev cobertura` mostra o que falta.
 - Biblioteca nova: licença livre aceita em `deny.toml`, depois `./dev baixar`. É o único passo com internet.
 - `/home/andrs/Projetos/imaginu-3d` é só leitura até a etapa 14.
 - `casos/` tem modelos de cliente: não vai para o Git nem para serviço nenhum.
@@ -21,4 +22,4 @@ Plano: `PLANO.md`. Faça uma etapa por conversa, na ordem, e marque `[x]` só no
 - Na dúvida, o motor pergunta ou recusa; nunca adivinha a área.
 
 ## Pastas
-`motor` biblioteca · `cli` comando `mixer` · `servidor` (etapa 13) · `plugins` (etapa 3) · `conversor` `.blend` para `casos/`
+`motor` biblioteca · `cli` comando `mixer` · `servidor` (etapa 13) · `plugins` (etapa 3) · `conversor` `.blend` para `casos/` · `testes` testes unitários de tudo (os com modelo real ficam em `motor/tests`)

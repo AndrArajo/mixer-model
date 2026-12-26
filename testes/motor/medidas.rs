@@ -1,5 +1,6 @@
 //! Etapa 2: medidas conferidas em formas com resposta conhecida.
 
+use crate::comum::Pasta;
 use glam::DVec3;
 use motor::{
     Arvore, Cena, Imagem, Malha, Material, Vizinhanca,
@@ -12,7 +13,7 @@ use motor::{
     impressao::{Espessura, Parede, Perfil, balanco_e_apoio},
     mapas::{curvatura, diferenca},
     ponto_no_triangulo,
-    regiao::{Forma, Regiao, Regioes, borda},
+    regiao::{Forma, Regiao, Regioes, borda, cor_em, gravar_regioes, ler_regioes},
     superficie::{degrau, frestas, percentil, rugosidade, secao},
 };
 
@@ -618,4 +619,216 @@ fn o_lado_e_sempre_o_da_figura() {
         "0% da altura, esquerda da figura, costas"
     );
     assert_eq!(ver([0.0, 0.0, 0.0]), "50% da altura");
+}
+
+#[test]
+fn cor_num_ponto_da_figura() {
+    let mut c = Cena::de("Figura", esfera([0.0; 3], 10.0, 3));
+    let m = &mut c.objetos[0].malha;
+    m.cor = m
+        .posicoes
+        .iter()
+        .map(|p| {
+            if p[2] > 0.0 {
+                [220, 170, 140, 255]
+            } else {
+                [30, 30, 40, 255]
+            }
+        })
+        .collect();
+    assert_eq!(cor_em(&c, DVec3::Z * 15.0), Ok([220, 170, 140]));
+    assert_eq!(cor_em(&c, DVec3::Z * -9.0), Ok([30, 30, 40]));
+    // Com imagem, vale a da imagem: metade de cima azul, de baixo verde.
+    let p = Pasta::nova("cor-em");
+    let mut img = motor::tela::Tela::nova(16, 16, [0, 0, 200]);
+    img.pontos[128..].fill([0, 200, 0]);
+    img.gravar(&p.0.join("i.png")).unwrap();
+    let m = &mut c.objetos[0].malha;
+    m.uv = m
+        .triangulos
+        .iter()
+        .map(|t| {
+            t.map(|v| {
+                [
+                    0.5,
+                    if m.posicoes[v as usize][2] > 0.0 {
+                        0.9
+                    } else {
+                        0.1
+                    },
+                ]
+            })
+        })
+        .collect();
+    c.imagens = vec![Imagem {
+        nome: "i".into(),
+        dados: std::fs::read(p.0.join("i.png")).unwrap(),
+    }];
+    c.materiais = vec![Material {
+        imagem: Some(0),
+        ..Material::novo("i")
+    }];
+    assert_eq!(cor_em(&c, DVec3::Z * 15.0), Ok([0, 0, 200]));
+    assert_eq!(cor_em(&c, DVec3::Z * -9.0), Ok([0, 200, 0]));
+    assert!(
+        cor_em(&Cena::default(), DVec3::ZERO)
+            .unwrap_err()
+            .contains("não tem vértices")
+    );
+}
+
+#[test]
+fn regioes_no_disco() {
+    let p = Pasta::nova("regioes");
+    let a = p.0.join("regioes.json");
+    assert_eq!(
+        ler_regioes(&a),
+        Ok(Regioes::new()),
+        "sem arquivo é lista vazia"
+    );
+    let mut r = Regioes::new();
+    let mut area = Regiao::nova(Forma::Casca {
+        centro: [1.0, 2.0, 3.0],
+    });
+    area.peca = Some("braço".into());
+    r.insert("mão".into(), area);
+    gravar_regioes(&a, &r).unwrap();
+    assert_eq!(ler_regioes(&a).unwrap(), r);
+    assert_eq!(
+        std::fs::read_dir(&p.0).unwrap().count(),
+        1,
+        "não sobra o parcial"
+    );
+    std::fs::write(&a, "{").unwrap();
+    assert!(ler_regioes(&a).unwrap_err().contains("regioes.json"));
+    assert!(ler_regioes(&p.0).is_err(), "pasta não é arquivo");
+    assert!(gravar_regioes(&p.0.join("falta/r.json"), &r).is_err());
+}
+
+#[test]
+fn regiao_so_na_peca_pedida() {
+    let mut c = Cena::de("a", esfera([0.0; 3], 10.0, 3));
+    c.objetos
+        .push(motor::Objeto::novo("b", esfera([12.0, 0.0, 0.0], 10.0, 3)));
+    let n = c.objetos[0].malha.posicoes.len();
+    for f in [
+        Forma::Esfera {
+            centro: [6.0, 0.0, 0.0],
+            raio: 90.0,
+        },
+        Forma::Cor {
+            cor: [230, 230, 230],
+            tolerancia: 5.0,
+            limite: None,
+        },
+        Forma::Casca {
+            centro: [-10.0, 0.0, 0.0],
+        },
+    ] {
+        let mut r = Regiao::nova(f);
+        r.peca = Some("b".into());
+        let s = r.achar(&c).unwrap();
+        assert_eq!(s.vertices[0], vec![false; n]);
+        assert_eq!(s.vertices[1], vec![true; n]);
+    }
+}
+
+#[test]
+fn analise_diz_cada_defeito_pelo_nome() {
+    let ver = |m: Malha| {
+        let r = analisar(&Cena::de("a", m), "fdm").unwrap().0;
+        (r.impede.join("; "), r.avisos.join("; "))
+    };
+    let tem = |t: &str, partes: &[&str]| {
+        for p in partes {
+            assert!(t.contains(p), "falta \"{p}\" em: {t}");
+        }
+    };
+    // Asa presa numa aresta que já tinha duas faces, e um vértice sem uso.
+    let mut m = cubo(20.0);
+    let [a, b, _] = m.triangulos[0];
+    m.posicoes.extend([[40.0; 3], [50.0; 3]]);
+    m.triangulos.push([a, b, 8]);
+    let (impede, avisos) = ver(m);
+    tem(&impede, &["aresta(s) com 3 ou mais faces"]);
+    tem(&avisos, &["1 vértices soltos"]);
+
+    // Dois cubos que só dividem uma quina: separados aqui, colados no STL.
+    let (impede, _) = ver(juntar(&[cubo(20.0), mover(cubo(20.0), [20.0, 20.0, 0.0])]));
+    tem(&impede, &["superfícies encostadas: 1 aresta(s)"]);
+
+    let mut m = cubo(20.0);
+    m.triangulos[0].swap(1, 2);
+    tem(&ver(m).0, &["3 aresta(s) com faces viradas ao contrário"]);
+    tem(&ver(virar(cubo(20.0))).0, &["casca virada do avesso"]);
+    tem(
+        &ver(duas_esferas()).1,
+        &["faces se cruzam", "encostam na mesa"],
+    );
+
+    // Mesa torta, com o tampo quase todo para um lado.
+    let mesa = juntar(&[
+        caixa(10.0, 10.0, 20.0),
+        mover(caixa(40.0, 40.0, 5.0), [15.0, 0.0, 20.0]),
+    ]);
+    let (impede, avisos) = ver(mesa);
+    tem(&impede, &["tomba: centro de massa", "mm fora do apoio"]);
+    tem(&avisos, &["% da área em balanço"]);
+    let pingo = juntar(&[cubo(20.0), mover(cubo(0.8), [0.0, 0.0, -3.0])]);
+    tem(&ver(pingo).0, &["abaixo do apoio"]);
+
+    let mut fio = esfera([0.0, 0.0, 15.0], 0.75, 4);
+    fio.posicoes
+        .iter_mut()
+        .for_each(|p| p[2] = (p[2] - 15.0) * 20.0 + 15.0);
+    tem(&ver(fio).1, &["1 fio(s) ou ponta(s) com menos de 2 mm"]);
+    let mut m = cubo(20.0);
+    m.posicoes
+        .extend([[0.0, 0.0, 30.0], [1.0, 0.0, 30.0], [2.0, 0.0, 30.0]]);
+    m.triangulos.push([8, 9, 10]);
+    tem(&ver(m).1, &["1 faces sem área"]);
+    assert!(analisar(&Cena::default(), "fdm").is_err());
+}
+
+#[test]
+fn analise_de_varias_pecas_diz_de_quem_e() {
+    let mut c = Cena::de("base", cubo(20.0));
+    c.objetos.push(motor::Objeto::novo("braço", malha_furada()));
+    let r = analisar(&c, "fdm").unwrap().0;
+    assert!(
+        r.impede.iter().any(|t| t == "braço: 3 furo(s) na malha"),
+        "{:?}",
+        r.impede
+    );
+    assert!(!r.impede.iter().any(|t| t.starts_with("base")));
+}
+
+#[test]
+fn secao_e_degrau_sem_o_que_medir() {
+    let m = cubo(20.0);
+    assert!(
+        secao(&m, DVec3::Z * 90.0, DVec3::Z)
+            .unwrap_err()
+            .contains("não corta")
+    );
+    // Sem um triângulo do lado o contorno não fecha: recusa em vez de chutar a área.
+    let erros: Vec<String> = (0..m.triangulos.len())
+        .filter_map(|t| {
+            let mut aberta = m.clone();
+            aberta.triangulos.remove(t);
+            secao(&aberta, DVec3::Z * 10.0, DVec3::Z).err()
+        })
+        .collect();
+    assert_eq!(erros.len(), 8, "os oito triângulos que o corte atravessa");
+    assert!(
+        erros.iter().any(|e| e.contains("a malha está aberta")),
+        "{erros:?}"
+    );
+    assert!(
+        degrau(&Arvore::nova(&m), &[])
+            .unwrap_err()
+            .contains("nenhum ponto")
+    );
+    // Longe da superfície não há perfil para medir.
+    assert!(degrau(&Arvore::nova(&m), &[(DVec3::splat(90.0), DVec3::X)]).is_err());
 }

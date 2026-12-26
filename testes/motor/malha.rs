@@ -1,6 +1,6 @@
 //! Vizinhança, normais e cena.
 
-use motor::{Cena, Malha, Objeto, SEM_ARESTA, SEM_REGIAO, Vizinhanca, formas};
+use motor::{Cena, Imagem, Malha, Material, Objeto, SEM_ARESTA, SEM_REGIAO, Vizinhanca, formas};
 use std::f64::consts::FRAC_1_SQRT_2;
 
 fn contas(m: &Malha) -> (usize, usize, usize) {
@@ -159,4 +159,94 @@ fn cena_errada_e_recusada() {
     recusa(|c| c.objetos[0].escala[1] = 0.0);
     recusa(|c| c.objetos[0].rotacao = [0.0; 4]);
     recusa(|c| c.objetos[0].malha.material = vec![0; 12]);
+}
+
+#[test]
+fn no_lugar_deixa_so_o_que_se_ve() {
+    let mut c = Cena::de("corpo", formas::cubo(10.0));
+    let mut braco = Objeto::novo("braço", formas::cubo(2.0));
+    (braco.posicao, braco.pai) = ([20.0, 0.0, 0.0], Some(0));
+    let mut escondido = Objeto::novo("guia", formas::cubo(3.0));
+    escondido.visivel = false;
+    c.objetos
+        .extend([braco, escondido, Objeto::novo("vazio", Malha::default())]);
+    c.objetos[0].posicao = [1.0, 0.0, 0.0];
+    let l = c.no_lugar();
+    let nomes: Vec<_> = l.objetos.iter().map(|o| o.nome.as_str()).collect();
+    assert_eq!(nomes, ["corpo", "braço"]);
+    // A conta do pai já entrou na posição dos vértices.
+    let m = l.objetos[1].malha.medir();
+    assert_eq!((m.minimo[0], m.maximo[0]), (20.0, 22.0));
+    assert_eq!((l.objetos[1].posicao, l.objetos[1].pai), ([0.0; 3], None));
+    let parado = Cena::de("x", formas::cubo(1.0));
+    assert_eq!(parado.clone().no_lugar(), parado);
+}
+
+#[test]
+fn nome_livre_nunca_repete() {
+    let mut c = Cena::de("mão", formas::cubo(1.0));
+    assert_eq!(c.nome_livre("pé"), "pé");
+    assert_eq!(c.nome_livre(" mão "), "mão.001");
+    c.objetos.push(Objeto::novo("mão.001", formas::cubo(1.0)));
+    assert_eq!(c.nome_livre("mão"), "mão.002");
+    assert_eq!(c.nome_livre("  "), "objeto");
+}
+
+#[test]
+fn cena_errada_diz_o_motivo() {
+    type Troca = fn(&mut Cena);
+    let casos: [(&str, Troca); 11] = [
+        ("objeto 0 está sem nome", |c| c.objetos[0].nome.clear()),
+        ("nome repetido", |c| c.objetos[1].nome = "a".into()),
+        ("posição, rotação ou escala", |c| {
+            c.objetos[0].posicao[1] = f64::NAN
+        }),
+        ("posição, rotação ou escala", |c| {
+            c.objetos[0].escala[1] = 0.0
+        }),
+        ("não é um giro puro", |c| {
+            c.objetos[0].rotacao = [0.0, 0.0, 0.0, 2.0]
+        }),
+        ("material que não existe", |c| {
+            c.objetos[0].malha.material = vec![3; 12]
+        }),
+        ("o pai não existe", |c| c.objetos[0].pai = Some(9)),
+        ("é pai de si mesmo", |c| {
+            c.objetos[0].pai = Some(1);
+            c.objetos[1].pai = Some(0);
+        }),
+        ("imagem não existe", |c| c.materiais[0].imagem = Some(0)),
+        ("cor fora de 0 a 1", |c| c.materiais[0].cor[2] = 1.5),
+        ("a: ", |c| c.objetos[0].malha.triangulos[0][0] = 99),
+    ];
+    for (diz, troca) in casos {
+        let mut c = Cena::de("a", formas::cubo(1.0));
+        c.objetos.push(Objeto::novo("b", formas::cubo(1.0)));
+        c.materiais = vec![Material::novo("m")];
+        assert_eq!(c.verificar(), Ok(()));
+        troca(&mut c);
+        let e = c.verificar().unwrap_err();
+        assert!(e.contains(diz), "{diz}: {e}");
+    }
+}
+
+#[test]
+fn tipo_da_imagem_vem_dos_bytes() {
+    let tipo = |b: &[u8]| {
+        Imagem {
+            nome: "foto.png".into(),
+            dados: b.to_vec(),
+        }
+        .tipo()
+    };
+    assert_eq!(tipo(b"\x89PNG\r\n\x1a\nresto"), Some("png"));
+    assert_eq!(tipo(b"\xff\xd8\xffresto"), Some("jpg"));
+    assert_eq!((tipo(b"GIF89a"), tipo(b"")), (None, None));
+}
+
+#[test]
+fn malha_vazia_mede_zero() {
+    let d = Malha::default().medir();
+    assert_eq!((d.area, d.volume), (0.0, 0.0));
+    assert_eq!((d.minimo, d.maximo), ([0.0; 3], [0.0; 3]));
 }

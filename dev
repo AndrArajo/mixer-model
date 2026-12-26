@@ -9,6 +9,7 @@ mkdir -p casos   # se o Docker criasse a pasta, ela seria do root
 ajuda() {
   cat <<'T'
 ./dev teste                     formatação, avisos, testes, licenças e casos
+./dev cobertura                 só os testes unitários, com a tabela do que falta testar
 ./dev mixer ...                 roda o comando mixer
 ./dev converter TRABALHO vNN    converte uma versão .blend para casos/versoes
 ./dev converter casos           monta todos os casos de conversor/casos.txt
@@ -33,17 +34,33 @@ bibliotecas() {
     || MIXER_REDE=bridge rodar motor cargo fetch --locked
 }
 
+# Testes unitários do conversor, com a mesma exigência de 90% do motor. Não
+# precisam do imaginu-3d, então ele nem é montado.
+teste_conversor() {
+  IMAGINU=$PWD/testes rodar -T conversor sh -euc '
+    export COVERAGE_FILE=/tmp/cobertura
+    python -m coverage run --include="*/conversor/converter.py" testes/conversor/teste_converter.py >/tmp/saida 2>&1 \
+      || { cat /tmp/saida; exit 1; }
+    python -m coverage report -m --fail-under=90' </dev/null
+}
+
 cmd=${1:-ajuda}; shift || true
 case "$cmd" in
   teste)
-    imagem motor Dockerfile; bibliotecas
+    imagem motor Dockerfile; imagem conversor conversor/Dockerfile; bibliotecas
+    echo "== conversor"; teste_conversor
     rodar motor sh -euc '
       echo "== formatação";  cargo fmt --all --check
       echo "== avisos";      cargo clippy -q --workspace --all-targets --locked --offline -- -D warnings
-      echo "== testes";      cargo test -q --workspace --locked --offline
+      echo "== unitários";   sh testes/cobertura.sh
+      echo "== modelos reais"; cargo test -q -p motor --test casos_reais --test medidas_reais --locked --offline
       echo "== licenças";    cargo deny --offline --locked check licenses bans sources
       echo "== casos reais"; cargo run -q --release --locked --offline --bin mixer -- casos
       echo "== tudo passou"' ;;
+  cobertura)
+    imagem motor Dockerfile; imagem conversor conversor/Dockerfile; bibliotecas
+    teste_conversor
+    rodar motor sh testes/cobertura.sh tabela ;;
   mixer)
     imagem motor Dockerfile; bibliotecas
     rodar motor cargo run -q --release --locked --offline --bin mixer -- "$@" ;;

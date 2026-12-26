@@ -11,7 +11,7 @@ use motor::{
     defeitos::Cascas,
     impressao::Perfil,
     regiao::{Forma, Regiao, borda, cor_em, gravar_regioes, ler_regioes},
-    superficie::{Degrau, degrau, frestas, rugosidade, secao},
+    superficie::{CORTE_ABERTO, Degrau, degrau, frestas, rugosidade, secao},
 };
 use std::{fmt::Write as _, fs, path::Path, time::Instant};
 
@@ -300,6 +300,7 @@ pub fn medir_secao(args: &[&str]) -> Result<String, String> {
                     }
                 ));
             }
+            Err(e) if e == CORTE_ABERTO => return Err(format!("{}: {e}", curto(&p.nome))),
             Err(e) => erro = e,
         }
     }
