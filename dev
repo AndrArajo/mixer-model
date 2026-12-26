@@ -55,6 +55,7 @@ case "$cmd" in
         rodar -T conversor python conversor/converter.py versao "$trabalho" "$versao" </dev/null
       done
       rodar conversor python conversor/converter.py casos
+      rodar conversor python conversor/converter.py arquivos
     else
       [ $# -eq 2 ] || { ajuda; exit 2; }
       rodar conversor python conversor/converter.py versao "$@"

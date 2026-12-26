@@ -3,6 +3,7 @@
   converter.py lista                      versões que os casos precisam
   converter.py versao TRABALHO vNN        converte uma versão
   converter.py casos                      monta os casos (antes, plano, depois)
+  converter.py arquivos                   copia arquivos reais de STL, OBJ e GLB
 
 Formato de casos/versoes/<trabalho>_<vNN>/:
   versao.json   objetos, materiais, imagens e medidas de conferência
@@ -22,6 +23,18 @@ AQUI = Path(__file__).parent
 IMAGINU = Path("/imaginu")
 TRABALHOS = IMAGINU / "modelos/trabalho"
 CASOS = Path("/projeto/casos")
+FORMATO = 2
+
+# Versões que as provas usam, além das que os casos pedem.
+OUTRAS = [("sololeving", "v215")]
+# Arquivos feitos por outros programas, para provar os leitores do motor.
+ARQUIVOS = [
+    "modelos/saida/eudes47/eudes47_v06_121mm.stl",
+    "modelos/saida/sololeving/sololeving_v174_120mm.glb",
+    "modelos/entrada/sololeving/model.obj",
+    "modelos/entrada/sololeving/model.mtl",
+    "modelos/entrada/sololeving/diffuse_0.jpg",
+]
 
 
 def historico(trabalho):
@@ -51,12 +64,13 @@ def arquivo_blend(trabalho, versao):
 
 
 def lista():
-    vistos = {}
+    vistos = dict.fromkeys(OUTRAS)
     for trabalho, versao, _ in lista_de_casos():
         base = historico(trabalho)[0][versao]["base"].split("_")[0]
         vistos[trabalho, base] = vistos[trabalho, versao] = True
     for trabalho, versao in vistos:
-        if not (CASOS / "versoes" / f"{trabalho}_{versao}" / "versao.json").exists():
+        pronta = CASOS / "versoes" / f"{trabalho}_{versao}" / "versao.json"
+        if not pronta.exists() or json.loads(pronta.read_text())["formato"] != FORMATO:
             print(trabalho, versao)
 
 
@@ -86,10 +100,32 @@ def guardar_imagem(img):
     }
 
 
-def imagens_do_material(mat):
+def material(mat):
+    """Nome, cor base (linear) e a imagem ligada na cor base, se for uma só."""
+    fim = {"nome": mat.name if mat else None, "cor": [1.0] * 4, "imagem_cor": None, "imagens": []}
     if not mat or not mat.node_tree:
-        return []
-    return sorted({n.image.name for n in mat.node_tree.nodes if n.type == "TEX_IMAGE" and n.image})
+        return fim
+    nos = mat.node_tree.nodes
+    fim["imagens"] = sorted({n.image.name for n in nos if n.type == "TEX_IMAGE" and n.image})
+    for no in (n for n in nos if n.type == "BSDF_PRINCIPLED"):
+        entrada = no.inputs["Base Color"]
+        if not entrada.is_linked:
+            fim["cor"] = list(entrada.default_value)
+            continue
+        achadas, fila, vistos = set(), [entrada], set()
+        while fila:
+            for elo in fila.pop().links:
+                de = elo.from_node
+                if de.name in vistos:
+                    continue
+                vistos.add(de.name)
+                if de.type == "TEX_IMAGE" and de.image:
+                    achadas.add(de.image.name)
+                else:
+                    fila.extend(de.inputs)
+        if len(achadas) == 1:
+            fim["imagem_cor"] = achadas.pop()
+    return fim
 
 
 def versao(trabalho, v):
@@ -142,8 +178,7 @@ def versao(trabalho, v):
             "triangulos": nt,
             "faces_no_blend": len(me.polygons),
             "uv": uv.name if uv else None,
-            "materiais": [{"nome": m.name if m else None, "imagens": imagens_do_material(m)}
-                          for m in me.materials],
+            "materiais": [material(m) for m in me.materials],
             "matriz": [list(l) for l in ob.matrix_world],
             "visivel": not (ob.hide_viewport or ob.hide_get()),
             "modificadores": [m.type for m in ob.modifiers],
@@ -158,7 +193,7 @@ def versao(trabalho, v):
         })
 
     dados = {
-        "formato": 1,
+        "formato": FORMATO,
         "origem": str(blend.relative_to(IMAGINU)),
         "salvo_no_blender": list(bpy.data.version),
         "lido_com_blender": bpy.app.version_string,
@@ -200,6 +235,14 @@ def casos():
     print(f"{feitos} casos montados em casos/casos")
 
 
+def arquivos():
+    pasta = CASOS / "arquivos"
+    pasta.mkdir(parents=True, exist_ok=True)
+    for a in ARQUIVOS:
+        shutil.copyfile(IMAGINU / a, pasta / Path(a).name)
+    print(f"{len(ARQUIVOS)} arquivos copiados em casos/arquivos")
+
+
 if __name__ == "__main__":
     comando = sys.argv[1:2]
     if comando == ["lista"]:
@@ -208,5 +251,7 @@ if __name__ == "__main__":
         versao(*sys.argv[2:])
     elif comando == ["casos"]:
         casos()
+    elif comando == ["arquivos"]:
+        arquivos()
     else:
         sys.exit(__doc__)

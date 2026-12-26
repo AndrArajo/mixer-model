@@ -82,17 +82,17 @@ Nada é instalado na máquina além do Docker, que já existe (29.9, com 4 núcl
 
 ## Etapa 1: malha e arquivos (M)
 
-- [ ] 1.1 Malha: vértices, triângulos, UV por canto, material por face, cor, máscara e nome de região. Posição guardada em `f32` e conta feita em `f64`.
-- [ ] 1.2 Vizinhança: vértice, aresta e face vizinha, borda e aresta com três ou mais faces. Montada só quando a operação pedir.
-- [ ] 1.3 Normais por face e por vértice, área, volume e caixa.
-- [ ] 1.4 Cena: vários objetos com nome, posição, rotação, escala, pai, grupo, visível e travado.
-- [ ] 1.5 Ler e gravar STL, com solda de vértices iguais.
-- [ ] 1.6 Ler e gravar GLB com textura, e OBJ com material. A biblioteca `gltf` se apresenta só como leitor; a gravação deve ser nossa.
-- [ ] 1.7 Ler e gravar PLY e gravar 3MF com várias peças e cores.
-- [ ] 1.8 Formato próprio `.mixer`: cena, malha, imagens e regiões, compactado com `zstd`.
-- [ ] 1.9 Comandos `importar` e `info`.
+- [x] 1.1 Malha: vértices, triângulos, UV por canto, material por face, cor, máscara e nome de região. Posição guardada em `f32` e conta feita em `f64`.
+- [x] 1.2 Vizinhança: vértice, aresta e face vizinha, borda e aresta com três ou mais faces. Montada só quando a operação pedir.
+- [x] 1.3 Normais por face e por vértice, área, volume e caixa.
+- [x] 1.4 Cena: vários objetos com nome, posição, rotação, escala, pai, grupo, visível e travado.
+- [x] 1.5 Ler e gravar STL, com solda de vértices iguais.
+- [x] 1.6 Ler e gravar GLB com textura, e OBJ com material. A biblioteca `gltf` se apresenta só como leitor; a gravação deve ser nossa.
+- [x] 1.7 Ler e gravar PLY e gravar 3MF com várias peças e cores.
+- [x] 1.8 Formato próprio `.mixer`: cena, malha, imagens e regiões, compactado com `zstd`.
+- [x] 1.9 Comandos `importar` e `info`.
 
-**Pronto quando:** a eudes47 v06 (1,98 milhão de triângulos) entra e sai igual, e a leitura com solda leva menos que os 2,6 s medidos em Python.
+**Pronto quando:** a eudes47 v06 (uma peça, 1,98 milhão de triângulos, sem textura) e a sololeving v215 (última versão, várias peças, com textura) entram e saem iguais, e a leitura com solda de cada uma leva menos que os 2,6 s medidos em Python.
 
 ## Etapa 2: medir e enxergar (M)
 
@@ -435,8 +435,8 @@ Conferidas no crates.io em 26/12/2026. "Testada" quer dizer que a biblioteca de 
 
 | Para quê | Biblioteca | Licença | Situação |
 |---|---|---|---|
-| Contas 3D | `glam` 0.34 | MIT ou Apache-2.0 | A testar |
-| Usar todos os núcleos | `rayon` 1.12 | MIT ou Apache-2.0 | A testar |
+| Contas 3D | `glam` 0.34 | MIT ou Apache-2.0 | Em uso (etapa 1) |
+| Usar todos os núcleos | `rayon` 1.12 | MIT ou Apache-2.0 | Em uso (etapa 1) |
 | Raio e proximidade | `obvhs` 0.4, `bvh` 0.13 ou `parry3d` 0.31 | livres | Escolher em 2.1 |
 | Booleana | `manifold3d` 0.5 | Apache-2.0 | Origem testada; é ligação para C++ |
 | Booleana, reserva | `boolmesh` 0.2, toda em Rust | MPL-2.0 | A testar |
@@ -445,8 +445,10 @@ Conferidas no crates.io em 26/12/2026. "Testada" quer dizer que a biblioteca de 
 | Sistemas de equações | `faer` 0.24 | MIT | A testar |
 | Triangular furos | `spade` 2.15 e `robust` 1.2 | MIT ou Apache-2.0 | A testar |
 | Abrir UV | `xatlas-rs` 0.1 | MIT | Parada desde 2019 |
-| STL, OBJ e GLB | `stl_io`, `tobj`, `gltf` | livres | A testar |
-| 3MF | `threemf` 0.8 ou `lib3mf` 0.1 | 0BSD ou MIT | Escolher em 1.7 |
+| STL, OBJ e PLY | leitura e gravação nossas | – | `tobj` e `stl_io` ficaram de fora: a solda e a ordem dos vértices precisam ser nossas |
+| Ler GLB | `gltf` 1.4 | MIT ou Apache-2.0 | Em uso (etapa 1); a gravação é nossa |
+| 3MF | gravação nossa, com `zip` 9 | MIT | `threemf` não tem cores; `lib3mf` 0.1 recusa malha com aresta de 4 faces e ficou só nos testes |
+| Formato `.mixer` | `zstd` 0.14 e `bytemuck` 1 | livres | Em uso (etapa 1) |
 | Imagens | `image` 0.25 | MIT ou Apache-2.0 | A testar |
 | Contrato | `serde_json`, `schemars` 1.2 | livres | A testar |
 | Plug-in de render diferencial | DRTK, em Python | MIT | Usada nos testes de dezembro; fora do motor |

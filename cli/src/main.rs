@@ -1,18 +1,40 @@
 //! Comando `mixer`.
 
-use motor::caso;
+use motor::{
+    Cena, Vizinhanca,
+    arquivos::{self, Cima, Leitura},
+    caso,
+};
 use std::{
-    collections::BTreeSet, env, fs, io::ErrorKind, path::Path, path::PathBuf, process::ExitCode,
+    collections::BTreeSet, env, fmt::Write as _, fs, io::ErrorKind, path::Path, path::PathBuf,
+    process::ExitCode, time::Instant,
 };
 
 const AJUDA: &str = "\
-mixer casos [PASTA]   abre todos os casos reais e confere as malhas (padrão: casos)
-mixer --version       mostra a versão";
+mixer importar ENTRADA SAIDA [--cima y|z]
+    lê .mixer, .stl, .obj, .glb ou .ply e grava .mixer, .stl, .obj, .glb, .ply ou .3mf
+    --cima diz qual eixo aponta para cima em STL, OBJ e PLY (costume: Y no OBJ, Z nos outros)
+mixer info ARQUIVO [--cima y|z]
+    mostra peças, tamanho, volume e defeitos
+mixer casos [PASTA]
+    abre todos os casos reais e confere as malhas (padrão: casos)
+mixer --version
+Os arquivos precisam estar dentro da pasta do projeto.";
+
+/// A resposta padrão cabe em 10 linhas.
+const PECAS_NA_TELA: usize = 7;
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let r = match args[..] {
+    let (args, cima) = match args[..] {
+        [ref antes @ .., "--cima", "y"] => (antes, Some(Cima::Y)),
+        [ref antes @ .., "--cima", "z"] => (antes, Some(Cima::Z)),
+        _ => (&args[..], None),
+    };
+    let r = match *args {
+        ["importar", entrada, saida] => importar(Path::new(entrada), Path::new(saida), cima),
+        ["info", arquivo] => arquivos::ler(Path::new(arquivo), cima).map(|l| resumo(&l)),
         ["casos"] => casos(Path::new("casos")),
         ["casos", pasta] => casos(Path::new(pasta)),
         ["--version"] => Ok(format!("mixer {}", env!("CARGO_PKG_VERSION"))),
@@ -31,6 +53,79 @@ fn main() -> ExitCode {
     }
 }
 
+fn importar(entrada: &Path, saida: &Path, cima: Option<Cima>) -> Result<String, String> {
+    let inicio = Instant::now();
+    let lida = arquivos::ler(entrada, cima)?;
+    let leitura = inicio.elapsed().as_secs_f64();
+    let perdas = arquivos::gravar(&lida.cena, saida)?;
+    let mut t = resumo(&lida);
+    let gravacao = inicio.elapsed().as_secs_f64() - leitura;
+    let _ = write!(t, "\ngravado em {}", saida.display());
+    let _ = write!(t, " (leitura {leitura:.2} s, gravação {gravacao:.2} s)");
+    if !perdas.is_empty() {
+        let _ = write!(t, "\neste formato não guarda: {}", perdas.join(", "));
+    }
+    Ok(t)
+}
+
+fn resumo(lida: &Leitura) -> String {
+    let cena = &lida.cena;
+    let pecas: Vec<usize> = (0..cena.objetos.len())
+        .filter(|&i| !cena.objetos[i].malha.triangulos.is_empty())
+        .collect();
+    let mut t = format!(
+        "{} peça(s), {} triângulos, {} material(is), {} imagem(ns)",
+        pecas.len(),
+        cena.triangulos(),
+        cena.materiais.len(),
+        cena.imagens.len()
+    );
+    // Sobrando só uma, é melhor mostrar a peça do que dizer que falta uma.
+    let mostra = if pecas.len() <= PECAS_NA_TELA {
+        pecas.len()
+    } else {
+        PECAS_NA_TELA - 1
+    };
+    for &i in &pecas[..mostra] {
+        let _ = write!(t, "\n  {}", linha(cena, i));
+    }
+    if pecas.len() > mostra {
+        let _ = write!(t, "\n  e mais {} peças", pecas.len() - mostra);
+    }
+    if !lida.avisos.is_empty() {
+        let _ = write!(t, "\naviso: {}", lida.avisos.join("; "));
+    }
+    t
+}
+
+fn linha(cena: &Cena, i: usize) -> String {
+    let m = cena.malha_no_lugar(i);
+    let d = m.medir();
+    let [x, y, z] = [0, 1, 2].map(|i| d.maximo[i] - d.minimo[i]);
+    let v = Vizinhanca::nova(&m);
+    let bordas = v.arestas().iter().filter(|a| a.e_borda()).count();
+    let ramos = v.arestas().iter().filter(|a| a.e_ramificada()).count();
+    let mut t = format!(
+        "{}: {} triângulos, {} vértices, {x:.1} × {y:.1} × {z:.1} mm",
+        cena.objetos[i].nome,
+        m.triangulos.len(),
+        m.posicoes.len()
+    );
+    // Volume de malha aberta não quer dizer nada.
+    let _ = if bordas == 0 {
+        write!(t, ", {:.2} cm³, fechada", d.volume / 1000.0)
+    } else {
+        write!(t, ", aberta ({bordas} arestas de borda)")
+    };
+    if ramos > 0 {
+        let _ = write!(t, ", {ramos} arestas com 3 ou mais faces");
+    }
+    if !cena.objetos[i].visivel {
+        t.push_str(", escondida");
+    }
+    t
+}
+
 fn casos(raiz: &Path) -> Result<String, String> {
     let lista = pastas(&raiz.join("casos"))?;
     if lista.is_empty() {
@@ -44,49 +139,25 @@ fn casos(raiz: &Path) -> Result<String, String> {
             Err(e) => erros.push(e),
         }
     }
-    let (mut objetos, mut triangulos, mut imagens) = (0, 0, BTreeSet::new());
+    let (mut pecas, mut triangulos) = (0, 0);
     for nome in &versoes {
-        let r = abrir(raiz, nome, &mut imagens);
-        match r {
-            Ok((o, t)) => {
-                objetos += o;
-                triangulos += t;
+        match caso::abrir_versao(&raiz.join("versoes").join(nome)) {
+            Ok(c) => {
+                pecas += c.objetos.len();
+                triangulos += c.triangulos();
             }
-            Err(e) => erros.push(format!("{nome}: {e}")),
+            Err(e) => erros.push(e),
         }
     }
     if erros.is_empty() {
         Ok(format!(
-            "{} casos abertos: {} versões, {objetos} objetos, {triangulos} triângulos, {} imagens",
+            "{} casos abertos: {} versões, {pecas} peças, {triangulos} triângulos",
             lista.len(),
-            versoes.len(),
-            imagens.len()
+            versoes.len()
         ))
     } else {
         Err(format!("{} problema(s)\n{}", erros.len(), erros.join("\n")))
     }
-}
-
-/// Abre uma versão inteira e devolve quantos objetos e triângulos ela tem.
-fn abrir(
-    raiz: &Path,
-    nome: &str,
-    imagens: &mut BTreeSet<String>,
-) -> Result<(usize, usize), String> {
-    let pasta = raiz.join("versoes").join(nome);
-    let versao = caso::ler_versao(&pasta)?;
-    let mut triangulos = 0;
-    for objeto in &versao.objetos {
-        triangulos += objeto.ler(&pasta)?.malha.triangulos.len();
-    }
-    for arquivo in versao.imagens.into_iter().filter_map(|i| i.arquivo) {
-        let caminho = raiz.join("imagens").join(&arquivo);
-        if !caminho.is_file() {
-            return Err(format!("falta a imagem {}", caminho.display()));
-        }
-        imagens.insert(arquivo);
-    }
-    Ok((versao.objetos.len(), triangulos))
 }
 
 fn pastas(onde: &Path) -> Result<Vec<PathBuf>, String> {

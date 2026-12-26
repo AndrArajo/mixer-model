@@ -28,6 +28,7 @@ pub fn caixa(largura: f64, fundo: f64, altura: f64) -> Malha {
     Malha {
         posicoes,
         triangulos: quadros.into_iter().flat_map(dividir).collect(),
+        ..Malha::default()
     }
 }
 
@@ -76,6 +77,7 @@ pub fn esfera(centro: [f64; 3], raio: f64, divisoes: u32) -> Malha {
             .map(|p| ponto([0, 1, 2].map(|i| centro[i] + raio * p[i])))
             .collect(),
         triangulos,
+        ..Malha::default()
     }
 }
 
@@ -104,6 +106,7 @@ pub fn tubo(raio_fora: f64, raio_dentro: f64, altura: f64, lados: u32) -> Malha 
     Malha {
         posicoes,
         triangulos,
+        ..Malha::default()
     }
 }
 

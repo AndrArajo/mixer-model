@@ -150,6 +150,7 @@ fn malha_irregular_mantem_a_forma() {
             let so = Malha {
                 posicoes: m.posicoes.clone(),
                 triangulos: vec![m.triangulos[t]],
+                ..Malha::default()
             };
             so.medir().area
         })

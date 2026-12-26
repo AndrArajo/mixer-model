@@ -14,6 +14,15 @@ serde = { version = "1", features = ["derive"] }
 # Sem float_roundtrip a leitura de decimais erra a última casa.
 serde_json = { version = "1", features = ["float_roundtrip"] }
 
+# Tudo daqui para baixo só entra em `motor`.
+glam = "0.34"
+rayon = "1.12"
+gltf = { version = "1.4", default-features = false, features = ["names", "utils", "extras"] }
+bytemuck = { version = "1", features = ["min_const_generics", "extern_crate_alloc"] }
+zstd = "0.14"
+lib3mf = { version = "0.1", default-features = false }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 
