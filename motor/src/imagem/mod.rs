@@ -1,0 +1,9 @@
+//! Da figura para a imagem, e da imagem de volta para a figura.
+
+pub(crate) mod camera;
+pub mod desenho;
+pub mod mapas;
+pub mod olhar;
+pub(crate) mod raster;
+pub mod tela;
+pub(crate) mod textura;

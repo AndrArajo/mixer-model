@@ -22,4 +22,4 @@ Plano: `PLANO.md`. Faça uma etapa por conversa, na ordem, e marque `[x]` só no
 - Na dúvida, o motor pergunta ou recusa; nunca adivinha a área.
 
 ## Pastas
-`motor` biblioteca · `cli` comando `mixer` · `servidor` (etapa 13) · `plugins` programas à parte, que só propõem (`plugins/LEIA.md`) · `trabalhos` versões dos modelos, fora do Git · `conversor` `.blend` para `casos/` · `testes` testes unitários de tudo (os com modelo real ficam em `motor/tests`)
+`motor` biblioteca (`src` em pastas por assunto: `geometria`, `medir`, `imagem`, `area`, `pedido`, `operacoes`, `versoes`, `externo`, `arquivos`; arquivo novo entra numa delas, nunca solto na raiz, e o nome público sai do `lib.rs`) · `cli` comando `mixer` · `servidor` (etapa 13) · `plugins` programas à parte, que só propõem (`plugins/LEIA.md`) · `trabalhos` versões dos modelos, fora do Git · `conversor` `.blend` para `casos/` · `testes` testes unitários de tudo (os com modelo real ficam em `motor/tests`)

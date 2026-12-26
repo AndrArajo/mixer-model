@@ -1,0 +1,6 @@
+//! O que se mede numa figura: defeitos, impressão e superfície.
+
+pub mod analise;
+pub mod defeitos;
+pub mod impressao;
+pub mod superficie;

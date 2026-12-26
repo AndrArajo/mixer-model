@@ -1,49 +1,38 @@
 //! Motor do Mixer Model: geometria em milímetros, Z para cima, só triângulos.
+//!
+//! As pastas só organizam os arquivos por assunto. Quem usa o motor não as vê:
+//! cada módulo sai daqui com o próprio nome, como `motor::analise`.
 
 #[cfg(target_endian = "big")]
 compile_error!("os arquivos são lidos direto da memória, em little-endian");
 
-pub mod analise;
+mod area;
 pub mod arquivos;
-mod arvore;
-mod camera;
-pub mod caso;
-mod cena;
-pub mod conferencia;
-pub mod contrato;
-pub mod data;
-pub mod defeitos;
-pub mod desenho;
-pub mod esquema;
-pub mod exportar;
-pub mod formas;
-mod grade;
-pub mod impressao;
-pub mod insumos;
-mod malha;
-pub mod mapas;
-pub mod medida;
-pub mod olhar;
+mod externo;
+mod geometria;
+mod imagem;
+mod medir;
 pub mod operacoes;
-pub mod plano;
-pub mod plugin;
-mod raster;
-pub mod regiao;
-pub mod revisao;
-pub mod sessao;
-mod solda;
-pub mod superficie;
-pub mod tela;
-mod textura;
-pub mod trabalho;
-mod vizinhanca;
-pub mod zona;
+mod pedido;
+mod versoes;
 
-pub use arvore::{Arvore, Batida, Perto, ponto_no_triangulo};
-pub use camera::{Camera, VISTAS};
-pub use cena::{Cena, Imagem, Material, Objeto};
-pub use grade::Mancha;
-pub use malha::{Malha, Medidas, SEM_REGIAO};
-pub use raster::Corte;
-pub use solda::soldar;
-pub use vizinhanca::{Aresta, SEM_ARESTA, Vizinhanca};
+pub use area::{regiao, zona};
+pub use arquivos::caso;
+pub use externo::{insumos, plugin};
+pub use geometria::formas;
+pub use imagem::{desenho, mapas, olhar, tela};
+pub use medir::{analise, defeitos, impressao, superficie};
+pub use pedido::{conferencia, contrato, esquema, plano};
+pub use versoes::{data, exportar, medida, revisao, sessao, trabalho};
+
+pub use geometria::arvore::{Arvore, Batida, Perto, ponto_no_triangulo};
+pub use geometria::cena::{Cena, Imagem, Material, Objeto};
+pub use geometria::grade::Mancha;
+pub use geometria::malha::{Malha, Medidas, SEM_REGIAO};
+pub use geometria::solda::soldar;
+pub use geometria::vizinhanca::{Aresta, SEM_ARESTA, Vizinhanca};
+pub use imagem::camera::{Camera, VISTAS};
+pub use imagem::raster::Corte;
+
+pub(crate) use geometria::grade;
+pub(crate) use imagem::{raster, textura};

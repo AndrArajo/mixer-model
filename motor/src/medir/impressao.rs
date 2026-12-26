@@ -29,7 +29,7 @@ impl Perfil {
     /// Um dos perfis de `perfis.json`.
     pub fn de(nome: &str) -> Result<Self, String> {
         let mut todos: BTreeMap<String, Self> =
-            serde_json::from_str(include_str!("../perfis.json")).map_err(|e| e.to_string())?;
+            serde_json::from_str(include_str!("../../perfis.json")).map_err(|e| e.to_string())?;
         todos.remove(nome).ok_or_else(|| {
             let nomes: Vec<_> = todos.into_keys().collect();
             format!("não conheço o perfil {nome}. Existem: {}", nomes.join(", "))

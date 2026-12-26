@@ -1,5 +1,6 @@
 //! Leitura e gravação. O formato é escolhido pela extensão do arquivo.
 
+pub mod caso;
 mod glb;
 mod mixer;
 mod obj;
@@ -9,7 +10,7 @@ mod tmf;
 
 pub use mixer::digital;
 
-use crate::{Cena, Malha, caso};
+use crate::{Cena, Malha};
 use std::{
     fs::{self, File},
     io::{self, BufWriter, Write},
