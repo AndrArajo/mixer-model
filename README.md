@@ -1,0 +1,135 @@
+# Mixer Model
+
+Motor 3D em Rust para medir, corrigir e preparar figuras para impressão 3D. Funciona
+por linha de comando, sem Blender e sem placa de vídeo.
+
+O motor não tem IA dentro: ele faz conta, confere e guarda versões. Foi pensado para ser
+fácil de usar por uma pessoa, um script ou uma IA. O pedido é curto, a resposta tem até
+10 linhas de números e, na dúvida, ele pergunta ou recusa em vez de adivinhar.
+
+**Em construção.** Já dá para medir, desenhar, versionar e exportar. Das operações que
+mudam a figura, só existe `escalar`; as outras chegam nas próximas etapas.
+
+## O que já funciona
+
+| Etapa | Situação |
+|---|---|
+| 0. Contêiner e casos de teste | pronta |
+| 1. Malha e arquivos | pronta |
+| 2. Medir e enxergar | pronta |
+| 3. Versões, conferência e plug-ins | pronta |
+| 4. Achar a área certa por nome e descrição | em andamento |
+| 5 a 15. Edição, sólidos, peças, escultura, textura e uso no dia a dia | no [plano](PLANO.md) |
+
+- **Arquivos:** lê `.mixer`, `.stl`, `.obj`, `.glb` e `.ply`; grava esses e `.3mf`. O
+  `.mixer` é o formato próprio, que guarda tudo.
+- **Medidas da malha:** furos, arestas ruins, cascas soltas e faces que se cruzam.
+- **Medidas de impressão:** espessura da parede, balanço, apoio na mesa e equilíbrio, com
+  perfis para bico de 0,2 e 0,4 mm.
+- **Medidas de superfície:** aspereza, degrau em emenda, frestas e seção de um corte.
+- **Imagens:** seis vistas ou close, em cinza ou com textura, corte para ver por dentro e
+  mapas de espessura, problemas e diferença. Um ponto da imagem vira posição na figura.
+- **Versões:** cada mudança vira `v01`, `v02`... Nenhuma é sobrescrita, e dá para desfazer,
+  refazer e comparar.
+- **Conferência automática:** se a mudança quebra a malha, afina a parede ou sai da área
+  permitida, ela é desfeita e o motor diz por quê.
+- **Travas:** área aprovada ou editada à mão não muda sem ordem.
+- **Plug-ins:** programas à parte, em qualquer linguagem. Eles só propõem; o motor confere
+  e aplica. Veja o [guia](plugins/LEIA.md).
+
+## Começar
+
+Só precisa do Docker, em Linux ou WSL. O primeiro uso baixa e monta tudo, então demora e
+pede internet; depois o motor roda sem rede.
+
+```bash
+git clone https://github.com/AndrArajo/mixer-model.git
+cd mixer-model
+./dev mixer
+```
+
+O último comando mostra a ajuda. Os arquivos que você usar precisam estar dentro da pasta
+do projeto.
+
+## Exemplo
+
+Começar um trabalho com 120 mm de altura:
+
+```bash
+./dev mixer novo figura.stl --nome teste --altura 120
+```
+
+Pedir uma mudança. O plano é um JSON, aqui salvo como `plano.json`, e sempre diz a `zona`,
+que é onde pode mexer:
+
+```json
+{
+  "descricao": "aumentar 5%",
+  "zona": "tudo",
+  "operacoes": [{ "op": "escalar", "fator": 1.05 }]
+}
+```
+
+```bash
+./dev mixer corrigir teste plano.json
+```
+
+A resposta diz o que mudou, quanto, onde e o veredito:
+
+```
+escalar: 1105 vértices, até 6.00 mm em 0.0,0.0,126.0 (100% da altura); tamanho 126.0 × 126.0 × 126.0 mm
+veredito: aceita (0.0 s)
+v01 → v02, em trabalhos/teste/v02.mixer
+```
+
+Conferir a versão inteira e gravar os arquivos de impressão:
+
+```bash
+./dev mixer validar teste
+```
+
+```bash
+./dev mixer exportar teste --formatos stl,3mf
+```
+
+## Comandos mais usados
+
+Todos começam com `./dev mixer`. Sem argumentos, o comando mostra como se usa.
+
+| Para | Comandos |
+|---|---|
+| Versões | `novo`, `corrigir`, `ensaiar`, `sessao`, `desfazer`, `refazer`, `versoes`, `estado`, `descartar`, `exportar` |
+| Julgar | `comparar`, `validar`, `revisar`, `criterio`, `travar`, `aceitar-zona`, `medida` |
+| Consultar | `ref`, `decidir`, `mapa`, `ver`, `diario`, `historico` |
+| Medir | `info`, `analisar`, `pre-analisar`, `regiao`, `rugosidade`, `frestas`, `secao`, `degrau`, `ponto`, `regua` |
+| Imagem | `render`, `montar` |
+| Arquivos | `importar`, `casos` |
+| IA e plug-ins | `insumos`, `plugin` |
+
+## Desenvolver
+
+```bash
+./dev teste
+```
+
+Roda formatação, avisos do compilador, testes, licenças das bibliotecas e os casos reais.
+Reprova se algum arquivo tiver menos de 90% das linhas testadas; `./dev cobertura` mostra o
+que falta. Os casos reais usam modelos de clientes, que não estão neste repositório: sem
+eles, essa parte é pulada.
+
+| Pasta | O que tem |
+|---|---|
+| `motor` | a biblioteca, com o código em pastas por assunto |
+| `cli` | o comando `mixer` |
+| `plugins` | guia e um exemplo em Python, o `inflar` |
+| `testes` | testes unitários de tudo |
+| `motor/tests` | testes com modelos reais |
+| `conversor` | lê `.blend` para criar casos de teste; é o único lugar com Blender |
+
+As regras do projeto estão no [CLAUDE.md](CLAUDE.md), e as etapas e decisões no
+[PLANO.md](PLANO.md). O desenho [ARQUITETURA.png](ARQUITETURA.png) mostra o plano completo
+e foi feito antes do código.
+
+## Licença
+
+Ainda não definida. As bibliotecas usadas têm licença livre, conferida pelo `./dev teste`.

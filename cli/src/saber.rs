@@ -146,19 +146,7 @@ pub fn historico(args: &[&str]) -> Result<String, String> {
 
 /// Sem acento e minúscula, para "braço" achar "braco".
 fn palavras(t: &str) -> Vec<String> {
-    let t: String = t
-        .to_lowercase()
-        .chars()
-        .map(|c| match c {
-            'á' | 'à' | 'â' | 'ã' => 'a',
-            'é' | 'ê' => 'e',
-            'í' => 'i',
-            'ó' | 'ô' | 'õ' => 'o',
-            'ú' | 'ü' => 'u',
-            'ç' => 'c',
-            c => c,
-        })
-        .collect();
+    let t = motor::frase::limpo(t);
     t.split(|c: char| !c.is_alphanumeric())
         .filter(|p| p.len() > 3)
         .map(str::to_owned)

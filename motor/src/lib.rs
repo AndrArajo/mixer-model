@@ -16,11 +16,13 @@ pub mod operacoes;
 mod pedido;
 mod versoes;
 
-pub use area::{regiao, zona};
+pub use area::{
+    amostras, busca, cor, frase, lado, mapa, partes, pele, recibo, regiao, terreno, zona,
+};
 pub use arquivos::caso;
 pub use externo::{insumos, plugin};
 pub use geometria::formas;
-pub use imagem::{desenho, mapas, olhar, tela};
+pub use imagem::{desenho, etiquetas, mapas, olhar, tela};
 pub use medir::{analise, defeitos, impressao, superficie};
 pub use pedido::{conferencia, contrato, esquema, plano};
 pub use versoes::{data, exportar, medida, revisao, sessao, trabalho};

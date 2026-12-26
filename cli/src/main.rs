@@ -1,5 +1,6 @@
 //! Comando `mixer`.
 
+mod area;
 mod figura;
 mod julgar;
 mod medir;
@@ -89,6 +90,14 @@ pub const COMANDOS: &[Comando] = comandos! {
         "ver ARQUIVO.json [CAMINHO]", "um pedaço de um JSON", |a, _| saber::ver(a);
         "diario NOME [TÍTULO TEXTO]", "anotações do trabalho", |a, _| saber::diario(a);
         "historico NOME [--saida ARQ.jsonl]", "todas as tentativas, para calibrar e treinar", |a, _| saber::historico(a);
+    }
+    "áreas" {
+        "partes ALVO [NÚMERO]", "divide a figura em partes numeradas e lista", |a, _| area::partes(a);
+        "etiquetas ALVO SAIDA.png", "imagem com o número ou o nome de cada parte", |a, _| area::etiquetas(a);
+        "nomear ALVO \"cabeça > cabelo\" \"PEDIDO\"", "dá nome a partes, para todas as versões", |a, _| area::nomear(a);
+        "area ALVO \"camisa + costas - gola\"", "acha a área e dá o recibo; vale também clique, caixa e traço", |a, _| area::area(a);
+        "dividir ALVO PARTE [\"PEDIDO\"]", "corta uma parte", |a, _| area::dividir(a);
+        "juntar ALVO PARTE PARTE...", "faz de várias partes uma só", |a, _| area::juntar(a);
     }
     "medir" {
         "info ARQUIVO [--cima y|z]", "peças, tamanho, volume e defeitos", |a, cima| match *a {

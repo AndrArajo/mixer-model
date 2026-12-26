@@ -117,7 +117,7 @@ pub fn render(args: &[&str]) -> Result<String, String> {
     Ok(texto.join("\n"))
 }
 
-fn cameras(o: &Opcoes, f: &Figura) -> Result<Vec<Camera>, String> {
+pub fn cameras(o: &Opcoes, f: &Figura) -> Result<Vec<Camera>, String> {
     let lado: usize = o.numero("lado")?.unwrap_or(800);
     if !(64..=4000).contains(&lado) {
         return Err("--lado precisa ficar entre 64 e 4000 pontos".into());

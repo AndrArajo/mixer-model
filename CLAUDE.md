@@ -8,7 +8,7 @@ Plano: `PLANO.md`. Faça uma etapa por conversa, na ordem, e marque `[x]` só no
 - Antes de dizer que terminou: `./dev teste`.
 - Todo código novo ganha teste unitário em `testes/`. O `./dev teste` reprova arquivo com menos de 90% das linhas testadas; `./dev cobertura` mostra o que falta.
 - Biblioteca nova: licença livre aceita em `deny.toml`, depois `./dev baixar`. É o único passo com internet.
-- `/home/andrs/Projetos/imaginu-3d` é só leitura até a etapa 14.
+- `/home/andrs/Projetos/imaginu-3d` é outro projeto: só leitura até a etapa 14. Ele vai usar o motor por versão publicada em `github.com/AndrArajo/mixer-model`, nunca por esta pasta nem por cópia de código.
 - `casos/` tem modelos de cliente: não vai para o Git nem para serviço nenhum.
 - Não copie nem traduza código do Blender (GPL). O Blender só existe no contêiner `conversor`.
 - Commit e push só quando o André pedir. Responda em português simples e curto.

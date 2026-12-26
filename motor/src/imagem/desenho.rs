@@ -24,6 +24,8 @@ pub enum Pintura {
     Textura,
     /// Uma cor por vértice, para cada peça.
     Mapa(Vec<Vec<Cor>>),
+    /// Uma cor por face, para cada peça: a troca de cor fica nítida.
+    Faces(Vec<Vec<Cor>>),
 }
 
 /// O que desenhar.
@@ -286,6 +288,7 @@ impl<'a> Desenhista<'a> {
                     Vec3::from(c.map(|c| f32::from(c) / 255.0)) * peso[k] as f32
                 })
                 .sum(),
+            Pintura::Faces(cores) => Vec3::from(cores[o][f].map(|c| f32::from(c) / 255.0)),
         };
         let mut claro = (0.0, 0.0);
         for l in &self.ceu {

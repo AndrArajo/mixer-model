@@ -217,6 +217,49 @@ pub(crate) fn cores_dos_vertices(
         .collect()
 }
 
+/// Se a peça tem cor de verdade, e não só o cinza de quem nunca foi pintado.
+pub(crate) fn tem_cor(cena: &Cena, peca: usize) -> bool {
+    let m = &cena.objetos[peca].malha;
+    let pintado = |i: u16| {
+        let m2 = cena.materiais.get(usize::from(i));
+        m2.is_some_and(|x| x.cor != [1.0; 4] || (x.imagem.is_some() && !m.uv.is_empty()))
+    };
+    !m.cor.is_empty() || (m.material.is_empty() && pintado(0)) || {
+        let mut l = m.material.clone();
+        l.sort_unstable();
+        l.dedup();
+        l.into_iter().any(pintado)
+    }
+}
+
+/// Cor de cada face em sRGB: a média dos cantos com o meio dela.
+pub(crate) fn cores_das_faces(
+    cena: &Cena,
+    peca: usize,
+    texturas: &[Option<Textura>],
+) -> Vec<[f32; 3]> {
+    let m = &cena.objetos[peca].malha;
+    let media = |l: [[f32; 3]; 3]| [0, 1, 2].map(|i| (l[0][i] + l[1][i] + l[2][i]) / 3.0);
+    if m.uv.is_empty() && !m.cor.is_empty() {
+        let c = |v: u32| [0, 1, 2].map(|i| f32::from(m.cor[v as usize][i]) / 255.0);
+        return m.triangulos.iter().map(|t| media(t.map(c))).collect();
+    }
+    let face = |f: usize| {
+        let cantos = media([0, 1, 2].map(|k| cor_do_canto(cena, m, f, k, texturas)));
+        let i = m.material.get(f).copied().unwrap_or(0);
+        let imagem = cena.materiais.get(usize::from(i)).and_then(|m| m.imagem);
+        match (imagem.and_then(|i| texturas[i].as_ref()), m.uv.get(f)) {
+            (Some(t), Some(uv)) => {
+                let meio = [0, 1].map(|i| uv.iter().map(|c| f64::from(c[i])).sum::<f64>() / 3.0);
+                let c = t.cor(meio, 1.0);
+                [0, 1, 2].map(|i| (cantos[i] + c[i]) / 2.0)
+            }
+            _ => cantos,
+        }
+    };
+    (0..m.triangulos.len()).into_par_iter().map(face).collect()
+}
+
 fn cor_do_canto(
     cena: &Cena,
     m: &crate::Malha,

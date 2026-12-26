@@ -3,6 +3,12 @@
 
 use crate::{
     Arvore, Cena, Malha,
+    area::{
+        amostras::Amostras,
+        cor::oklab,
+        pele::Pele,
+        terreno::{Area, Terreno},
+    },
     defeitos::Cascas,
     grade::Grade,
     superficie::percentil,
@@ -40,6 +46,10 @@ pub enum Forma {
     Pontos {
         pontos: Vec<[f64; 3]>,
         tolerancia: f64,
+    },
+    /// Um pedaço qualquer da superfície, como o que um pedido descreve.
+    Superficie {
+        amostras: Amostras,
     },
 }
 
@@ -150,30 +160,30 @@ pub(crate) fn medir(cena: &Cena, vertices: &[Vec<bool>]) -> Option<Tamanho> {
     })
 }
 
-/// Cor em que distância igual parece diferença igual para o olho (Oklab).
-fn oklab(c: [f32; 3]) -> DVec3 {
-    let l = c.map(|c| {
-        let c = f64::from(c);
-        if c <= 0.040_45 {
-            c / 12.92
-        } else {
-            ((c + 0.055) / 1.055).powf(2.4)
+/// Os vértices das faces marcadas, por peça.
+fn vertices_de(cena: &Cena, faces: &Area) -> Vec<Vec<bool>> {
+    let l = cena.malhas().zip(faces);
+    l.map(|(m, faces)| {
+        let mut v = vec![false; m.posicoes.len()];
+        for (t, _) in m.triangulos.iter().zip(faces).filter(|x| *x.1) {
+            t.iter().for_each(|&i| v[i as usize] = true);
         }
-    });
-    let m = |a: f64, b: f64, c: f64| (a * l[0] + b * l[1] + c * l[2]).cbrt();
-    let (x, y, z) = (
-        m(0.412_221_470_8, 0.536_332_536_3, 0.051_445_994_5),
-        m(0.211_903_498_2, 0.680_699_545_1, 0.107_396_956_6),
-        m(0.088_302_461_9, 0.281_718_837_6, 0.629_978_700_5),
-    );
-    DVec3::new(
-        0.210_454_255_3 * x + 0.793_617_785 * y - 0.004_072_046_8 * z,
-        1.977_998_495_1 * x - 2.428_592_205 * y + 0.450_593_709_9 * z,
-        0.025_904_037_1 * x + 0.782_771_766_2 * y - 0.808_675_766 * z,
-    )
+        v
+    })
+    .collect()
 }
 
 impl Forma {
+    /// Guarda uma área já achada, de um jeito que não depende dos vértices.
+    pub fn da_area(t: &Terreno, area: &Area) -> Self {
+        let rotulos = area
+            .iter()
+            .map(|a| a.iter().map(|&a| u32::from(a)).collect());
+        Self::Superficie {
+            amostras: Amostras::tirar(t.cena, &t.peles, &rotulos.collect()),
+        }
+    }
+
     fn verificar(&self) -> Result<(), String> {
         let certo = match self {
             Self::Esfera { raio, .. } => *raio > 0.0,
@@ -183,6 +193,7 @@ impl Forma {
             } => *tolerancia > 0.0 && limite.is_none_or(|l| l.1 > 0.0),
             Self::Casca { .. } => true,
             Self::Pontos { pontos, tolerancia } => !pontos.is_empty() && *tolerancia > 0.0,
+            Self::Superficie { amostras } => amostras.quantas() > 0,
         };
         certo
             .then_some(())
@@ -229,6 +240,14 @@ impl Forma {
                 let mut v = por_posicao(&|_| false);
                 v[peca] = casca.iter().map(|&c| c == alvo).collect();
                 v
+            }
+            Self::Superficie { amostras } => {
+                let peles: Vec<Pele> = cena.malhas().map(Pele::nova).collect();
+                let achadas = amostras.achar(cena, &peles);
+                let da_peca =
+                    |(i, r): (usize, &Vec<u32>)| r.iter().map(|&c| c == 1 && vale(i)).collect();
+                let faces: Area = achadas.rotulos.iter().enumerate().map(da_peca).collect();
+                vertices_de(cena, &faces)
             }
             Self::Cor {
                 cor,

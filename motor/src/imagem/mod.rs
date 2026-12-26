@@ -2,6 +2,7 @@
 
 pub(crate) mod camera;
 pub mod desenho;
+pub mod etiquetas;
 pub mod mapas;
 pub mod olhar;
 pub(crate) mod raster;

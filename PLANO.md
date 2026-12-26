@@ -29,7 +29,7 @@ Tamanho de cada etapa: P (pequena), M (média), G (grande). É comparação entr
 | 11 | Textura | G | 86% |
 | 12 | Rosto, cabeça, corpo e cabelo | G | 100% |
 | 13 | Porta para a tela, scripts e Claude | M | – |
-| 14 | Trocar o Blender no trabalho real | M | – |
+| 14 | Usar no trabalho real: o `imaginu-3d` baixa o motor pronto do GitHub | M | – |
 | 15 | Segunda leva da base do Blender | G | – |
 
 \* Acumulado sobre os 1.331 usos de operação gravados nos planos do `imaginu-3d`. Mostra a ordem de importância, não a qualidade.
@@ -52,7 +52,7 @@ Tamanho de cada etapa: P (pequena), M (média), G (grande). É comparação entr
 6. **Toda operação nasce com quatro coisas:** limites em mm, área permitida, conferência e caso de teste.
 7. **Poucos tokens:** a resposta padrão são números em até 10 linhas. Imagem só quando pedida ou quando algo sai do limite.
 8. **Nenhuma IA dentro do motor.** Hi3D, Tripo, Modal, render diferencial e Claude ficam do lado de fora, por plug-in ou pela porta da etapa 13.
-9. **O `imaginu-3d` não muda** até a etapa 14. Dele só se lê.
+9. **Projetos separados.** O motor mora em [github.com/AndrArajo/mixer-model](https://github.com/AndrArajo/mixer-model), que é público, e o `imaginu-3d` usa uma versão publicada lá, como usaria qualquer programa. Um não copia código do outro nem aponta para a pasta do outro. O `imaginu-3d` não muda até a etapa 14; daqui, dele só se lê.
 10. **Na dúvida, perguntar.** O motor nunca adivinha a área nem segue calado: devolve opções ou recusa e diz o porquê.
 11. **Uma porta só.** O que a tela mostra (área, recibo, problema, pedido) é o mesmo que o Claude recebe. Por isso a interface gráfica não precisa de regra própria.
 12. **Tudo roda no Docker.** Compilar, testar e converter passa pelo `./dev`. Na máquina, só o Docker.
@@ -392,16 +392,28 @@ São as operações próprias do IMAGINU. Usam tudo o que veio antes.
 
 **Pronto quando:** uma página de teste abre um modelo, marca uma área, dá uma pincelada e desfaz, e o Claude enxerga a mudança em números.
 
-## Etapa 14: trocar o Blender no trabalho real (M)
+## Etapa 14: usar no trabalho real, pelo GitHub (M)
 
+O motor não entra no `imaginu-3d`. São dois projetos: este publica versões no GitHub, e o `imaginu-3d` escolhe qual usar e quando trocar. Assim dá para mexer no motor sem risco para uma entrega em andamento.
+
+**Provar contra o antigo**
 - [ ] 14.1 Rodar os planos antigos em lote e listar o que ficou diferente. Há 401 planos salvos; começar pelos das versões entregues.
 - [ ] 14.2 Refazer a eudes47 e a sololeving do início ao fim só com o `mixer`.
 - [ ] 14.3 Comparar STL, peças e textura com o que foi entregue, e imprimir uma peça de prova.
 - [ ] 14.4 Fazer duas correções novas de cliente nos dois programas, lado a lado.
 - [ ] 14.5 Comparar tempo e tokens com o medido em 0.11.
-- [ ] 14.6 Trocar o motor do `imaginu-3d`, deixando o caminho antigo disponível para voltar.
 
-**Pronto quando:** duas entregas seguidas saem sem abrir o Blender e você aprova as duas.
+**Publicar o motor**
+- [ ] 14.6 Versão com número (`v1.0.0`) na página de versões do repositório: o `mixer` já compilado, os plug-ins, a soma SHA-256 de cada arquivo e a lista do que mudou. Só sai de um commit em que o `./dev teste` passou, e só quando você pedir.
+- [ ] 14.7 Conferir antes de publicar que nada de cliente vai junto: nem modelo, nem imagem, nem as pastas `casos` e `trabalhos`.
+- [ ] 14.8 Promessa entre os dois projetos: comandos, plano em JSON e formato da resposta. Mudança que quebra plano antigo sobe o primeiro número da versão e vem escrita na lista. `mixer --version` diz qual está em uso.
+
+**Usar no `imaginu-3d`** (mudança feita lá, em conversa própria naquele projeto)
+- [ ] 14.9 Um arquivo guarda o número e a soma da versão escolhida. Um atalho pequeno baixa essa versão do GitHub uma vez, sem precisar de chave, confere a soma e roda no Docker, sem internet depois disso.
+- [ ] 14.10 Modelos, trabalhos e versões de cliente ficam na pasta do `imaginu-3d`. O motor recebe o caminho e não guarda nada do lado dele.
+- [ ] 14.11 Atualizar ou voltar é só trocar o número. O caminho antigo, com o Blender, continua disponível até você mandar tirar.
+
+**Pronto quando:** duas entregas seguidas saem pelo `imaginu-3d` com a versão baixada do GitHub, sem abrir o Blender e sem a pasta `mixer-model` por perto; voltar para a versão anterior funciona; e você aprova as duas.
 
 ## Etapa 15: segunda leva da base (G)
 
@@ -526,6 +538,7 @@ Comparado com os índices do manual oficial do Blender em 26/12/2026. **1ª** = 
 | Folga certa na conta e errada na impressão | Cupom antes da figura inteira; o resultado ajusta o perfil da impressora |
 | Projeto grande parar no meio | As etapas 3 e 7 já entregam algo que funciona sozinho |
 | Resultado diferente do antigo sem ninguém ver | Casos reais rodam a cada mudança, não só no fim |
+| Versão nova do motor atrapalhar uma entrega | O `imaginu-3d` fica preso a um número de versão e só troca quando você quiser |
 
 ## Primeiro passo
 
