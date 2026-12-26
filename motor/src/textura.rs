@@ -1,6 +1,7 @@
 //! Leitura das imagens de cor.
 
-use crate::Cena;
+use crate::{Cena, ponto_no_triangulo};
+use glam::DVec3;
 use image::{ImageReader, Limits};
 use rayon::prelude::*;
 use std::io::Cursor;
@@ -16,19 +17,7 @@ struct Nivel {
 
 impl Textura {
     pub fn abrir(dados: &[u8]) -> Result<Self, String> {
-        let mut leitor = ImageReader::new(Cursor::new(dados))
-            .with_guessed_format()
-            .map_err(|e| e.to_string())?;
-        // O limite padrão recusa textura de 16 mil pontos de lado.
-        let mut limites = Limits::default();
-        limites.max_alloc = Some(1 << 30);
-        leitor.limits(limites);
-        let img = leitor
-            .decode()
-            .map_err(|e| format!("não abri a imagem: {e}"))?
-            .into_rgb8();
-        let (largura, altura) = (img.width() as usize, img.height() as usize);
-        let pontos = img.into_raw().as_chunks::<3>().0.to_vec();
+        let (largura, altura, pontos) = decodificar(dados)?;
         let mut niveis = vec![Nivel {
             largura,
             altura,
@@ -94,6 +83,73 @@ impl Nivel {
             let cima = a[i] + (b[i] - a[i]) * tx;
             let baixo = c[i] + (d[i] - c[i]) * tx;
             (cima + (baixo - cima) * ty) / 255.0
+        })
+    }
+}
+
+/// Largura, altura e pontos em RGB.
+fn decodificar(dados: &[u8]) -> Result<(usize, usize, Vec<[u8; 3]>), String> {
+    let mut leitor = ImageReader::new(Cursor::new(dados))
+        .with_guessed_format()
+        .map_err(|e| e.to_string())?;
+    // O limite padrão recusa textura de 16 mil pontos de lado.
+    let mut limites = Limits::default();
+    limites.max_alloc = Some(1 << 30);
+    leitor.limits(limites);
+    let img = leitor
+        .decode()
+        .map_err(|e| format!("não abri a imagem: {e}"))?
+        .into_rgb8();
+    let (largura, altura) = (img.width() as usize, img.height() as usize);
+    let pontos = img.into_raw().as_chunks::<3>().0.to_vec();
+    Ok((largura, altura, pontos))
+}
+
+/// Onde uma imagem ficou diferente da outra.
+pub(crate) struct Retoque {
+    lado: [usize; 2],
+    /// Vazio quando as imagens têm tamanhos diferentes: vale como tudo mudado.
+    mudou: Vec<bool>,
+}
+
+impl Retoque {
+    pub fn novo(antes: &[u8], depois: &[u8]) -> Result<Self, String> {
+        // Regravar a imagem mexe até 2 em 255, e isso não se vê.
+        const NADA: u8 = 2;
+        let (a, b) = (decodificar(antes)?, decodificar(depois)?);
+        let mudou = if (a.0, a.1) == (b.0, b.1) {
+            let outra = |(p, q): (&[u8; 3], &[u8; 3])| (0..3).any(|i| p[i].abs_diff(q[i]) > NADA);
+            a.2.par_iter().zip(&b.2).map(outra).collect()
+        } else {
+            vec![]
+        };
+        Ok(Self {
+            lado: [b.0, b.1],
+            mudou,
+        })
+    }
+
+    /// Se algum ponto mudado aparece neste triângulo da UV.
+    pub fn toca(&self, uv: [[f32; 2]; 3]) -> bool {
+        if self.mudou.is_empty() {
+            return true;
+        }
+        let [l, a] = self.lado.map(|n| n as f64);
+        let t = uv.map(|p| DVec3::new(f64::from(p[0]) * l, (1.0 - f64::from(p[1])) * a, 0.0));
+        let (min, max) = (t[0].min(t[1]).min(t[2]), t[0].max(t[1]).max(t[2]));
+        // Uma volta inteira na imagem já passa por todos os pontos.
+        let faixa = |i: usize| {
+            let de = (min[i] - 1.0).floor() as i64;
+            de..=(max[i] + 1.0).ceil().min(de as f64 + self.lado[i] as f64) as i64
+        };
+        faixa(1).any(|y| {
+            faixa(0).any(|x| {
+                let em = |c: i64, n: usize| c.rem_euclid(n as i64) as usize;
+                let i = em(y, self.lado[1]) * self.lado[0] + em(x, self.lado[0]);
+                let p = DVec3::new(x as f64 + 0.5, y as f64 + 0.5, 0.0);
+                // A cor mistura os pontos vizinhos, por isso a folga de um.
+                self.mudou[i] && ponto_no_triangulo(p, t).distance(p) <= 1.0
+            })
         })
     }
 }

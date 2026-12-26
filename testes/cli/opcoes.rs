@@ -45,3 +45,11 @@ fn lista_de_numeros() {
     // Um valor estragado não pode sumir e deixar a conta certa.
     recusa(numeros::<3>("1,2,x,3"), "veio 1,2,x,3");
 }
+
+#[test]
+fn opcao_repetida_guarda_todas() {
+    let o = Opcoes::ler(&["--v", "1", "--v", "2"], &["v"], &[]).unwrap();
+    assert_eq!(o.valores("v"), ["1", "2"]);
+    assert_eq!(o.valor("v"), Some("2"));
+    assert!(o.valores("x").is_empty());
+}

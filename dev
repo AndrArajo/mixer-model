@@ -44,22 +44,37 @@ teste_conversor() {
     python -m coverage report -m --fail-under=90' </dev/null
 }
 
+# Cada plug-in em Python tem os testes dele em testes/plugins, com os mesmos 90%.
+# Sem a pasta plugins não há o que testar, e o resto segue.
+teste_plugins() {
+  [ -n "$(ls -d plugins/*/ 2>/dev/null)" ] || { echo "nenhum plug-in"; return; }
+  IMAGINU=$PWD/testes rodar -T -v "$PWD/plugins:/projeto/plugins:ro" conversor sh -euc '
+    export COVERAGE_FILE=/tmp/cobertura
+    for p in plugins/*/; do
+      n=$(basename "$p")
+      python -m coverage run --include="*/plugins/$n/*" "testes/plugins/teste_$n.py" >/tmp/saida 2>&1 \
+        || { cat /tmp/saida; exit 1; }
+      python -m coverage report -m --fail-under=90
+    done' </dev/null
+}
+
 cmd=${1:-ajuda}; shift || true
 case "$cmd" in
   teste)
     imagem motor Dockerfile; imagem conversor conversor/Dockerfile; bibliotecas
     echo "== conversor"; teste_conversor
+    echo "== plug-ins"; teste_plugins
     rodar motor sh -euc '
       echo "== formatação";  cargo fmt --all --check
       echo "== avisos";      cargo clippy -q --workspace --all-targets --locked --offline -- -D warnings
       echo "== unitários";   sh testes/cobertura.sh
-      echo "== modelos reais"; cargo test -q -p motor --test casos_reais --test medidas_reais --locked --offline
+      echo "== modelos reais"; cargo test -q -p motor --test casos_reais --test medidas_reais --test fio_real --locked --offline
       echo "== licenças";    cargo deny --offline --locked check licenses bans sources
       echo "== casos reais"; cargo run -q --release --locked --offline --bin mixer -- casos
       echo "== tudo passou"' ;;
   cobertura)
     imagem motor Dockerfile; imagem conversor conversor/Dockerfile; bibliotecas
-    teste_conversor
+    teste_conversor; teste_plugins
     rodar motor sh testes/cobertura.sh tabela ;;
   mixer)
     imagem motor Dockerfile; bibliotecas

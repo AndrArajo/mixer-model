@@ -103,6 +103,10 @@ impl Cena {
         }
     }
 
+    pub fn malhas(&self) -> impl Iterator<Item = &Malha> {
+        self.objetos.iter().map(|o| &o.malha)
+    }
+
     pub fn triangulos(&self) -> usize {
         self.objetos.iter().map(|o| o.malha.triangulos.len()).sum()
     }
@@ -215,6 +219,53 @@ impl Cena {
         }
         self.objetos = pecas;
         self
+    }
+
+    /// Todas as peças com triângulos, até as escondidas, já no lugar. É o que a
+    /// conferência compara.
+    ///
+    /// # Panics
+    /// Se a cena não passar em [`Cena::verificar`].
+    #[must_use]
+    pub fn toda_no_lugar(&self) -> Self {
+        let com_forma = |i: &usize| !self.objetos[*i].malha.triangulos.is_empty();
+        let posta = |i: usize| Objeto {
+            visivel: self.objetos[i].visivel,
+            travado: self.objetos[i].travado,
+            ..Objeto::novo(self.objetos[i].nome.clone(), self.malha_no_lugar(i))
+        };
+        Self {
+            objetos: (0..self.objetos.len())
+                .filter(com_forma)
+                .map(posta)
+                .collect(),
+            materiais: self.materiais.clone(),
+            imagens: self.imagens.clone(),
+        }
+    }
+
+    /// Acha a peça pelo nome inteiro ou pelo fim dele, depois do ponto.
+    pub fn peca(&self, nome: &str) -> Result<usize, String> {
+        let serve = |n: &str| n == nome || n.strip_suffix(nome).is_some_and(|r| r.ends_with('.'));
+        let exata = self.objetos.iter().position(|o| o.nome == nome);
+        let achadas: Vec<usize> = (0..self.objetos.len())
+            .filter(|&i| serve(&self.objetos[i].nome))
+            .collect();
+        match (exata, &achadas[..]) {
+            (Some(i), _) | (None, &[i]) => Ok(i),
+            _ => {
+                let nomes: Vec<&str> = self.objetos.iter().map(|o| o.nome.as_str()).collect();
+                let quantas = if achadas.is_empty() {
+                    "não há"
+                } else {
+                    "há mais de uma"
+                };
+                Err(format!(
+                    "{quantas} peça {nome}. Existem: {}",
+                    nomes.join(", ")
+                ))
+            }
+        }
     }
 
     /// O nome pedido ou, se já existir, ele com `.001`, `.002`...

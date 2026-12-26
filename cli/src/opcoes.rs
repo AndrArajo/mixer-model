@@ -52,6 +52,12 @@ impl<'a> Opcoes<'a> {
         self.pares.iter().rev().find(|p| p.0 == nome).map(|p| p.1)
     }
 
+    /// Todos os valores de uma opção que pode se repetir.
+    pub fn valores(&self, nome: &str) -> Vec<&'a str> {
+        let mesmos = self.pares.iter().filter(|p| p.0 == nome);
+        mesmos.map(|p| p.1).collect()
+    }
+
     pub fn numero<T: FromStr>(&self, nome: &str) -> Result<Option<T>, String> {
         self.valor(nome)
             .map(|v| {

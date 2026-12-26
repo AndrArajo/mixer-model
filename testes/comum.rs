@@ -40,6 +40,24 @@ impl Drop for Pasta {
     }
 }
 
+/// O erro precisa dizer isto.
+#[track_caller]
+pub fn recusou<T>(r: Result<T, String>, diz: &str) {
+    match r {
+        Ok(_) => panic!("devia recusar com: {diz}"),
+        Err(e) => assert!(e.contains(diz), "esperava \"{diz}\", veio \"{e}\""),
+    }
+}
+
+/// Algum dos textos precisa dizer isto.
+#[track_caller]
+pub fn consta(l: &[String], diz: &str) {
+    assert!(
+        l.iter().any(|t| t.contains(diz)),
+        "falta \"{diz}\" em {l:?}"
+    );
+}
+
 /// Grava a cena como o `conversor/converter.py` grava uma versão. Devolve a pasta.
 pub fn gravar_versao(casos: &Path, nome: &str, cena: &Cena) -> PathBuf {
     let pasta = casos.join("versoes").join(nome);

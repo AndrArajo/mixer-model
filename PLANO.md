@@ -113,30 +113,30 @@ Nada é instalado na máquina além do Docker, que já existe (29.9, com 4 núcl
 
 ## Etapa 3: contrato, versões, conferência e plug-ins (G)
 
-- [ ] 3.1 Contrato: cada operação declara nome, parâmetros, limites, o que altera e o que exige. O manual sai do próprio código (`schemars`).
-- [ ] 3.2 Plano em JSON no formato atual, com `zona` e perfil lido de `perfis.json`.
-- [ ] 3.3 Sessão: o modelo fica na memória e aceita vários comandos seguidos.
-- [ ] 3.4 Versões `vNN` que nunca se sobrescrevem. Cada uma guarda só o que mudou, com desfazer, refazer, salvamento automático e recuperação.
-- [ ] 3.5 Conferência automática depois de cada operação: quebrou a malha, afinou parede ou mudou fora da zona, volta sozinha e diz por quê.
-- [ ] 3.6 Trava: área editada à mão ou aprovada não muda sem ordem explícita. `aceitar-zona` libera.
-- [ ] 3.7 Resposta curta: o que mudou, quantos mm, onde e o veredito. Detalhe só sob pedido.
-- [ ] 3.8 `ensaiar`: várias opções da mesma base ao mesmo tempo, sem criar versão.
-- [ ] 3.9 Comandos `novo`, `corrigir`, `comparar`, `validar`, `revisar`, `criterio`, `versoes`, `descartar`, `estado`, `ver`, `diario`, `decidir`, `ref` e `mapa`.
-- [ ] 3.10 Fio completo: importar, `escalar`, conferir, gravar versão e exportar STL.
-- [ ] 3.11 Medida com origem: cada medida diz de onde veio (você mediu, foto, pesquisa, estimada ou calculada pelo motor) e se foi confirmada. Medida de encaixe sem confirmação bloqueia a exportação.
+- [x] 3.1 Contrato: cada operação declara nome, parâmetros, limites, o que altera e o que exige. O manual sai do próprio código (`schemars`).
+- [x] 3.2 Plano em JSON no formato atual, com `zona` e perfil lido de `perfis.json`.
+- [x] 3.3 Sessão: o modelo fica na memória e aceita vários comandos seguidos.
+- [x] 3.4 Versões `vNN` que nunca se sobrescrevem. Cada uma guarda só o que mudou, com desfazer, refazer, salvamento automático e recuperação.
+- [x] 3.5 Conferência automática depois de cada operação: quebrou a malha, afinou parede ou mudou fora da zona, volta sozinha e diz por quê.
+- [x] 3.6 Trava: área editada à mão ou aprovada não muda sem ordem explícita. `aceitar-zona` libera.
+- [x] 3.7 Resposta curta: o que mudou, quantos mm, onde e o veredito. Detalhe só sob pedido.
+- [x] 3.8 `ensaiar`: várias opções da mesma base ao mesmo tempo, sem criar versão.
+- [x] 3.9 Comandos `novo`, `corrigir`, `comparar`, `validar`, `revisar`, `criterio`, `versoes`, `descartar`, `estado`, `ver`, `diario`, `decidir`, `ref` e `mapa`.
+- [x] 3.10 Fio completo: importar, `escalar`, conferir, gravar versão e exportar STL.
+- [x] 3.11 Medida com origem: cada medida diz de onde veio (você mediu, foto, pesquisa, estimada ou calculada pelo motor) e se foi confirmada. Medida de encaixe sem confirmação bloqueia a exportação.
 
 **Insumos para IA**
-- [ ] 3.12 Comando `insumos`: juntar num pacote a área escolhida, com recorte da malha, vistas, mapas, câmeras, medidas e o encaixe para trazer o resultado de volta ao lugar.
-- [ ] 3.13 Histórico aproveitável: cada tentativa guarda pedido, medidas, resultado e se foi aprovada. Serve para calibrar e treinar por fora.
+- [x] 3.12 Comando `insumos`: juntar num pacote a área escolhida, com recorte da malha, vistas, mapas, câmeras, medidas e o encaixe para trazer o resultado de volta ao lugar.
+- [x] 3.13 Histórico aproveitável: cada tentativa guarda pedido, medidas, resultado e se foi aprovada. Serve para calibrar e treinar por fora.
 
 **Plug-ins**
-- [ ] 3.14 Ficha do plug-in: nome, versão, licença, o que recebe, o que devolve, se usa GPU, se custa dinheiro e se manda dados para fora.
-- [ ] 3.15 Rodar em processo separado, em qualquer linguagem, com limite de tempo e botão de cancelar. Se travar, o motor continua.
-- [ ] 3.16 Quatro tipos: operação (devolve forma ou cor), alvo (devolve para onde chegar), medida (devolve uma nota) e arquivo (lê ou grava um formato).
-- [ ] 3.17 O plug-in só propõe. A proposta passa pela mesma conferência, trava e zona das operações do motor.
-- [ ] 3.18 O resultado fica gravado na versão, para ela abrir depois mesmo sem o plug-in.
-- [ ] 3.19 Permissão: mandar modelo para fora ou gastar dinheiro pede sua autorização.
-- [ ] 3.20 Comandos `plugin listar`, `plugin testar` e `plugin rodar`, com um exemplo pequeno em Python.
+- [x] 3.14 Ficha do plug-in: nome, versão, licença, o que recebe, o que devolve, se usa GPU, se custa dinheiro e se manda dados para fora.
+- [x] 3.15 Rodar em processo separado, em qualquer linguagem, com limite de tempo e botão de cancelar. Se travar, o motor continua.
+- [x] 3.16 Quatro tipos: operação (devolve forma ou cor), alvo (devolve para onde chegar), medida (devolve uma nota) e arquivo (lê ou grava um formato).
+- [x] 3.17 O plug-in só propõe. A proposta passa pela mesma conferência, trava e zona das operações do motor.
+- [x] 3.18 O resultado fica gravado na versão, para ela abrir depois mesmo sem o plug-in.
+- [x] 3.19 Permissão: mandar modelo para fora ou gastar dinheiro pede sua autorização.
+- [x] 3.20 Comandos `plugin listar`, `plugin testar` e `plugin rodar`, com um exemplo pequeno em Python.
 
 **Pronto quando:** o fio completo roda, uma operação feita para quebrar a malha é recusada sozinha, a resposta gasta menos tokens que o medido em 0.11, e o plug-in de exemplo propõe uma mudança que é conferida. Sem a pasta de plug-ins, tudo continua passando.
 
@@ -452,7 +452,7 @@ Conferidas no crates.io em 26/12/2026. "Testada" quer dizer que a biblioteca de 
 | 3MF | gravação nossa, com `zip` 9 | MIT | `threemf` não tem cores; `lib3mf` 0.1 recusa malha com aresta de 4 faces e ficou só nos testes |
 | Formato `.mixer` | `zstd` 0.14 e `bytemuck` 1 | livres | Em uso (etapa 1) |
 | Imagens | `image` 0.25 e `png` 0.18; letras com `font8x8` 0.3 | MIT ou Apache-2.0 | Em uso (etapa 2); o desenho da figura é nosso |
-| Contrato | `serde_json`, `schemars` 1.2 | livres | A testar |
+| Contrato | `serde_json`, `schemars` 1.2 | livres | Em uso (etapa 3) |
 | Plug-in de render diferencial | DRTK, em Python | MIT | Usada nos testes de dezembro; fora do motor |
 | Ponte para o Claude | `rmcp` 3.17 | Apache-2.0 | A testar |
 

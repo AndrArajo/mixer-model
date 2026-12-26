@@ -4,9 +4,13 @@
 #[path = "../comum.rs"]
 mod comum;
 mod figura;
+mod julgar;
 mod medir;
 mod opcoes;
+mod plugin;
 mod principal;
+mod saber;
+mod trabalho;
 mod ver;
 
 use comum::Pasta;
@@ -60,4 +64,29 @@ fn diz(texto: &str, partes: &[&str]) {
     for p in partes {
         assert!(texto.contains(p), "falta \"{p}\" em:\n{texto}");
     }
+}
+
+/// Um trabalho chamado `boneco` com a bola em `v00`. Devolve o caminho dele.
+fn boneco(p: &Pasta) -> String {
+    let (entrada, nome) = (gravar(p, "bola.mixer", &bola(10.0)), p.em("boneco"));
+    crate::trabalho::novo(&[&entrada, "--nome", &nome], None).unwrap();
+    nome
+}
+
+/// Aumenta a figura inteira, o que cria uma versão.
+fn crescer(nome: &str, fator: f64) -> String {
+    let op = format!(r#"{{"op": "escalar", "fator": {fator}}}"#);
+    crate::trabalho::corrigir(&[nome, "--op", &op, "--zona", "tudo"]).unwrap()
+}
+
+/// Toda resposta padrão cabe em 10 linhas e é menor que a menor do projeto antigo,
+/// que tinha 3.332 caracteres (medida em 0.11, no `PONTO_DE_PARTIDA.md`).
+#[track_caller]
+fn curta(t: &str) {
+    assert!(t.chars().count() < 3332, "{} caracteres", t.chars().count());
+    assert!(
+        t.lines().count() <= 10,
+        "{} linhas:\n{t}",
+        t.lines().count()
+    );
 }

@@ -295,6 +295,41 @@ pub fn painel_de_problemas(
     painel(f, &l, &pedido, &legenda_de_problemas(perfil), 4, false)?.gravar(destino)
 }
 
+/// Uma linha por figura, todas com as mesmas câmeras, para comparar no olho.
+pub fn lado_a_lado(cenas: Vec<(String, Cena)>, destino: &Path) -> Result<(), String> {
+    const VISTAS: [&str; 3] = ["frente", "tq_esq", "costas"];
+    let mut cameras = Vec::new();
+    for v in VISTAS {
+        cameras.push(Camera::da_vista(v, DVec3::ZERO)?);
+    }
+    let postas = cenas.into_iter().map(|(n, c)| (n, c.no_lugar()));
+    let postas: Vec<(String, Cena)> = postas.collect();
+    // A câmera precisa caber todas: uma delas pode ser maior que a primeira.
+    let todas = postas.iter().flat_map(|c| c.1.malhas());
+    let todas: Vec<Malha> = todas.map(|m| so_forma(m.clone())).collect();
+    enquadrar(
+        &mut cameras,
+        &Cena::de("todas", juntar(&todas)),
+        None,
+        None,
+        500,
+    );
+    drop(todas);
+    let mut l = Vec::new();
+    for (nome, cena) in postas {
+        let pedido = Pedido::default();
+        let d = Desenhista::novo(&cena, &pedido)?;
+        for c in &cameras {
+            let mut t = d.desenhar(c, &pedido, "")?;
+            // Sem arquivo por trás, o comando `ponto` não teria o que abrir.
+            t.janelas.clear();
+            rotulo(&mut t, &format!("{nome} · {}", c.titulo()));
+            l.push(t);
+        }
+    }
+    juntar_imagens(&l, VISTAS.len())?.gravar(destino)
+}
+
 fn corte(texto: &str) -> Result<Corte, String> {
     let erro = || format!("--corte: esperava algo como y=0 ou -x=12.5, veio {texto}");
     let (eixo, onde) = texto.split_once('=').ok_or_else(erro)?;

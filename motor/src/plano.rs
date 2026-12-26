@@ -1,0 +1,157 @@
+//! O plano: um pedido em JSON, no mesmo formato do projeto antigo.
+
+use crate::{
+    Cena,
+    impressao::Perfil,
+    zona::{MARGEM, Zona},
+};
+use serde_json::{Map, Value, json};
+use std::collections::BTreeMap;
+
+/// Campos dos planos antigos que só serviam para quem lia ou para o Blender.
+const SO_PARA_LER: [&str; 7] = [
+    "quadro",
+    "modelos",
+    "zona_motivo",
+    "por_que_agora",
+    "sem_ensaio",
+    "nota",
+    "de",
+];
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Plano {
+    pub rotulo: String,
+    pub descricao: String,
+    pub zona: Option<Zona>,
+    pub margem: f64,
+    /// Nome em `perfis.json`. Sem ele, vale o do trabalho.
+    pub perfil: Option<String>,
+    /// O que a conferência recusaria e foi aceito por escrito, com o motivo.
+    pub aceitar: BTreeMap<String, String>,
+    pub operacoes: Vec<Pedido>,
+    /// O que não foi entendido e não faz falta.
+    pub avisos: Vec<String>,
+    /// Como veio, para o histórico.
+    pub original: Value,
+}
+
+/// Uma operação dentro do plano.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pedido {
+    pub op: String,
+    /// Peças em que mexe. Vazio: todas.
+    pub objetos: Vec<String>,
+    pub zona: Option<Zona>,
+    pub parametros: Value,
+}
+
+impl Plano {
+    /// Aceita o plano inteiro, uma lista de operações ou uma operação só.
+    pub fn ler(v: &Value) -> Result<Self, String> {
+        let inteiro = match v {
+            Value::Array(_) => json!({ "operacoes": v }),
+            Value::Object(o) if o.contains_key("op") => json!({ "operacoes": [v] }),
+            _ => v.clone(),
+        };
+        let o = inteiro
+            .as_object()
+            .ok_or("o plano precisa ser um objeto JSON")?;
+        let mut p = Self {
+            rotulo: String::new(),
+            descricao: String::new(),
+            zona: None,
+            margem: MARGEM,
+            perfil: None,
+            aceitar: BTreeMap::new(),
+            operacoes: Vec::new(),
+            avisos: Vec::new(),
+            original: v.clone(),
+        };
+        for (k, v) in o {
+            match k.as_str() {
+                "rotulo" => p.rotulo = texto(k, v)?,
+                "descricao" => p.descricao = texto(k, v)?,
+                "zona" => p.zona = Some(Zona::ler(v)?),
+                "zona_margem_mm" => {
+                    let m = v.as_f64().filter(|m| (0.0..=10.0).contains(m));
+                    p.margem = m.ok_or("zona_margem_mm precisa ser um número de 0 a 10")?;
+                }
+                "perfil" => {
+                    let nome = texto(k, v)?;
+                    Perfil::de(&nome)?;
+                    p.perfil = Some(nome);
+                }
+                "aceitar" => p.aceitar = aceites(v)?,
+                "operacoes" => {
+                    let l = v.as_array().ok_or("operacoes precisa ser uma lista")?;
+                    p.operacoes = l.iter().map(Pedido::ler).collect::<Result<_, _>>()?;
+                }
+                _ if SO_PARA_LER.contains(&k.as_str()) => {}
+                _ => p.avisos.push(format!("o plano tem {k}, que não uso")),
+            }
+        }
+        if p.operacoes.is_empty() {
+            return Err("o plano não tem nenhuma operação".into());
+        }
+        Ok(p)
+    }
+
+    /// `escalar + engrossar`, para dar nome ao que não tem rótulo.
+    pub fn nome(&self) -> String {
+        if !self.rotulo.is_empty() {
+            return self.rotulo.clone();
+        }
+        let mut l: Vec<&str> = self.operacoes.iter().map(|o| o.op.as_str()).collect();
+        l.dedup();
+        l.join(" + ")
+    }
+}
+
+fn texto(nome: &str, v: &Value) -> Result<String, String> {
+    let t = v.as_str().map(str::to_owned);
+    t.ok_or_else(|| format!("{nome} precisa ser um texto"))
+}
+
+fn aceites(v: &Value) -> Result<BTreeMap<String, String>, String> {
+    let certo = |(k, m): (&String, &Value)| {
+        let motivo = m.as_str().filter(|m| !m.trim().is_empty())?;
+        (k == "parede").then(|| (k.clone(), motivo.to_owned()))
+    };
+    let l = v.as_object().and_then(|o| o.iter().map(certo).collect());
+    l.ok_or_else(|| "aceitar só vale para a parede, com o motivo: {\"parede\": \"por quê\"}".into())
+}
+
+impl Pedido {
+    fn ler(v: &Value) -> Result<Self, String> {
+        let mut o: Map<String, Value> = v
+            .as_object()
+            .cloned()
+            .ok_or("cada operação precisa ser um objeto JSON")?;
+        let op = o.remove("op").ok_or("há operação sem o campo op")?;
+        let objetos = match o.remove("objeto") {
+            None => vec![],
+            Some(Value::String(n)) => vec![n],
+            Some(Value::Array(l)) => l
+                .iter()
+                .map(|n| texto("objeto", n))
+                .collect::<Result<_, _>>()?,
+            Some(_) => return Err("objeto precisa ser um nome ou uma lista de nomes".into()),
+        };
+        Ok(Self {
+            op: texto("op", &op)?,
+            objetos,
+            zona: o.remove("zona").map(|z| Zona::ler(&z)).transpose()?,
+            parametros: Value::Object(o),
+        })
+    }
+
+    /// As peças pedidas, pelo nome inteiro ou pelo fim dele, depois do ponto.
+    pub fn alvo(&self, cena: &Cena) -> Result<Vec<usize>, String> {
+        let com_forma = |i: &usize| !cena.objetos[*i].malha.triangulos.is_empty();
+        if self.objetos.is_empty() {
+            return Ok((0..cena.objetos.len()).filter(com_forma).collect());
+        }
+        self.objetos.iter().map(|n| cena.peca(n)).collect()
+    }
+}

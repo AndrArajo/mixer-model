@@ -43,6 +43,31 @@ fn cada_comando_chega_no_lugar_certo() {
         ("montar", "uso: mixer montar"),
         ("ponto", "uso: mixer ponto"),
         ("regua", "uso: mixer regua"),
+        ("novo", "uso: mixer novo"),
+        ("corrigir", "uso: mixer corrigir"),
+        ("ensaiar", "uso: mixer ensaiar"),
+        ("sessao", "uso: mixer sessao"),
+        ("desfazer", "uso: mixer desfazer"),
+        ("refazer", "uso: mixer refazer"),
+        ("versoes", "uso: mixer versoes"),
+        ("estado", "uso: mixer estado"),
+        ("descartar", "uso: mixer descartar"),
+        ("exportar", "uso: mixer exportar"),
+        ("comparar", "uso: mixer comparar"),
+        ("validar", "uso: mixer validar"),
+        ("revisar", "uso: mixer revisar"),
+        ("criterio", "uso: mixer criterio"),
+        ("travar", "uso: mixer travar"),
+        ("aceitar-zona", "uso: mixer aceitar-zona"),
+        ("medida", "uso: mixer medida"),
+        ("decidir", "uso: mixer decidir"),
+        ("ver", "uso: mixer ver"),
+        ("diario", "uso: mixer diario"),
+        ("historico", "uso: mixer historico"),
+        ("insumos", "uso: mixer insumos"),
+        ("plugin", "uso: mixer plugin"),
+        ("info", "uso: mixer info"),
+        ("importar", "uso: mixer importar"),
     ] {
         let (certo, _, erro) = mixer(&[comando]);
         assert!(!certo && erro.contains(diz), "{comando}: {erro}");
@@ -76,4 +101,74 @@ fn importar_info_e_casos() {
         .output()
         .unwrap();
     assert!(s.status.success());
+}
+
+/// Passo 3.9: a ajuda e o `mapa` conhecem todos os comandos.
+#[test]
+fn ajuda_e_mapa_saem_da_mesma_tabela() {
+    let (certo, mapa, _) = mixer(&["mapa"]);
+    assert!(certo && mapa.lines().count() <= 10, "{mapa}");
+    let ajuda = mixer(&[]).1;
+    for c in [
+        "novo",
+        "corrigir",
+        "comparar",
+        "validar",
+        "revisar",
+        "criterio",
+        "versoes",
+        "descartar",
+        "estado",
+        "ver",
+        "diario",
+        "decidir",
+        "ref",
+        "mapa",
+        "ensaiar",
+        "insumos",
+        "plugin",
+    ] {
+        assert!(
+            ajuda.contains(&format!("mixer {c} ")),
+            "a ajuda não tem {c}"
+        );
+        assert!(
+            mapa.split([' ', ',', '\n']).any(|p| p == c),
+            "o mapa não tem {c}"
+        );
+    }
+    assert!(mixer(&["ref", "escalar"]).1.contains("fator (obrigatório)"));
+    assert!(mixer(&["casos", "a", "b"]).2.contains("uso: mixer casos"));
+}
+
+/// Passos 3.3, 3.4 e 3.10 pelo comando de verdade, em processos separados.
+#[test]
+fn fio_completo_pela_linha_de_comando() {
+    use std::{io::Write, process::Stdio};
+    let p = Pasta::nova("comando-fio");
+    let (a, t) = (p.em("cubo.stl"), p.em("cubo"));
+    arquivos::gravar(&Cena::de("x", formas::cubo(20.0)), a.as_ref()).unwrap();
+    let (certo, saida, erro) = mixer(&["novo", &a, "--nome", &t, "--altura", "40"]);
+    assert!(certo && saida.contains("v00 → v01"), "{saida}{erro}");
+    // Recusa sai com erro.
+    let quebra = r#"{"op": "escalar", "fator": 1.1}"#;
+    let (certo, _, erro) = mixer(&["corrigir", &t, "--op", quebra]);
+    assert!(!certo && erro.contains("falta dizer a zona"));
+    let mut s = Command::new(env!("CARGO_BIN_EXE_mixer"))
+        .args(["sessao", &t])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let pedido = r#"{"zona": "tudo", "operacoes": [{"op": "escalar", "fator": 1.1}]}"#;
+    write!(s.stdin.take().unwrap(), "corrigir {pedido}\ngravar maior\n").unwrap();
+    let saida = String::from_utf8(s.wait_with_output().unwrap().stdout).unwrap();
+    assert!(
+        saida.contains("veredito: aceita") && saida.ends_with("v02\n"),
+        "{saida}"
+    );
+    let (certo, saida, erro) = mixer(&["exportar", &t]);
+    assert!(certo, "{erro}");
+    let stl = saida.trim().rsplit(' ').next().unwrap();
+    assert!(mixer(&["info", stl]).1.contains("44.0 × 44.0 × 44.0 mm"));
 }

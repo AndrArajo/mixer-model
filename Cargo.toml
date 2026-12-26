@@ -15,6 +15,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 
 # Tudo daqui para baixo só entra em `motor`.
+schemars = "1.2"
 glam = "0.34"
 rayon = "1.12"
 gltf = { version = "1.4", default-features = false, features = ["names", "utils", "extras"] }

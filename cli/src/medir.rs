@@ -174,7 +174,7 @@ fn parede(p: &Peca) -> String {
     format!("{minima}, {:.1}% fina", w.abaixo_do_minimo_pct)
 }
 
-fn poucos(l: &[String]) -> String {
+pub fn poucos(l: &[String]) -> String {
     const CABEM: usize = 6;
     if l.is_empty() {
         return "nada".into();

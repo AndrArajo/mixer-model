@@ -123,7 +123,7 @@ fn ponto(m: &Malha, v: usize) -> DVec3 {
     DVec3::from(m.posicoes[v].map(f64::from))
 }
 
-fn medir(cena: &Cena, vertices: &[Vec<bool>]) -> Option<Tamanho> {
+pub(crate) fn medir(cena: &Cena, vertices: &[Vec<bool>]) -> Option<Tamanho> {
     let (mut n, mut area, mut soma) = (0, 0.0, DVec3::ZERO);
     let (mut min, mut max) = (DVec3::INFINITY, DVec3::NEG_INFINITY);
     for (o, marcados) in cena.objetos.iter().zip(vertices) {

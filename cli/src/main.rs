@@ -1,8 +1,12 @@
 //! Comando `mixer`.
 
 mod figura;
+mod julgar;
 mod medir;
 mod opcoes;
+mod plugin;
+mod saber;
+mod trabalho;
 mod ver;
 
 use motor::{
@@ -11,29 +15,130 @@ use motor::{
     caso,
 };
 use std::{
-    collections::BTreeSet, env, fmt::Write as _, fs, io::ErrorKind, path::Path, path::PathBuf,
-    process::ExitCode, time::Instant,
+    collections::BTreeSet,
+    env,
+    fmt::Write as _,
+    fs,
+    io::{self, ErrorKind},
+    path::{Path, PathBuf},
+    process::ExitCode,
+    time::Instant,
 };
 
-const AJUDA: &str = "\
-mixer importar ENTRADA SAIDA [--cima y|z]
-    lê .mixer, .stl, .obj, .glb ou .ply e grava .mixer, .stl, .obj, .glb, .ply ou .3mf
-    --cima diz qual eixo aponta para cima em STL, OBJ e PLY (costume: Y no OBJ, Z nos outros)
-mixer info ARQUIVO [--cima y|z]
-    mostra peças, tamanho, volume e defeitos
-mixer analisar ARQUIVO [--perfil fdm|fdm_bico02_petg|fdm_bico04_petg] [--imagem ARQ.png] [--sem-imagem]
-    furos, cascas, parede, balanço e apoio; pre-analisar faz a conta e só guarda
-mixer render ARQUIVO SAIDA.png [--modo ...] [--vistas ...] [--close X,Y,Z,RAIO]
-    imagem da figura; mixer render sozinho mostra todas as opções
-mixer montar SAIDA.png IMAGEM IMAGEM... [--rotulos \"A|B\"] [--recorte X0,Y0,X1,Y1]
-mixer ponto IMAGEM.png X,Y          posição na figura de um ponto da imagem
-mixer regua P1 P2 [P3]              distância, e ângulo no ponto do meio
-mixer regiao ARQUIVO [criar|apagar NOME]    áreas com nome
-mixer rugosidade | frestas | secao | degrau ARQUIVO ...
-mixer casos [PASTA]
-    abre todos os casos reais e confere as malhas (padrão: casos)
-mixer --version
-Os arquivos precisam estar dentro da pasta do projeto.";
+type Faz = fn(&[&str], Option<Cima>) -> Result<String, String>;
+
+/// Um comando. A ajuda e o `mapa` saem desta tabela.
+pub struct Comando {
+    pub grupo: &'static str,
+    pub nome: &'static str,
+    pub uso: &'static str,
+    pub para: &'static str,
+    faz: Faz,
+}
+
+macro_rules! comandos {
+    ($($grupo:literal { $($uso:literal, $para:literal, $faz:expr;)* })*) => {
+        &[$($(Comando {
+            grupo: $grupo,
+            nome: primeira($uso),
+            uso: $uso,
+            para: $para,
+            faz: $faz,
+        },)*)*]
+    };
+}
+
+/// O nome é a primeira palavra do uso.
+const fn primeira(uso: &'static str) -> &'static str {
+    let b = uso.as_bytes();
+    let mut n = 0;
+    while n < b.len() && b[n] != b' ' {
+        n += 1;
+    }
+    uso.split_at(n).0
+}
+
+pub const COMANDOS: &[Comando] = comandos! {
+    "versões" {
+        "novo ENTRADA --nome NOME [--altura MM]", "começa um trabalho", trabalho::novo;
+        "corrigir NOME PLANO.json | --op JSON", "aplica, confere e grava a versão; --mao traz mudança feita fora", |a, _| trabalho::corrigir(a);
+        "ensaiar NOME PLANO.json [--variar op.campo=v1,v2]", "compara opções sem criar versão", |a, _| trabalho::ensaiar(a);
+        "sessao NOME", "vários comandos seguidos, com a figura na memória", |a, _| {
+            trabalho::sessao(a, io::stdin().lock(), io::stdout()).map(|()| String::new())
+        };
+        "desfazer NOME", "volta uma versão", |a, _| trabalho::desfazer(a);
+        "refazer NOME", "desfaz o desfazer", |a, _| trabalho::refazer(a);
+        "versoes NOME", "lista as versões", |a, _| trabalho::versoes(a);
+        "estado NOME", "onde o trabalho está e o que falta", |a, _| trabalho::estado(a);
+        "descartar NOME/vNN \"motivo\"", "tira uma versão do caminho, sem apagar", |a, _| trabalho::descartar(a);
+        "exportar NOME [--formatos stl,3mf]", "grava os arquivos de impressão", |a, _| trabalho::exportar(a);
+    }
+    "julgar" {
+        "comparar NOME/vNN | A B [--imagem ARQ.png]", "o que mudou de uma para a outra", |a, _| julgar::comparar(a);
+        "validar NOME", "confere a versão inteira e anota no diário", |a, _| julgar::validar(a);
+        "revisar NOME [--aprovar NOTA | --reprovar MOTIVO]", "nota de cada regra e a sua decisão", |a, _| julgar::revisar(a);
+        "criterio NOME [basico|avancado] [regra=limite]", "o rigor da revisão", |a, _| julgar::criterio(a);
+        "travar NOME AREA MOTIVO --regiao R", "a área não muda mais sem ordem", |a, _| trabalho::travar(a);
+        "aceitar-zona NOME AREA MOTIVO", "libera uma área travada", |a, _| trabalho::aceitar_zona(a);
+        "medida NOME [MEDIDA VALOR --fonte F]", "medidas, de onde vieram e se foram confirmadas", |a, _| trabalho::medida(a);
+    }
+    "saber" {
+        "ref [OPERAÇÃO]", "manual das operações", |a, _| saber::referencia(a);
+        "decidir \"problema\"", "qual operação serve", |a, _| saber::decidir(a);
+        "mapa [TRECHO]", "o que existe no motor", |a, _| saber::mapa(a);
+        "ver ARQUIVO.json [CAMINHO]", "um pedaço de um JSON", |a, _| saber::ver(a);
+        "diario NOME [TÍTULO TEXTO]", "anotações do trabalho", |a, _| saber::diario(a);
+        "historico NOME [--saida ARQ.jsonl]", "todas as tentativas, para calibrar e treinar", |a, _| saber::historico(a);
+    }
+    "medir" {
+        "info ARQUIVO [--cima y|z]", "peças, tamanho, volume e defeitos", |a, cima| match *a {
+            [arquivo] => arquivos::ler(Path::new(arquivo), cima).map(|l| resumo(&l)),
+            _ => trabalho::uso("info ARQUIVO [--cima y|z]"),
+        };
+        "analisar ARQUIVO [--perfil P] [--imagem ARQ.png]", "furos, cascas, parede, balanço e apoio", |a, _| medir::analisar(a);
+        "pre-analisar ARQUIVO", "faz a conta e só guarda", |a, _| medir::pre_analisar(a);
+        "regiao ARQUIVO [criar|apagar NOME]", "áreas com nome", |a, _| medir::regiao(a);
+        "rugosidade ARQUIVO --regiao R", "listras, facetado e relevo", |a, _| medir::medir_rugosidade(a);
+        "frestas ARQUIVO", "vãos estreitos", |a, _| medir::medir_frestas(a);
+        "secao ARQUIVO X,Y,Z EIXO", "área e diâmetro de um corte", |a, _| medir::medir_secao(a);
+        "degrau ARQUIVO --regiao R", "salto numa emenda", |a, _| medir::medir_degrau(a);
+        "ponto IMAGEM.png X,Y", "posição na figura de um ponto da imagem", |a, _| ver::ponto(a);
+        "regua P1 P2 [P3]", "distância, e ângulo no ponto do meio", |a, _| ver::regua(a);
+    }
+    "imagem" {
+        "render ARQUIVO SAIDA.png [opções]", "imagem da figura; sozinho mostra as opções", |a, _| ver::render(a);
+        "montar SAIDA.png IMAGEM IMAGEM...", "junta imagens numa só", |a, _| ver::montar(a);
+    }
+    "arquivos" {
+        "importar ENTRADA SAIDA [--cima y|z]", "lê .mixer .stl .obj .glb .ply; grava esses e .3mf", |a, cima| match *a {
+            [e, s] => importar(Path::new(e), Path::new(s), cima),
+            _ => trabalho::uso("importar ENTRADA SAIDA [--cima y|z]"),
+        };
+        "casos [PASTA]", "abre todos os casos reais e confere as malhas", |a, _| match *a {
+            [] => casos(Path::new("casos")),
+            [pasta] => casos(Path::new(pasta)),
+            _ => trabalho::uso("casos [PASTA]"),
+        };
+    }
+    "ia" {
+        "insumos NOME --regiao R | --zona JSON", "pacote de uma área: malha, vistas, mapas e encaixe", |a, _| plugin::insumos(a);
+        "plugin listar | testar | rodar | cancelar", "programas de fora, que só propõem", |a, _| plugin::plugin(a);
+    }
+};
+
+fn ajuda() -> String {
+    let mut t = String::new();
+    let mut grupo = "";
+    for c in COMANDOS {
+        if c.grupo != grupo {
+            grupo = c.grupo;
+            let _ = writeln!(t, "{grupo}:");
+        }
+        let _ = writeln!(t, "  mixer {}\n      {}", c.uso, c.para);
+    }
+    t + "mixer --version\n\
+         Os arquivos precisam estar dentro da pasta do projeto. Comando sem argumentos mostra o uso dele."
+}
 
 /// A resposta padrão cabe em 10 linhas.
 const PECAS_NA_TELA: usize = 7;
@@ -47,28 +152,18 @@ fn main() -> ExitCode {
         _ => (&args[..], None),
     };
     let r = match *args {
-        ["importar", entrada, saida] => importar(Path::new(entrada), Path::new(saida), cima),
-        ["info", arquivo] => arquivos::ler(Path::new(arquivo), cima).map(|l| resumo(&l)),
-        ["pre-analisar", ref a @ ..] => medir::pre_analisar(a),
-        ["analisar", ref a @ ..] => medir::analisar(a),
-        ["rugosidade", ref a @ ..] => medir::medir_rugosidade(a),
-        ["frestas", ref a @ ..] => medir::medir_frestas(a),
-        ["secao", ref a @ ..] => medir::medir_secao(a),
-        ["degrau", ref a @ ..] => medir::medir_degrau(a),
-        ["regiao", ref a @ ..] => medir::regiao(a),
-        ["render", ref a @ ..] => ver::render(a),
-        ["montar", ref a @ ..] => ver::montar(a),
-        ["ponto", ref a @ ..] => ver::ponto(a),
-        ["regua", ref a @ ..] => ver::regua(a),
-        ["casos"] => casos(Path::new("casos")),
-        ["casos", pasta] => casos(Path::new(pasta)),
         ["--version"] => Ok(format!("mixer {}", env!("CARGO_PKG_VERSION"))),
-        [] | ["--help"] => Ok(AJUDA.into()),
-        _ => Err(format!("não conheço esse comando\n{AJUDA}")),
+        [] | ["--help"] => Ok(ajuda()),
+        [nome, ref resto @ ..] => match COMANDOS.iter().find(|c| c.nome == nome) {
+            Some(c) => (c.faz)(resto, cima),
+            None => Err(format!("não conheço esse comando\n{}", ajuda())),
+        },
     };
     match r {
         Ok(texto) => {
-            println!("{texto}");
+            if !texto.is_empty() {
+                println!("{texto}");
+            }
             ExitCode::SUCCESS
         }
         Err(erro) => {

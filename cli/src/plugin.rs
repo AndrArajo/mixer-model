@@ -1,0 +1,247 @@
+//! Comandos `insumos` e `plugin`.
+
+use crate::{
+    opcoes::Opcoes,
+    trabalho::{
+        TRABALHOS, abrir, curto, fechar, json_de, olhar, resposta, separar, uso, veredito, zona,
+    },
+};
+use motor::{
+    arquivos,
+    insumos::{Escolha, Insumo, TODOS, empacotar},
+    plugin::{self, Autorizacao, Chamado, Plugin, Tipo},
+    sessao::Sessao,
+};
+use serde_json::{Value, json};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+
+pub const PLUGINS: &str = "plugins";
+
+pub fn insumos(args: &[&str]) -> Result<String, String> {
+    let o = Opcoes::ler(
+        args,
+        &["zona", "regiao", "saida", "vistas", "lado", "partes"],
+        &[],
+    )?;
+    let &[alvo] = &o.livres[..] else {
+        return uso(
+            "insumos NOME[/vNN] --regiao R | --zona JSON [--saida PASTA] [--vistas frente,topo] [--lado PONTOS] [--partes recorte,textura,vistas,mapas]",
+        );
+    };
+    let zona = zona(&o)?.ok_or("diga a área com --regiao ou --zona")?;
+    let (t, versao) = olhar(alvo)?;
+    let partes: Vec<Insumo> = match o.valor("partes") {
+        None => TODOS.to_vec(),
+        Some(p) => p
+            .split(',')
+            .map(|p| serde_json::from_value(json!(p)))
+            .collect::<Result<_, _>>()
+            .map_err(|_| "--partes: recorte, textura, vistas e mapas")?,
+    };
+    let lado = o.numero("lado")?.unwrap_or(768);
+    if !(64..=4000).contains(&lado) {
+        return Err("--lado precisa ficar entre 64 e 4000 pontos".into());
+    }
+    let vistas: Vec<&str> = o
+        .valor("vistas")
+        .iter()
+        .flat_map(|v| v.split(','))
+        .collect();
+    let pasta = match o.valor("saida") {
+        Some(p) => p.into(),
+        None => pasta_nova(&t.pasta.join("insumos"), &versao)?,
+    };
+    let escolha = Escolha {
+        versao: &versao,
+        zona: &zona,
+        regioes: &t.regioes()?,
+        partes: &partes,
+        vistas: &vistas,
+        lado,
+    };
+    let p = empacotar(&t.cena(&versao)?, &escolha, &pasta)?;
+    let m = &p.resumo["medidas"];
+    let mm = |n: &str| {
+        m[n].as_f64()
+            .map_or("sem medida".into(), |v| format!("{v:.2} mm"))
+    };
+    Ok(format!(
+        "{}: {} vértices, {} triângulos, {} na borda que não pode se mexer\n\
+         parede mínima {}, aresta comum {}\n{} arquivos em {}",
+        p.encaixe.peca,
+        p.encaixe.vertices.len(),
+        p.encaixe.triangulos.len(),
+        p.encaixe.borda.len(),
+        mm("parede_minima_mm"),
+        mm("aresta_mediana_mm"),
+        p.resumo["arquivos"].as_array().map_or(0, Vec::len) + 1,
+        pasta.display()
+    ))
+}
+
+fn pasta_nova(raiz: &Path, nome: &str) -> Result<PathBuf, String> {
+    (1..10_000)
+        .map(|n| raiz.join(format!("{nome}_{n:03}")))
+        .find(|p| !p.exists())
+        .ok_or_else(|| format!("{}: pastas demais", raiz.display()))
+}
+
+const USO: &str = "plugin listar\n     \
+     mixer plugin testar NOME [--autorizar fora,dinheiro]\n     \
+     mixer plugin rodar NOME TRABALHO --regiao R | --zona JSON [--parametros JSON] [--rotulo R] [--autorizar fora,dinheiro]\n     \
+     mixer plugin rodar NOME ENTRADA SAIDA           (tipo arquivo)\n     \
+     mixer plugin cancelar TRABALHO";
+
+pub fn plugin(args: &[&str]) -> Result<String, String> {
+    plugin_em(args, Path::new(PLUGINS), Path::new(TRABALHOS))
+}
+
+pub fn plugin_em(args: &[&str], raiz: &Path, trabalhos: &Path) -> Result<String, String> {
+    let o = Opcoes::ler(
+        args,
+        &["autorizar", "regiao", "zona", "parametros", "rotulo"],
+        &[],
+    )?;
+    let autorizado = autorizacao(o.valor("autorizar"))?;
+    match o.livres[..] {
+        ["listar"] => Ok(listar(raiz)),
+        ["testar", nome] => {
+            let p = plugin::achar(raiz, nome)?;
+            let pasta = trabalhos.join(format!(".teste-{nome}-{}", std::process::id()));
+            let r = p.testar(&pasta, autorizado);
+            // A pasta é só deste teste: o nome leva o número do processo.
+            let _ = fs::remove_dir_all(&pasta);
+            Ok(format!("{nome} {}: {}", p.ficha.versao, r?))
+        }
+        ["cancelar", alvo] => match plugin::cancelar(&separar(alvo).0)? {
+            0 => Err("nenhum plug-in rodando nesse trabalho".into()),
+            n => Ok(format!("mandei parar {n}")),
+        },
+        ["rodar", nome, entrada, saida] => {
+            let p = plugin::achar(raiz, nome)?;
+            let pasta = pasta_nova(&trabalhos.join(".arquivos"), nome)?;
+            converter(&p, Path::new(entrada), Path::new(saida), &pasta, autorizado)
+        }
+        ["rodar", nome, alvo] => {
+            let p = plugin::achar(raiz, nome)?;
+            let zona = zona(&o)?.ok_or("diga a área com --regiao ou --zona")?;
+            let parametros = o.valor("parametros").map_or(Ok(json!({})), json_de)?;
+            let c = Chamado {
+                plugin: &p,
+                zona,
+                parametros,
+                autorizado,
+            };
+            rodar(&c, alvo, o.valor("rotulo"))
+        }
+        _ => uso(USO),
+    }
+}
+
+fn autorizacao(texto: Option<&str>) -> Result<Autorizacao, String> {
+    let mut a = Autorizacao::default();
+    for t in texto.iter().flat_map(|t| t.split(',')) {
+        match t {
+            "fora" => a.mandar_para_fora = true,
+            "dinheiro" => a.gastar_dinheiro = true,
+            t => return Err(format!("--autorizar {t}: só existe fora e dinheiro")),
+        }
+    }
+    Ok(a)
+}
+
+fn listar(raiz: &Path) -> String {
+    let l: Vec<String> = plugin::listar(raiz)
+        .into_iter()
+        .map(|(nome, p)| match p {
+            Err(e) => format!("{nome}: com defeito: {}", curto(&e, 160)),
+            Ok(Plugin { ficha: f, .. }) => {
+                let tipo: Value = json!(f.tipo);
+                let mut s = format!(
+                    "{nome} {} ({}, {}): {}",
+                    f.versao,
+                    tipo.as_str().unwrap_or_default(),
+                    f.licenca,
+                    f.descricao
+                );
+                for (tem, diz) in [
+                    (f.usa_gpu, "usa GPU"),
+                    (f.custa_dinheiro, "custa dinheiro"),
+                    (f.manda_para_fora, "manda o modelo para fora"),
+                ] {
+                    if tem {
+                        s = format!("{s} · {diz}");
+                    }
+                }
+                s
+            }
+        })
+        .collect();
+    if l.is_empty() {
+        format!("nenhum plug-in em {}", raiz.display())
+    } else {
+        l.join("\n")
+    }
+}
+
+fn converter(
+    p: &Plugin,
+    entrada: &Path,
+    saida: &Path,
+    pasta: &Path,
+    a: Autorizacao,
+) -> Result<String, String> {
+    let e = entrada
+        .extension()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_lowercase();
+    let triangulos = if p.ficha.le.contains(&e) {
+        let cena = p.ler(entrada, pasta, a)?;
+        arquivos::gravar(&cena, saida)?;
+        cena.triangulos()
+    } else {
+        let cena = arquivos::ler(entrada, None)?.cena;
+        p.gravar(&cena, saida, pasta, a)?;
+        cena.triangulos()
+    };
+    Ok(format!(
+        "{triangulos} triângulos gravados em {}",
+        saida.display()
+    ))
+}
+
+fn rodar(c: &Chamado, alvo: &str, rotulo: Option<&str>) -> Result<String, String> {
+    let mut s = Sessao::abrir(abrir(alvo)?)?;
+    match c.plugin.ficha.tipo {
+        Tipo::Operacao => {
+            let r = c.propor(&mut s)?;
+            let texto = if r.motivos.is_empty() {
+                fechar(&mut s, &r, rotulo)?
+            } else {
+                resposta(&r, &s.lugar())
+            };
+            veredito(&r, texto)
+        }
+        Tipo::Medida => {
+            let n = c.medir(&mut s)?;
+            Ok(format!(
+                "nota {} {}\n{}",
+                n.valor,
+                n.unidade,
+                curto(&n.texto, 500)
+            ))
+        }
+        Tipo::Alvo => {
+            let a = c.mirar(&mut s)?;
+            Ok(format!(
+                "alvo a até {:.2} mm da {}, guardado em {}",
+                a.maior_distancia_mm, a.versao, a.arquivo
+            ))
+        }
+        Tipo::Arquivo => uso("plugin rodar NOME ENTRADA SAIDA"),
+    }
+}

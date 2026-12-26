@@ -1,0 +1,31 @@
+{
+  "nome": "inflar",
+  "versao": "1.0.0",
+  "licenca": "MIT",
+  "descricao": "empurra a área para fora ou para dentro, suave até a borda",
+  "tipo": "operacao",
+  "comando": ["python3", "inflar.py"],
+  "recebe": ["recorte"],
+  "devolve": ["forma"],
+  "usa_gpu": false,
+  "custa_dinheiro": false,
+  "manda_para_fora": false,
+  "tempo_limite_s": 120,
+  "mudanca_max_mm": 2.0,
+  "parametros": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["mm"],
+    "properties": {
+      "mm": {
+        "type": "number", "minimum": -2, "maximum": 2,
+        "description": "Quanto empurrar no meio da área. Negativo é para dentro."
+      },
+      "queda_mm": {
+        "type": "number", "minimum": 0.1, "maximum": 50,
+        "description": "A que distância da borda chega ao valor inteiro. Sem isto, 3 mm."
+      }
+    }
+  },
+  "exemplo": {"mm": 0.4, "queda_mm": 2}
+}

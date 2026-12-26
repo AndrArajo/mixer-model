@@ -5,7 +5,15 @@ mod arquivos;
 mod caso;
 #[path = "../comum.rs"]
 mod comum;
+mod conferencia;
+mod contrato;
+mod entrega;
 mod formas;
 mod imagem;
+mod insumos;
 mod malha;
 mod medidas;
+mod plano;
+mod plugin;
+mod sessao;
+mod versoes;

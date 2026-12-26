@@ -1,0 +1,412 @@
+//! A sessão: o modelo fica na memória e recebe um pedido atrás do outro. Todo
+//! pedido passa pela conferência; o que não passa volta sozinho.
+
+use crate::{
+    Cena,
+    conferencia::{Conferencia, Regras, Trava, conferir},
+    contrato::{Dado, Registro},
+    impressao::Perfil,
+    plano::Plano,
+    regiao::Regioes,
+    trabalho::{Evento, Fim, Passo, Rascunho, Tentativa, Trabalho},
+    zona::Zona,
+};
+use rayon::prelude::*;
+use serde_json::Value;
+use std::{collections::BTreeMap, time::Instant};
+
+/// O que um pedido deu.
+#[derive(Clone, Debug)]
+pub struct Resultado {
+    pub nome: String,
+    /// Cada operação e o que ela mudou.
+    pub medidas: Vec<(String, Conferencia)>,
+    /// Por que voltou. Vazio quando passou.
+    pub motivos: Vec<String>,
+    pub avisos: Vec<String>,
+    /// A figura nova, só quando passou.
+    pub cena: Option<Cena>,
+    pub segundos: f64,
+    /// Número no histórico.
+    pub tentativa: usize,
+}
+
+/// Mudança feita fora do motor: por um plug-in ou à mão em outro programa.
+pub struct Proposta {
+    pub nome: String,
+    pub cena: Cena,
+    pub zona: Zona,
+    pub margem: f64,
+    pub altera: Vec<Dado>,
+    pub mudanca_max_mm: f64,
+    /// O pedido que gerou a proposta, para o histórico.
+    pub pedido: Value,
+    pub plugin: Option<Value>,
+}
+
+pub struct Sessao {
+    pub trabalho: Trabalho,
+    pub registro: Registro,
+    cena: Cena,
+    /// Guardar cada passo no disco, para recuperar se o programa cair.
+    salvar_sempre: bool,
+}
+
+/// O que vale para todos os pedidos de uma sessão.
+struct Contexto<'a> {
+    registro: &'a Registro,
+    regioes: Regioes,
+    travas: BTreeMap<String, Trava>,
+    perfil: &'a str,
+}
+
+impl Contexto<'_> {
+    fn parede(&self, perfil: Option<&str>, aceita: bool) -> Result<Option<f64>, String> {
+        let p = Perfil::de(perfil.unwrap_or(self.perfil))?;
+        Ok((!aceita).then_some(p.parede_min_mm))
+    }
+
+    /// Aplica o plano numa cópia. `Err` é pedido errado, que nem começou.
+    fn executar(&self, cena: &Cena, plano: &Plano) -> Result<Resultado, String> {
+        let inicio = Instant::now();
+        let mut r = Resultado {
+            nome: plano.nome(),
+            medidas: vec![],
+            motivos: vec![],
+            avisos: plano.avisos.clone(),
+            cena: None,
+            segundos: 0.0,
+            tentativa: 0,
+        };
+        let parede = self.parede(
+            plano.perfil.as_deref(),
+            plano.aceitar.contains_key("parede"),
+        )?;
+        // Conferir todos os pedidos antes de começar: um erro no fim não gasta o começo.
+        let chamadas = plano
+            .operacoes
+            .iter()
+            .map(|p| self.registro.chamar(&p.op, &p.parametros))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut atual = cena.clone();
+        let mut posta = atual.toda_no_lugar();
+        for (p, chamada) in plano.operacoes.iter().zip(&chamadas) {
+            let op = &p.op;
+            let alvo = p.alvo(&atual)?;
+            let zona = p.zona.clone().or_else(|| plano.zona.clone());
+            let zona = zona.or_else(|| chamada.zona()).ok_or(format!(
+                "{op}: falta dizer a zona. Para a figura inteira, use \"zona\": \"tudo\""
+            ))?;
+            chamada.contrato.exigir(&atual, &alvo, &zona)?;
+            let alcance = zona.achar(&posta, &self.regioes, plano.margem)?;
+            if let Err(e) = chamada.aplicar(&mut atual, &alvo) {
+                r.motivos.push(format!("{op}: {e}"));
+                break;
+            }
+            let regras = Regras {
+                zona: &alcance,
+                travas: &self.travas,
+                altera: &chamada.contrato.altera,
+                mudanca_max_mm: chamada.contrato.mudanca_max_mm,
+                parede_min_mm: parede,
+            };
+            let nova = julgar(&mut r, op, &posta, &atual, &regras);
+            if !r.motivos.is_empty() {
+                break;
+            }
+            posta = nova;
+        }
+        if let Some(m) = plano.aceitar.get("parede") {
+            r.avisos.push(format!("parede fina aceita: {m}"));
+        }
+        if r.motivos.is_empty() {
+            r.cena = Some(atual);
+        }
+        r.segundos = inicio.elapsed().as_secs_f64();
+        Ok(r)
+    }
+
+    fn propor(&self, cena: &Cena, p: &Proposta) -> Result<Resultado, String> {
+        let inicio = Instant::now();
+        let posta = cena.toda_no_lugar();
+        let alcance = p.zona.achar(&posta, &self.regioes, p.margem)?;
+        let mut r = Resultado {
+            nome: p.nome.clone(),
+            medidas: vec![],
+            motivos: vec![],
+            avisos: vec![],
+            cena: None,
+            segundos: 0.0,
+            tentativa: 0,
+        };
+        let regras = Regras {
+            zona: &alcance,
+            travas: &self.travas,
+            altera: &p.altera,
+            mudanca_max_mm: p.mudanca_max_mm,
+            parede_min_mm: self.parede(None, false)?,
+        };
+        julgar(&mut r, &p.nome, &posta, &p.cena, &regras);
+        if r.motivos.is_empty() {
+            r.cena = Some(p.cena.clone());
+        }
+        r.segundos = inicio.elapsed().as_secs_f64();
+        Ok(r)
+    }
+}
+
+/// Confere e anota em `r`. Devolve `nova` com as peças no lugar.
+fn julgar(r: &mut Resultado, op: &str, posta: &Cena, nova: &Cena, regras: &Regras) -> Cena {
+    // Cena estragada não tem como ser posta no lugar; a conferência diz o defeito.
+    let certa = nova.verificar().is_ok();
+    let nova = if certa {
+        nova.toda_no_lugar()
+    } else {
+        nova.clone()
+    };
+    let mut c = conferir(posta, &nova, regras);
+    if c.passou() && c.mudanca.nenhuma() {
+        c.motivos.push("não mudou nada".into());
+    }
+    r.motivos
+        .extend(c.motivos.iter().map(|m| format!("{op}: {m}")));
+    r.avisos.extend(c.avisos.iter().cloned());
+    r.medidas.push((op.into(), c));
+    nova
+}
+
+impl Sessao {
+    /// Abre a versão atual, que não pode ter rascunho.
+    pub fn abrir(trabalho: Trabalho) -> Result<Self, String> {
+        trabalho.sem_rascunho()?;
+        Self::com_rascunho(trabalho, false)
+    }
+
+    /// Abre de onde a última sessão parou e passa a salvar cada passo.
+    pub fn continuar(trabalho: Trabalho) -> Result<Self, String> {
+        Self::com_rascunho(trabalho, true)
+    }
+
+    fn com_rascunho(trabalho: Trabalho, salvar_sempre: bool) -> Result<Self, String> {
+        let mut s = Self {
+            trabalho,
+            registro: Registro::default(),
+            cena: Cena::default(),
+            salvar_sempre,
+        };
+        s.carregar()?;
+        Ok(s)
+    }
+
+    pub fn cena(&self) -> &Cena {
+        &self.cena
+    }
+
+    /// Passos que valem e ainda não viraram versão.
+    pub fn passos(&self) -> &[Passo] {
+        let r = self.trabalho.estado.rascunho.as_ref();
+        r.map_or(&[], |r| &r.passos[..r.feitos])
+    }
+
+    /// Arquivo do ponto em que a sessão está.
+    fn arquivo(&self) -> String {
+        let atual = format!("{}.mixer", self.trabalho.estado.atual);
+        self.passos().last().map_or(atual, |p| p.arquivo.clone())
+    }
+
+    fn carregar(&mut self) -> Result<(), String> {
+        let a = self.trabalho.pasta.join(self.arquivo());
+        self.cena = crate::arquivos::ler(&a, None)?.cena;
+        Ok(())
+    }
+
+    fn contexto(&self) -> Result<Contexto<'_>, String> {
+        Ok(Contexto {
+            registro: &self.registro,
+            regioes: self.trabalho.regioes()?,
+            travas: self.trabalho.travas()?,
+            perfil: &self.trabalho.ficha.perfil,
+        })
+    }
+
+    /// Aplica o plano na figura da sessão. Se a conferência recusar, a figura
+    /// continua como estava e o resultado diz por quê.
+    pub fn corrigir(&mut self, plano: &Plano) -> Result<Resultado, String> {
+        let r = self.contexto()?.executar(&self.cena, plano);
+        let r = self.registrar(r, &plano.nome(), &plano.original, None, false)?;
+        self.aceitar(r, &plano.descricao)
+    }
+
+    /// O mesmo caminho para o que veio de fora: ninguém escapa da conferência.
+    pub fn propor(&mut self, p: Proposta) -> Result<Resultado, String> {
+        let r = self.contexto()?.propor(&self.cena, &p);
+        let r = self.registrar(r, &p.nome, &p.pedido, p.plugin, false)?;
+        self.aceitar(r, "")
+    }
+
+    /// Anota um pedido de fora que não chegou a virar proposta. Devolve o erro.
+    pub fn falhou(&mut self, nome: &str, erro: String, pedido: &Value, plugin: Value) -> String {
+        let r = self.registrar(Err(erro.clone()), nome, pedido, Some(plugin), false);
+        r.err().unwrap_or(erro)
+    }
+
+    /// Roda vários planos sobre a mesma figura, ao mesmo tempo, sem mudar nada.
+    pub fn ensaiar(&mut self, planos: &[Plano]) -> Result<Vec<Result<Resultado, String>>, String> {
+        // Cada ensaio precisa de umas três cópias da figura e das árvores de busca.
+        const CABEM: usize = 4_000_000;
+        let juntos = (CABEM / self.cena.triangulos().max(1)).clamp(1, 4);
+        let contexto = self.contexto()?;
+        let mut feitos = Vec::new();
+        for lote in planos.chunks(juntos) {
+            let l = lote.par_iter().map(|p| contexto.executar(&self.cena, p));
+            feitos.extend(l.collect::<Vec<_>>());
+        }
+        Ok(planos
+            .iter()
+            .zip(feitos)
+            .map(|(p, r)| self.registrar(r, &p.nome(), &p.original, None, true))
+            .collect())
+    }
+
+    /// Anota a tentativa, tenha dado certo ou não.
+    fn registrar(
+        &mut self,
+        r: Result<Resultado, String>,
+        nome: &str,
+        pedido: &Value,
+        plugin: Option<Value>,
+        ensaio: bool,
+    ) -> Result<Resultado, String> {
+        let numero = self.trabalho.tentativas().map(|t| t.numero).max();
+        let numero = numero.map_or(1, |n| n + 1);
+        let (resultado, motivos, medidas, segundos) = match &r {
+            Ok(r) if r.motivos.is_empty() => (Fim::Aceita, vec![], r.medidas.clone(), r.segundos),
+            Ok(r) => (
+                Fim::Recusada,
+                r.motivos.clone(),
+                r.medidas.clone(),
+                r.segundos,
+            ),
+            Err(e) => (Fim::Erro, vec![format!("{nome}: {e}")], vec![], 0.0),
+        };
+        self.trabalho.anotar(Evento::Tentativa(Box::new(Tentativa {
+            numero,
+            base: self.trabalho.estado.atual.clone(),
+            pedido: pedido.clone(),
+            plugin,
+            ensaio,
+            resultado,
+            motivos,
+            medidas,
+            segundos,
+        })))?;
+        r.map(|r| Resultado {
+            tentativa: numero,
+            ..r
+        })
+    }
+
+    fn aceitar(&mut self, mut r: Resultado, descricao: &str) -> Result<Resultado, String> {
+        let Some(nova) = r.cena.take() else {
+            return Ok(r);
+        };
+        let base = self.arquivo();
+        let mut rascunho = self.trabalho.estado.rascunho.clone().unwrap_or_default();
+        let desfeitos = rascunho.passos.split_off(rascunho.feitos);
+        let numero = rascunho.passos.len() + 1;
+        let arquivo = format!("rascunho_{numero:02}.mixer");
+        if self.salvar_sempre {
+            for p in desfeitos {
+                let a = self.trabalho.pasta.join(&p.arquivo);
+                std::fs::remove_file(&a).map_err(|e| format!("{}: {e}", a.display()))?;
+            }
+            self.trabalho.guardar(&nova, &arquivo, Some(&base))?;
+        }
+        rascunho.passos.push(Passo {
+            arquivo,
+            nome: r.nome.clone(),
+            descricao: descricao.into(),
+            tentativa: r.tentativa,
+        });
+        rascunho.feitos = numero;
+        self.trabalho.estado.rascunho = Some(rascunho);
+        if self.salvar_sempre {
+            self.trabalho.guardar_estado()?;
+        }
+        self.cena = nova;
+        Ok(r)
+    }
+
+    /// Volta um passo ou, se não houver, uma versão. Diz onde ficou.
+    pub fn desfazer(&mut self) -> Result<String, String> {
+        if let Some(r) = self
+            .trabalho
+            .estado
+            .rascunho
+            .as_mut()
+            .filter(|r| r.feitos > 0)
+        {
+            r.feitos -= 1;
+            self.trabalho.guardar_estado()?;
+        } else {
+            self.trabalho.desfazer()?;
+            self.trabalho.apagar_rascunho()?;
+        }
+        self.carregar()?;
+        Ok(self.lugar())
+    }
+
+    pub fn refazer(&mut self) -> Result<String, String> {
+        match &mut self.trabalho.estado.rascunho {
+            Some(r) if r.feitos < r.passos.len() => {
+                r.feitos += 1;
+                self.trabalho.guardar_estado()?;
+            }
+            Some(r) if r.feitos > 0 => return Err("não há o que refazer".into()),
+            _ => {
+                self.trabalho.refazer()?;
+            }
+        }
+        self.carregar()?;
+        Ok(self.lugar())
+    }
+
+    /// `v03` ou `v03 + 2 passo(s)`.
+    pub fn lugar(&self) -> String {
+        let atual = &self.trabalho.estado.atual;
+        match self.passos().len() {
+            0 => atual.clone(),
+            n => format!("{atual} + {n} passo(s) sem gravar"),
+        }
+    }
+
+    /// Transforma os passos numa versão nova.
+    pub fn gravar(&mut self, rotulo: Option<&str>) -> Result<String, String> {
+        let passos = self.passos().to_vec();
+        if passos.is_empty() {
+            return Err("não há nada novo para gravar".into());
+        }
+        let juntar = |f: fn(&Passo) -> &str| {
+            let mut l: Vec<&str> = passos.iter().map(f).filter(|t| !t.is_empty()).collect();
+            l.dedup();
+            l.join(" + ")
+        };
+        let nomes = juntar(|p| &p.nome);
+        let base = self.trabalho.estado.atual.clone();
+        let rascunho: Option<Rascunho> = self.trabalho.estado.rascunho.take();
+        let v = self.trabalho.gravar(
+            &self.cena,
+            Some(&base),
+            rotulo.unwrap_or(&nomes),
+            &juntar(|p| &p.descricao),
+            passos.iter().map(|p| p.tentativa).collect(),
+        );
+        if v.is_err() {
+            // O rascunho continua valendo se a versão não saiu.
+            self.trabalho.estado.rascunho = rascunho;
+            return v;
+        }
+        self.trabalho.apagar_rascunho()?;
+        v
+    }
+}

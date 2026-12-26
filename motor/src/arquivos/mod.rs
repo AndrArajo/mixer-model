@@ -7,6 +7,8 @@ mod ply;
 mod stl;
 mod tmf;
 
+pub use mixer::digital;
+
 use crate::{Cena, Malha, caso};
 use std::{
     fs::{self, File},
@@ -62,7 +64,7 @@ pub fn ler(caminho: &Path, cima: Option<Cima>) -> Result<Leitura, String> {
         "stl" => stl::ler(&dados).map(|m| Cena::de(nome, m)),
         "ply" => ply::ler(&dados).map(|m| Cena::de(nome, m)),
         "glb" => glb::ler(&dados, &mut avisos),
-        _ => mixer::ler(&dados),
+        _ => mixer::ler(&dados, caminho.parent().unwrap_or(Path::new(""))),
     }
     .map_err(erro)?;
     if cima.or(costume) == Some(Cima::Y) {
@@ -118,6 +120,35 @@ pub fn gravar(cena: &Cena, caminho: &Path) -> Result<Vec<String>, String> {
         _ => obj::gravar(cena, caminho),
     }?;
     Ok(perdas(cena, guarda))
+}
+
+/// Grava um `.mixer` só com o que mudou de `base`, que é o arquivo de `cena_base` e
+/// fica na mesma pasta. Quem abrir depois precisa dos dois.
+pub fn gravar_sobre(
+    cena: &Cena,
+    caminho: &Path,
+    base: &Path,
+    cena_base: &Cena,
+) -> Result<(), String> {
+    let erro = |e: String| format!("{}: {e}", caminho.display());
+    cena.verificar().map_err(erro)?;
+    if base.parent() != caminho.parent() || extensao(caminho) != "mixer" {
+        return Err(erro("precisa ser .mixer e ficar na pasta da base".into()));
+    }
+    let dados = fs::read(base).map_err(|e| format!("{}: {e}", base.display()))?;
+    let nome = base.file_name().unwrap_or_default().to_string_lossy();
+    salvar(caminho, |w| {
+        mixer::gravar_sobre(cena, (&nome, &dados, cena_base), w)
+    })
+}
+
+/// Nome da base de um `.mixer` e quantos arquivos ele precisa além dele. `None` se
+/// ele se abre sozinho.
+pub fn base_de(caminho: &Path) -> Result<Option<(String, u32)>, String> {
+    let erro = |e: String| format!("{}: {e}", caminho.display());
+    let dados = fs::read(caminho).map_err(|e| erro(e.to_string()))?;
+    let base = mixer::base(&dados).map_err(erro)?;
+    Ok(base.map(|b| (b.arquivo, b.fila)))
 }
 
 #[derive(PartialEq, Eq)]
