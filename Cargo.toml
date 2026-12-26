@@ -1,0 +1,25 @@
+[workspace]
+members = ["motor", "cli"]
+resolver = "3"
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[workspace.dependencies]
+motor = { path = "motor" }
+serde = { version = "1", features = ["derive"] }
+# Sem float_roundtrip a leitura de decimais erra a última casa.
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+# Conta 3D sem otimização é lenta demais para testar.
+[profile.dev]
+opt-level = 2

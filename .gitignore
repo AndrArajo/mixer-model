@@ -1,0 +1,11 @@
+# Modelos de cliente: nunca entram no Git
+/casos/
+*.blend
+*.stl
+*.obj
+*.glb
+*.3mf
+*.ply
+*.mixer
+/target/
+__pycache__/

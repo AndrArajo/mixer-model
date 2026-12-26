@@ -1,0 +1,24 @@
+# Mixer Model
+
+Motor 3D em Rust para criar e corrigir figuras de impressão. Sem IA dentro.
+Plano: `PLANO.md`. Faça uma etapa por conversa, na ordem, e marque `[x]` só no que foi testado.
+
+## Regras
+- **Tudo roda pelo `./dev`** (Docker). Não instale nada na máquina.
+- Antes de dizer que terminou: `./dev teste`.
+- Biblioteca nova: licença livre aceita em `deny.toml`, depois `./dev baixar`. É o único passo com internet.
+- `/home/andrs/Projetos/imaginu-3d` é só leitura até a etapa 14.
+- `casos/` tem modelos de cliente: não vai para o Git nem para serviço nenhum.
+- Não copie nem traduza código do Blender (GPL). O Blender só existe no contêiner `conversor`.
+- Commit e push só quando o André pedir. Responda em português simples e curto.
+
+## Decisões
+- Só triângulos. 1 unidade = 1 mm, Z para cima, chão em Z = 0, figura olhando para -Y.
+- Posição em `f32`, conta em `f64`. Mesma entrada, mesma saída, com qualquer número de núcleos.
+- Mesmos nomes de operação do `imaginu-3d` (`engrossar`, `reparar_furos`...).
+- Toda operação nasce com limites em mm, área permitida, conferência e caso de teste.
+- Resposta padrão: números, até 10 linhas. Imagem só quando pedida ou fora do limite.
+- Na dúvida, o motor pergunta ou recusa; nunca adivinha a área.
+
+## Pastas
+`motor` biblioteca · `cli` comando `mixer` · `servidor` (etapa 13) · `plugins` (etapa 3) · `conversor` `.blend` para `casos/`

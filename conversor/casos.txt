@@ -1,0 +1,31 @@
+# trabalho versao | por que está na lista. A malha "antes" é a base anotada no historico.json.
+eudes47 v01 | achatar
+eudes47 v04 | limpar e reparar_furos
+eudes47 v05 | apagar_cascas_pequenas
+eudes47 v06 | apagar_cascas_pequenas
+eudes47 v07 | malha defeituosa
+sololeving v06 | textura_desenhar
+sololeving v10 | textura_desenhar e deformar_quadro
+sololeving v15 | deformar_quadro
+sololeving v18 | deformar_quadro
+sololeving v52 | reparar_furos
+sololeving v69 | reparar_furos
+sololeving v79 | textura_projetar
+sololeving v80 | aplicar_posicoes
+sololeving v92 | textura_projetar
+sololeving v106 | textura_limpar_pontos
+sololeving v114 | limpar
+sololeving v127 | área errada
+sololeving v141 | área errada
+sololeving v148 | engrossar
+sololeving v149 | engrossar
+sololeving v152 | reparar_furos
+sololeving v156 | aplicar_posicoes
+sololeving v170 | área errada e textura_limpar_pontos
+sololeving v172 | engrossar, reparar_furos e apagar_cascas_pequenas
+sololeving v183 | adicionar_forma
+sololeving v189 | área errada
+sololeving v206 | apagar_cascas_pequenas
+sololeving v208 | adicionar_forma
+sololeving v209 | área errada
+sololeving v212 | adicionar_forma

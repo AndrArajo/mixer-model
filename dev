@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Porta única do projeto: tudo roda no Docker, nada na máquina.
+set -euo pipefail
+cd "$(dirname "$(readlink -f "$0")")"
+
+MIXER_UID=$(id -u); MIXER_GID=$(id -g); export MIXER_UID MIXER_GID
+mkdir -p casos   # se o Docker criasse a pasta, ela seria do root
+
+ajuda() {
+  cat <<'T'
+./dev teste                     formatação, avisos, testes, licenças e casos
+./dev mixer ...                 roda o comando mixer
+./dev converter TRABALHO vNN    converte uma versão .blend para casos/versoes
+./dev converter casos           monta todos os casos de conversor/casos.txt
+./dev shell [motor|conversor]   abre um terminal no contêiner
+./dev formatar                  arruma a formatação do código
+./dev baixar                    baixa bibliotecas do Rust (único passo com internet)
+T
+}
+
+# Monta a imagem só quando ela falta ou quando o Dockerfile mudou.
+imagem() {
+  local receita atual
+  receita=$(sha256sum "$2" | cut -c1-16)
+  atual=$(docker image inspect "mixer-model-$1" --format '{{index .Config.Labels "receita"}}' 2>/dev/null || true)
+  [ "$receita" = "$atual" ] || RECEITA=$receita docker compose build "$1"
+}
+
+rodar() { docker compose run --rm "$@"; }
+
+bibliotecas() {
+  rodar motor cargo fetch --locked --offline >/dev/null 2>&1 \
+    || MIXER_REDE=bridge rodar motor cargo fetch --locked
+}
+
+cmd=${1:-ajuda}; shift || true
+case "$cmd" in
+  teste)
+    imagem motor Dockerfile; bibliotecas
+    rodar motor sh -euc '
+      echo "== formatação";  cargo fmt --all --check
+      echo "== avisos";      cargo clippy -q --workspace --all-targets --locked --offline -- -D warnings
+      echo "== testes";      cargo test -q --workspace --locked --offline
+      echo "== licenças";    cargo deny --offline --locked check licenses bans sources
+      echo "== casos reais"; cargo run -q --release --locked --offline --bin mixer -- casos
+      echo "== tudo passou"' ;;
+  mixer)
+    imagem motor Dockerfile; bibliotecas
+    rodar motor cargo run -q --release --locked --offline --bin mixer -- "$@" ;;
+  converter)
+    imagem conversor conversor/Dockerfile
+    if [ "${1:-}" = casos ]; then
+      # Um processo por versão: a memória volta a zero entre uma e outra.
+      rodar conversor python conversor/converter.py lista | tr -d '\r' | while read -r trabalho versao; do
+        rodar -T conversor python conversor/converter.py versao "$trabalho" "$versao" </dev/null
+      done
+      rodar conversor python conversor/converter.py casos
+    else
+      [ $# -eq 2 ] || { ajuda; exit 2; }
+      rodar conversor python conversor/converter.py versao "$@"
+    fi ;;
+  shell)
+    s=${1:-motor}
+    case "$s" in motor) imagem motor Dockerfile ;; conversor) imagem conversor conversor/Dockerfile ;; *) ajuda; exit 2 ;; esac
+    rodar "$s" bash ;;
+  formatar) imagem motor Dockerfile; rodar motor cargo fmt --all ;;
+  baixar)   imagem motor Dockerfile; MIXER_REDE=bridge rodar motor cargo fetch ;;
+  ajuda|-h|--help) ajuda ;;
+  *) ajuda; exit 2 ;;
+esac

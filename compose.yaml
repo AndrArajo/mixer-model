@@ -1,0 +1,44 @@
+name: mixer-model
+
+services:
+  motor:
+    image: mixer-model-motor
+    build:
+      context: .
+      labels: {receita: "${RECEITA:-}"}
+    user: "${MIXER_UID:-1000}:${MIXER_GID:-1000}"
+    # Sem internet. O ./dev só liga a rede para baixar as bibliotecas do Rust.
+    network_mode: ${MIXER_REDE:-none}
+    mem_limit: 4g
+    memswap_limit: 4g
+    cpus: 3
+    init: true
+    environment:
+      CARGO_BUILD_JOBS: 3
+    volumes:
+      - .:/projeto
+      - cache:/cache
+
+  conversor:
+    image: mixer-model-conversor
+    build:
+      context: ./conversor
+      labels: {receita: "${RECEITA:-}"}
+    user: "${MIXER_UID:-1000}:${MIXER_GID:-1000}"
+    network_mode: none
+    mem_limit: 4g
+    memswap_limit: 4g
+    cpus: 3
+    init: true
+    volumes:
+      - ./casos:/projeto/casos
+      - ./conversor:/projeto/conversor:ro
+      - type: bind
+        source: ${IMAGINU:-/home/andrs/Projetos/imaginu-3d}
+        target: /imaginu
+        read_only: true
+        bind:
+          create_host_path: false
+
+volumes:
+  cache:
