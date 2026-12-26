@@ -1,37 +1,12 @@
 //! Ida e volta em cada formato, e recusa de arquivo estragado.
 
+use crate::comum::Pasta;
 use motor::{
     Cena, Imagem, Malha, Material, Objeto, SEM_REGIAO,
     arquivos::{self, Cima},
     formas,
 };
-use std::{
-    fs,
-    path::{Path, PathBuf},
-};
-
-/// Pasta que some no fim do teste.
-struct Pasta(PathBuf);
-
-impl Pasta {
-    fn nova(nome: &str) -> Self {
-        let p = std::env::temp_dir().join(format!("mixer-{}-{nome}", std::process::id()));
-        fs::create_dir_all(&p).unwrap();
-        Self(p)
-    }
-
-    fn com(&self, nome: &str, dados: impl AsRef<[u8]>) -> PathBuf {
-        let p = self.0.join(nome);
-        fs::write(&p, dados).unwrap();
-        p
-    }
-}
-
-impl Drop for Pasta {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
+use std::{fs, path::Path};
 
 fn ler(p: &Path) -> Cena {
     arquivos::ler(p, None).unwrap().cena

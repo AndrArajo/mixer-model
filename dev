@@ -56,6 +56,7 @@ case "$cmd" in
       done
       rodar conversor python conversor/converter.py casos
       rodar conversor python conversor/converter.py arquivos
+      rodar conversor python conversor/converter.py referencia
     else
       [ $# -eq 2 ] || { ajuda; exit 2; }
       rodar conversor python conversor/converter.py versao "$@"

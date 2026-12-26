@@ -11,6 +11,14 @@ path = "src/main.rs"
 
 [dependencies]
 motor.workspace = true
+glam.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true
+
+# Os testes unitários de tudo moram na pasta `testes`, na raiz.
+[[test]]
+name = "comando"
+path = "../testes/cli/comando.rs"

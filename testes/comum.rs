@@ -1,0 +1,98 @@
+//! O que os testes do motor e do comando dividem.
+
+use glam::{DAffine3, DQuat, DVec3};
+use motor::Cena;
+use serde_json::json;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+
+/// Pasta própria do teste, que some no fim dele.
+pub struct Pasta(pub PathBuf);
+
+impl Pasta {
+    pub fn nova(nome: &str) -> Self {
+        let p = std::env::temp_dir().join(format!("mixer-{}-{nome}", std::process::id()));
+        let _ = fs::remove_dir_all(&p);
+        fs::create_dir_all(&p).unwrap();
+        Self(p)
+    }
+
+    pub fn com(&self, nome: &str, dados: impl AsRef<[u8]>) -> PathBuf {
+        let p = self.0.join(nome);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(&p, dados).unwrap();
+        p
+    }
+
+    /// Caminho de um arquivo daqui, em texto.
+    pub fn em(&self, nome: &str) -> String {
+        self.0.join(nome).to_str().unwrap().to_owned()
+    }
+}
+
+impl Drop for Pasta {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Grava a cena como o `conversor/converter.py` grava uma versão. Devolve a pasta.
+pub fn gravar_versao(casos: &Path, nome: &str, cena: &Cena) -> PathBuf {
+    let pasta = casos.join("versoes").join(nome);
+    fs::create_dir_all(&pasta).unwrap();
+    fs::create_dir_all(casos.join("imagens")).unwrap();
+    let mut imagens = Vec::new();
+    for (i, img) in cena.imagens.iter().enumerate() {
+        let arquivo = format!("{nome}_{i}.png");
+        fs::write(casos.join("imagens").join(&arquivo), &img.dados).unwrap();
+        imagens.push(json!({"nome": img.nome, "arquivo": arquivo}));
+    }
+    let materiais: Vec<_> = cena
+        .materiais
+        .iter()
+        .map(|m| {
+            let imagem = m.imagem.map(|i| &cena.imagens[i].nome);
+            json!({"nome": m.nome, "cor": m.cor, "imagem_cor": imagem})
+        })
+        .collect();
+    let mut objetos = Vec::new();
+    for (i, o) in cena.objetos.iter().enumerate() {
+        let (m, d) = (&o.malha, o.malha.medir());
+        let mut b = Vec::new();
+        m.posicoes
+            .as_flattened()
+            .iter()
+            .for_each(|v| b.extend(v.to_le_bytes()));
+        m.triangulos
+            .as_flattened()
+            .iter()
+            .for_each(|v| b.extend(v.to_le_bytes()));
+        for t in 0..m.triangulos.len() {
+            b.extend(m.material.get(t).copied().unwrap_or(0).to_le_bytes());
+        }
+        let uv = m.uv.as_flattened().as_flattened();
+        uv.iter().for_each(|v| b.extend(v.to_le_bytes()));
+        fs::write(pasta.join(format!("{i}.bin")), b).unwrap();
+        let matriz = DAffine3::from_scale_rotation_translation(
+            DVec3::from(o.escala),
+            DQuat::from_array(o.rotacao),
+            DVec3::from(o.posicao),
+        );
+        let linha = |l: usize| [0, 1, 2, 3].map(|c| glam::DMat4::from(matriz).col(c)[l]);
+        objetos.push(json!({
+            "nome": o.nome, "arquivo": format!("{i}.bin"),
+            "vertices": m.posicoes.len(), "triangulos": m.triangulos.len(),
+            "uv": (!m.uv.is_empty()).then_some("UVMap"),
+            "materiais": materiais, "visivel": o.visivel,
+            "matriz": [linha(0), linha(1), linha(2), linha(3)],
+            "conferencia": {
+                "minimo": d.minimo, "maximo": d.maximo, "area": d.area, "volume": d.volume,
+            },
+        }));
+    }
+    let versao = json!({"formato": 2, "objetos": objetos, "imagens": imagens});
+    fs::write(pasta.join("versao.json"), versao.to_string()).unwrap();
+    pasta
+}

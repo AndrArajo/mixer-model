@@ -96,18 +96,20 @@ Nada é instalado na máquina além do Docker, que já existe (29.9, com 4 núcl
 
 ## Etapa 2: medir e enxergar (M)
 
-- [ ] 2.1 Árvore de busca (BVH) para raio, ponto mais próximo e "está dentro?". Comparar `obvhs`, `bvh` e `parry3d` e ficar com uma.
-- [ ] 2.2 Medidas da malha: furos, arestas ruins, faces que se cruzam, cascas soltas e faces degeneradas.
-- [ ] 2.3 Medidas de impressão: parede, saliência fina, balanço acima de 45°, contato com a mesa e equilíbrio.
-- [ ] 2.4 Medidas de superfície: `rugosidade`, `degrau`, `frestas` e `secao`.
-- [ ] 2.5 Imagem em cinza com sombra e contorno, sem placa de vídeo: frente, costas, lados, 3/4 e close.
-- [ ] 2.6 Imagem com textura e luz neutra, arame e corte para ver por dentro. Mapas de cor para espessura e diferença. Imagem de referência ao fundo.
-- [ ] 2.7 Mapas da vista, para uso externo: profundidade, normal, máscara, área, curvatura e os dados da câmera.
-- [ ] 2.8 Do pixel ao modelo: `ponto` devolve a posição 3D a partir da imagem. Régua e ângulo entre pontos.
-- [ ] 2.9 `regiao`: área com nome por esfera, caixa, cor, casca ou pontos, que sobrevive a troca de malha.
-- [ ] 2.10 Comandos `pre-analisar`, `analisar`, `render` e `montar`.
+- [x] 2.1 Árvore de busca (BVH) para raio, ponto mais próximo e "está dentro?". Comparados `obvhs`, `bvh` e `parry3d`; ficou `parry3d`.
+- [x] 2.2 Medidas da malha: furos, arestas ruins, faces que se cruzam, cascas soltas e faces degeneradas.
+- [x] 2.3 Medidas de impressão: parede, saliência fina, balanço acima de 45°, contato com a mesa e equilíbrio.
+- [x] 2.4 Medidas de superfície: `rugosidade`, `degrau`, `frestas` e `secao`.
+- [x] 2.5 Imagem em cinza com sombra e contorno, sem placa de vídeo: frente, costas, lados, 3/4 e close.
+- [x] 2.6 Imagem com textura e luz neutra, arame e corte para ver por dentro. Mapas de cor para espessura e diferença. Imagem de referência ao fundo.
+- [x] 2.7 Mapas da vista, para uso externo: profundidade, normal, máscara, área, curvatura e os dados da câmera.
+- [x] 2.8 Do pixel ao modelo: `ponto` devolve a posição 3D a partir da imagem. Régua e ângulo entre pontos.
+- [x] 2.9 `regiao`: área com nome por esfera, caixa, cor, casca ou pontos, que sobrevive a troca de malha.
+- [x] 2.10 Comandos `pre-analisar`, `analisar`, `render` e `montar`.
 
 **Pronto quando:** `analisar` dá os mesmos furos e cascas que hoje, e espessura com diferença de até 0,05 mm nos casos.
+
+**Resultado:** nas 47 versões com relatório antigo, furos e cascas iguais em todas. Espessura até 0,05 mm em pelo menos 99,4% dos pontos, com os mesmos triângulos. Exceções: a base das v205 a v212 do sololeving (cerca de 96%, com mais de 580 arestas de 3 faces, onde não há dentro e fora) e as v04 a v18, conferidas só no resumo porque o método antigo não coube na memória. Para repetir: `./dev shell` e `cargo test --test medidas_reais -- --ignored --nocapture` (4 min).
 
 ## Etapa 3: contrato, versões, conferência e plug-ins (G)
 
@@ -437,7 +439,7 @@ Conferidas no crates.io em 26/12/2026. "Testada" quer dizer que a biblioteca de 
 |---|---|---|---|
 | Contas 3D | `glam` 0.34 | MIT ou Apache-2.0 | Em uso (etapa 1) |
 | Usar todos os núcleos | `rayon` 1.12 | MIT ou Apache-2.0 | Em uso (etapa 1) |
-| Raio e proximidade | `obvhs` 0.4, `bvh` 0.13 ou `parry3d` 0.31 | livres | Escolher em 2.1 |
+| Raio e proximidade | `parry3d` 0.31 | Apache-2.0 | Em uso (etapa 2). Contra `obvhs` e `bvh`: monta mais devagar, mas responde antes e usa menos memória |
 | Booleana | `manifold3d` 0.5 | Apache-2.0 | Origem testada; é ligação para C++ |
 | Booleana, reserva | `boolmesh` 0.2, toda em Rust | MPL-2.0 | A testar |
 | Reduzir triângulos | `meshopt` 0.7 | MIT ou Apache-2.0 | Origem testada, sem UV |
@@ -449,7 +451,7 @@ Conferidas no crates.io em 26/12/2026. "Testada" quer dizer que a biblioteca de 
 | Ler GLB | `gltf` 1.4 | MIT ou Apache-2.0 | Em uso (etapa 1); a gravação é nossa |
 | 3MF | gravação nossa, com `zip` 9 | MIT | `threemf` não tem cores; `lib3mf` 0.1 recusa malha com aresta de 4 faces e ficou só nos testes |
 | Formato `.mixer` | `zstd` 0.14 e `bytemuck` 1 | livres | Em uso (etapa 1) |
-| Imagens | `image` 0.25 | MIT ou Apache-2.0 | A testar |
+| Imagens | `image` 0.25 e `png` 0.18; letras com `font8x8` 0.3 | MIT ou Apache-2.0 | Em uso (etapa 2); o desenho da figura é nosso |
 | Contrato | `serde_json`, `schemars` 1.2 | livres | A testar |
 | Plug-in de render diferencial | DRTK, em Python | MIT | Usada nos testes de dezembro; fora do motor |
 | Ponte para o Claude | `rmcp` 3.17 | Apache-2.0 | A testar |

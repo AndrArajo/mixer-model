@@ -33,6 +33,7 @@ services:
     volumes:
       - ./casos:/projeto/casos
       - ./conversor:/projeto/conversor:ro
+      - ./testes:/projeto/testes:ro
       - type: bind
         source: ${IMAGINU:-/home/andrs/Projetos/imaginu-3d}
         target: /imaginu

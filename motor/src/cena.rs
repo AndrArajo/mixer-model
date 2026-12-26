@@ -193,6 +193,30 @@ impl Cena {
         m
     }
 
+    /// Só as peças visíveis e com triângulos, cada uma já no lugar dela. É a
+    /// figura que se mede e se desenha.
+    ///
+    /// # Panics
+    /// Se a cena não passar em [`Cena::verificar`].
+    #[must_use]
+    pub fn no_lugar(mut self) -> Self {
+        let mut pecas = Vec::new();
+        for i in 0..self.objetos.len() {
+            let o = &self.objetos[i];
+            if !o.visivel || o.malha.triangulos.is_empty() {
+                continue;
+            }
+            let malha = if self.matriz(i) == DAffine3::IDENTITY {
+                std::mem::take(&mut self.objetos[i].malha)
+            } else {
+                self.malha_no_lugar(i)
+            };
+            pecas.push(Objeto::novo(self.objetos[i].nome.clone(), malha));
+        }
+        self.objetos = pecas;
+        self
+    }
+
     /// O nome pedido ou, se já existir, ele com `.001`, `.002`...
     pub fn nome_livre(&self, nome: &str) -> String {
         let nome = if nome.trim().is_empty() {

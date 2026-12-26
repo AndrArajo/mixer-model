@@ -1,0 +1,20 @@
+{
+  "fdm": {
+    "descricao": "bico 0,4 mm",
+    "parede_min_mm": 1.2, "parede_recomendada_mm": 1.6, "saliencia_min_diametro_mm": 2.0,
+    "overhang_graus": 45, "base_tolerancia_mm": 0.3, "area_contato_min_mm2": 80,
+    "densidade_g_cm3": 1.24, "parede_fatiador_mm": 1.2, "infill": 0.15
+  },
+  "fdm_bico02_petg": {
+    "descricao": "bico 0,2 mm, PETG",
+    "parede_min_mm": 0.6, "parede_recomendada_mm": 0.8, "saliencia_min_diametro_mm": 1.0,
+    "overhang_graus": 45, "base_tolerancia_mm": 0.3, "area_contato_min_mm2": 80,
+    "densidade_g_cm3": 1.27, "parede_fatiador_mm": 0.6, "infill": 0.15
+  },
+  "fdm_bico04_petg": {
+    "descricao": "bico 0,4 mm, PETG",
+    "parede_min_mm": 1.2, "parede_recomendada_mm": 1.6, "saliencia_min_diametro_mm": 2.0,
+    "overhang_graus": 45, "base_tolerancia_mm": 0.3, "area_contato_min_mm2": 80,
+    "densidade_g_cm3": 1.27, "parede_fatiador_mm": 1.2, "infill": 0.15
+  }
+}

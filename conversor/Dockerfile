@@ -8,5 +8,9 @@ RUN apt-get update \
 
 RUN pip install --no-cache-dir bpy==5.3.1
 
+# Mede quanto do conversor os testes unitários percorrem.
+RUN echo "coverage==7.18.0 --hash=sha256:c81ae6c62807cca4aa5df15912f77c2c35584ed5f2b0273953f99789a98d6247" > /tmp/r.txt \
+ && pip install --no-cache-dir --no-deps --require-hashes -r /tmp/r.txt && rm /tmp/r.txt
+
 ENV HOME=/tmp PYTHONDONTWRITEBYTECODE=1
 WORKDIR /projeto

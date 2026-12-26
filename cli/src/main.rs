@@ -1,5 +1,10 @@
 //! Comando `mixer`.
 
+mod figura;
+mod medir;
+mod opcoes;
+mod ver;
+
 use motor::{
     Cena, Vizinhanca,
     arquivos::{self, Cima, Leitura},
@@ -16,6 +21,15 @@ mixer importar ENTRADA SAIDA [--cima y|z]
     --cima diz qual eixo aponta para cima em STL, OBJ e PLY (costume: Y no OBJ, Z nos outros)
 mixer info ARQUIVO [--cima y|z]
     mostra peças, tamanho, volume e defeitos
+mixer analisar ARQUIVO [--perfil fdm|fdm_bico02_petg|fdm_bico04_petg] [--imagem ARQ.png] [--sem-imagem]
+    furos, cascas, parede, balanço e apoio; pre-analisar faz a conta e só guarda
+mixer render ARQUIVO SAIDA.png [--modo ...] [--vistas ...] [--close X,Y,Z,RAIO]
+    imagem da figura; mixer render sozinho mostra todas as opções
+mixer montar SAIDA.png IMAGEM IMAGEM... [--rotulos \"A|B\"] [--recorte X0,Y0,X1,Y1]
+mixer ponto IMAGEM.png X,Y          posição na figura de um ponto da imagem
+mixer regua P1 P2 [P3]              distância, e ângulo no ponto do meio
+mixer regiao ARQUIVO [criar|apagar NOME]    áreas com nome
+mixer rugosidade | frestas | secao | degrau ARQUIVO ...
 mixer casos [PASTA]
     abre todos os casos reais e confere as malhas (padrão: casos)
 mixer --version
@@ -35,6 +49,17 @@ fn main() -> ExitCode {
     let r = match *args {
         ["importar", entrada, saida] => importar(Path::new(entrada), Path::new(saida), cima),
         ["info", arquivo] => arquivos::ler(Path::new(arquivo), cima).map(|l| resumo(&l)),
+        ["pre-analisar", ref a @ ..] => medir::pre_analisar(a),
+        ["analisar", ref a @ ..] => medir::analisar(a),
+        ["rugosidade", ref a @ ..] => medir::medir_rugosidade(a),
+        ["frestas", ref a @ ..] => medir::medir_frestas(a),
+        ["secao", ref a @ ..] => medir::medir_secao(a),
+        ["degrau", ref a @ ..] => medir::medir_degrau(a),
+        ["regiao", ref a @ ..] => medir::regiao(a),
+        ["render", ref a @ ..] => ver::render(a),
+        ["montar", ref a @ ..] => ver::montar(a),
+        ["ponto", ref a @ ..] => ver::ponto(a),
+        ["regua", ref a @ ..] => ver::regua(a),
         ["casos"] => casos(Path::new("casos")),
         ["casos", pasta] => casos(Path::new(pasta)),
         ["--version"] => Ok(format!("mixer {}", env!("CARGO_PKG_VERSION"))),
@@ -173,3 +198,7 @@ fn pastas(onde: &Path) -> Result<Vec<PathBuf>, String> {
     v.sort();
     Ok(v)
 }
+
+#[cfg(test)]
+#[path = "../../testes/cli/mod.rs"]
+mod testes;

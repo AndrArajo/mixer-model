@@ -4,6 +4,8 @@
   converter.py versao TRABALHO vNN        converte uma versão
   converter.py casos                      monta os casos (antes, plano, depois)
   converter.py arquivos                   copia arquivos reais de STL, OBJ e GLB
+  converter.py referencia                 copia as medidas que o projeto antigo já fez
+  converter.py medir VERSAO N             mede a espessura da peça N pelo método antigo
 
 Formato de casos/versoes/<trabalho>_<vNN>/:
   versao.json   objetos, materiais, imagens e medidas de conferência
@@ -243,6 +245,110 @@ def arquivos():
     print(f"{len(ARQUIVOS)} arquivos copiados em casos/arquivos")
 
 
+def medir_de_novo(nome, i):
+    """Roda a medida antiga de espessura nos triângulos que o motor recebe.
+
+    O antigo corta os quadrados por outra diagonal, e isso sozinho já muda a
+    medida. Com os mesmos triângulos, a diferença que sobra é do método.
+    """
+    import bpy
+    import numpy as np
+
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, str(IMAGINU / "ferramentas" / "py"))
+    import nucleo
+    from mathutils.bvhtree import BVHTree
+
+    v = CASOS / "versoes" / nome
+    o = json.loads((v / "versao.json").read_text())["objetos"][i]
+    nv, nt = o["vertices"], o["triangulos"]
+    with open(v / o["arquivo"], "rb") as f:
+        co = np.fromfile(f, "<f4", nv * 3).reshape(-1, 3)
+        tris = np.fromfile(f, "<u4", nt * 3).reshape(-1, 3)
+    me = bpy.data.meshes.new("medir")
+    me.vertices.add(nv)
+    me.vertices.foreach_set("co", co.ravel())
+    me.loops.add(nt * 3)
+    me.loops.foreach_set("vertex_index", tris.astype(np.int32).ravel())
+    me.polygons.add(nt)
+    me.polygons.foreach_set("loop_start", np.arange(0, nt * 3, 3, dtype=np.int32))
+    me.update(calc_edges=True)
+    ob = bpy.data.objects.new("medir", me)
+    bm = nucleo.bmesh_de(ob, recalc_normais=True)
+    bm.verts.ensure_lookup_table()
+    bm.faces.ensure_lookup_table()
+    arvore = BVHTree.FromBMesh(bm)
+    casca, casca_da_face = nucleo.cascas(me, bm)
+    limpa = bpy.data.meshes.new("limpa")
+    bm.to_mesh(limpa)
+    idx = np.arange(0, nv, max(nv // 100_000, 1))
+    t = nucleo.espessuras(arvore, co.astype(float), nucleo.normais(limpa), idx,
+                          v_casca=casca, f_casca=casca_da_face)
+    fim = np.full(nv, -1.0, "<f4")
+    fim[idx] = t
+    fim.tofile(CASOS / "referencia" / f"{nome}_{i}.mesmos_triangulos")
+    print(f"{nome} {o['nome']}: {len(idx)} vértices medidos pelo método antigo")
+
+
+def referencia():
+    """Medidas do `analisar` antigo, para o motor comparar com as dele.
+
+    casos/referencia/<versao>.json         números por peça
+    casos/referencia/<versao>_N.espessura  f32 por vértice, só nos que o antigo
+                                           mediu; os outros ficam com -1
+    """
+    import pickle
+
+    import numpy as np
+
+    pasta = CASOS / "referencia"
+    pasta.mkdir(parents=True, exist_ok=True)
+    feitas = com_espessura = 0
+    for v in sorted((CASOS / "versoes").glob("*_v*")):
+        trabalho, versao = v.name.split("_")
+        achados = sorted((TRABALHOS / trabalho / "analise").glob(f"{versao}_*/relatorio.json"))
+        if not achados:
+            continue
+        rel = json.loads(achados[0].read_text())
+        objetos = json.loads((v / "versao.json").read_text())["objetos"]
+        nv = {o["nome"]: o["vertices"] for o in objetos}
+        medidos = [o for o in rel["objetos"] if nv.get(o["objeto"]) == o["vertices"]]
+        (pasta / f"{v.name}.json").write_text(
+            json.dumps({"perfil": rel["perfil"], "objetos": medidos, "rugosidade": rel.get("rugosidade")},
+                       ensure_ascii=False, indent=1))
+        feitas += 1
+        cache = achados[0].with_name("_cache_analise.pkl")
+        if not cache.exists():
+            continue
+        # Arquivo gravado pelo próprio projeto do André, nesta máquina.
+        achou = []
+
+        def procurar(x):
+            if isinstance(x, dict):
+                if "espessura" in x and isinstance(x["espessura"], np.ndarray):
+                    achou.append(x["espessura"])
+                for y in x.values():
+                    procurar(y)
+            elif isinstance(x, (list, tuple)):
+                for y in x:
+                    procurar(y)
+
+        procurar(pickle.loads(cache.read_bytes()))
+        for t in achou:
+            donos = [i for i, o in enumerate(objetos) if o["vertices"] == len(t)]
+            if len(donos) != 1:
+                continue
+            # O antigo sorteava 300 mil vértices e espalhava o valor para os vizinhos.
+            fim = np.full(len(t), -1.0, "<f4")
+            idx = np.arange(len(t))
+            if len(t) > 300_000:
+                idx = np.random.default_rng(7).choice(len(t), 300_000, replace=False)
+            fim[idx] = np.where(np.isfinite(t[idx]), t[idx], np.inf)
+            fim.tofile(pasta / f"{v.name}_{donos[0]}.espessura")
+            com_espessura += 1
+    print(f"{feitas} versões com medidas antigas; {com_espessura} peças com espessura ponto a ponto")
+
+
 if __name__ == "__main__":
     comando = sys.argv[1:2]
     if comando == ["lista"]:
@@ -253,5 +359,9 @@ if __name__ == "__main__":
         casos()
     elif comando == ["arquivos"]:
         arquivos()
+    elif comando == ["referencia"]:
+        referencia()
+    elif comando == ["medir"] and len(sys.argv) == 4:
+        medir_de_novo(sys.argv[2], int(sys.argv[3]))
     else:
         sys.exit(__doc__)

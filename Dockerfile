@@ -14,6 +14,14 @@ RUN f=cargo-deny-${DENY}-x86_64-unknown-linux-musl \
  && tar -xzf /tmp/deny.tgz -C /tmp && install -m 755 /tmp/$f/cargo-deny /usr/local/bin/cargo-deny \
  && rm -rf /tmp/deny.tgz /tmp/$f
 
+# Mede quanto do código os testes unitários percorrem.
+ARG COV=0.9.4
+ARG COV_SHA=bbb821cd0a04d712d80a667724b86139373fdf534e51cdbf158ece6d90613267
+RUN rustup component add llvm-tools \
+ && curl -fsSL -o /tmp/cov.tgz https://github.com/taiki-e/cargo-llvm-cov/releases/download/v${COV}/cargo-llvm-cov-x86_64-unknown-linux-musl.tar.gz \
+ && echo "${COV_SHA}  /tmp/cov.tgz" | sha256sum -c - \
+ && tar -xzf /tmp/cov.tgz -C /usr/local/bin cargo-llvm-cov && rm /tmp/cov.tgz
+
 # O volume do cache herda esta permissão, então qualquer usuário da máquina consegue gravar.
 RUN mkdir -p /cache && chmod 1777 /cache
 ENV CARGO_HOME=/cache/cargo CARGO_TARGET_DIR=/cache/target CARGO_TERM_COLOR=never HOME=/tmp

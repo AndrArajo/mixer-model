@@ -13,6 +13,10 @@ rayon.workspace = true
 gltf.workspace = true
 bytemuck.workspace = true
 zstd.workspace = true
+parry3d.workspace = true
+image.workspace = true
+png.workspace = true
+font8x8.workspace = true
 zip.workspace = true
 
 [dev-dependencies]
@@ -20,3 +24,8 @@ lib3mf.workspace = true
 
 [lints]
 workspace = true
+
+# Os testes unitários de tudo moram na pasta `testes`, na raiz.
+[[test]]
+name = "unidade"
+path = "../testes/motor/main.rs"

@@ -20,6 +20,10 @@ rayon = "1.12"
 gltf = { version = "1.4", default-features = false, features = ["names", "utils", "extras"] }
 bytemuck = { version = "1", features = ["min_const_generics", "extern_crate_alloc"] }
 zstd = "0.14"
+parry3d = "0.31"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+png = "0.18"
+font8x8 = "0.3"
 lib3mf = { version = "0.1", default-features = false }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
