@@ -4,6 +4,7 @@
 mod area;
 #[path = "../comum.rs"]
 mod comum;
+mod fechar;
 mod figura;
 mod julgar;
 mod medir;
@@ -11,6 +12,7 @@ mod opcoes;
 mod plugin;
 mod principal;
 mod saber;
+mod selecionar;
 mod trabalho;
 mod ver;
 
@@ -38,6 +40,16 @@ fn gravar(p: &Pasta, nome: &str, cena: &Cena) -> String {
 
 fn bola(raio: f64) -> Cena {
     Cena::de("Figura", formas::esfera([0.0, 0.0, 10.0], raio, 4))
+}
+
+/// A mesma bola, estreita como uma agulha. Serve onde a imagem não tem tamanho para escolher:
+/// a figura ocupa uma faixa dela, e não o quadro todo.
+fn agulha(raio: f64) -> Cena {
+    let mut c = bola(raio);
+    for p in &mut c.objetos[0].malha.posicoes {
+        (p[0], p[1]) = (p[0] * 0.2, p[1] * 0.2);
+    }
+    c
 }
 
 /// Um cubo de 20 mm, uma bola de raio 5 ao lado e uma peça escondida.
@@ -69,7 +81,11 @@ fn diz(texto: &str, partes: &[&str]) {
 
 /// Um trabalho chamado `boneco` com a bola em `v00`. Devolve o caminho dele.
 fn boneco(p: &Pasta) -> String {
-    let (entrada, nome) = (gravar(p, "bola.mixer", &bola(10.0)), p.em("boneco"));
+    boneco_de(p, &bola(10.0))
+}
+
+fn boneco_de(p: &Pasta, cena: &Cena) -> String {
+    let (entrada, nome) = (gravar(p, "bola.mixer", cena), p.em("boneco"));
     crate::trabalho::novo(&[&entrada, "--nome", &nome], None).unwrap();
     nome
 }

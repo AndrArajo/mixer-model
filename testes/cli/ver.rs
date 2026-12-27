@@ -1,4 +1,4 @@
-use super::{bola, comum::Pasta, diz, gravar, mover, recusa, tres_pecas, virar};
+use super::{agulha, bola, comum::Pasta, diz, gravar, mover, recusa, tres_pecas, virar};
 use crate::{
     medir::regiao,
     ver::{lado_a_lado, montar, ponto, regua, render},
@@ -34,7 +34,7 @@ fn render_sozinho_faz_seis_vistas_iguais() {
     let p = Pasta::nova("render");
     let a = gravar(&p, "f.mixer", &bola(10.0));
     let s = p.em("s.png");
-    let t = render(&[&a, &s, "--lado", "200"]).unwrap();
+    let t = render(&[&a, &s, "--lado", "100"]).unwrap();
     let img = abrir(&s);
     diz(
         &t,
@@ -63,7 +63,7 @@ fn render_sozinho_faz_seis_vistas_iguais() {
     // Três colunas é o costume; com uma, a imagem fica em pé.
     assert!(img.largura > img.altura);
     let u = p.em("u.png");
-    render(&[&a, &u, "--lado", "200", "--colunas", "1", "--sem-grade"]).unwrap();
+    render(&[&a, &u, "--lado", "100", "--colunas", "1", "--sem-grade"]).unwrap();
     assert!(abrir(&u).altura > 5 * abrir(&u).largura);
 }
 
@@ -463,7 +463,10 @@ fn regua_mede_reta_e_angulo() {
 fn lado_a_lado_cabe_a_maior_figura() {
     let p = Pasta::nova("lado-a-lado");
     let s = p.em("s.png");
-    let l = vec![("antes".into(), bola(5.0)), ("depois".into(), bola(10.0))];
+    let l = vec![
+        ("antes".into(), agulha(5.0)),
+        ("depois".into(), agulha(10.0)),
+    ];
     lado_a_lado(l, Path::new(&s)).unwrap();
     let img = abrir(&s);
     assert!(
@@ -471,7 +474,7 @@ fn lado_a_lado_cabe_a_maior_figura() {
         "sem arquivo por trás, `ponto` não abre"
     );
     // A figura é cinza e o fundo, quase branco: nada escuro encosta na beirada de
-    // baixo, que é da linha da bola maior.
+    // baixo, que é da linha da figura maior.
     let ultima = &img.pontos[(img.altura - 2) * img.largura..];
     assert!(ultima.iter().all(|c| c[0] > 215), "a figura saiu cortada");
 }

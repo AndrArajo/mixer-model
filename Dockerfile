@@ -22,6 +22,21 @@ RUN rustup component add llvm-tools \
  && echo "${COV_SHA}  /tmp/cov.tgz" | sha256sum -c - \
  && tar -xzf /tmp/cov.tgz -C /usr/local/bin cargo-llvm-cov && rm /tmp/cov.tgz
 
+# A conta de sólidos (unir, furar, cortar) é do Manifold, em C++. Ele fica pronto na
+# imagem: senão, a biblioteca do Rust baixaria e compilaria tudo de novo a cada limpeza.
+# A versão é a que o `manifold3d` do Cargo.lock pede. Um núcleo só: mesma saída sempre.
+ARG MANIFOLD=v4.0.0
+ARG MANIFOLD_SHA=2800e3b453e4c16b4c28530d8cdaa6451d423369
+RUN git -c advice.detachedHead=false clone -q --depth 1 --branch ${MANIFOLD} https://github.com/elalish/manifold.git /tmp/manifold \
+ && [ "$(git -C /tmp/manifold rev-parse HEAD)" = "${MANIFOLD_SHA}" ] \
+ && cmake -S /tmp/manifold -B /tmp/manifold/feito -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
+      -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DMANIFOLD_CBIND=ON -DMANIFOLD_PAR=OFF -DMANIFOLD_TEST=OFF \
+      -DMANIFOLD_PYBIND=OFF -DMANIFOLD_JSBIND=OFF \
+ && cmake --build /tmp/manifold/feito --parallel 3 \
+ && mkdir -p /opt/manifold && find /tmp/manifold/feito -name 'libmanifold*.a' -exec cp {} /opt/manifold/ \; \
+ && ls /opt/manifold/libmanifold.a /opt/manifold/libmanifoldc.a && rm -rf /tmp/manifold
+ENV MANIFOLD3D_LIB_DIR=/opt/manifold MANIFOLD3D_LIB_KIND=static
+
 # O volume do cache herda esta permissão, então qualquer usuário da máquina consegue gravar.
 RUN mkdir -p /cache && chmod 1777 /cache
 ENV CARGO_HOME=/cache/cargo CARGO_TARGET_DIR=/cache/target CARGO_TERM_COLOR=never HOME=/tmp

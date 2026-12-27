@@ -30,7 +30,7 @@ use std::{
 /// Uma figura aberta para se achar área nela.
 pub struct Aberta {
     pub figura: Figura,
-    regioes: Regioes,
+    pub regioes: Regioes,
     onde: PathBuf,
     mapa: Option<Mapa>,
 }
@@ -80,7 +80,7 @@ impl Aberta {
     }
 
     /// O mapa guardado, ou um novo se a figura ainda não tem.
-    fn mapa(&self, t: &Terreno, refazer: bool) -> Result<(Mapa, Achadas), String> {
+    pub fn mapa(&self, t: &Terreno, refazer: bool) -> Result<(Mapa, Achadas), String> {
         let m = match &self.mapa {
             Some(m) if !refazer => m.clone(),
             _ => {
@@ -269,27 +269,31 @@ pub fn dividir(args: &[&str]) -> Result<String, String> {
     let (alvo, parte, pedido) = match *args {
         [a, p] => (a, p, None),
         [a, p, q] => (a, p, Some(q)),
-        _ => return uso("dividir ALVO PARTE [\"PEDIDO\"]   (sem pedido, procura a borda natural)"),
+        _ => {
+            return uso(
+                "dividir ALVO PARTE [\"PEDIDO\"]   (número ou nome da parte; sem \
+                pedido, procura a borda natural)\n     \
+                só muda o mapa de áreas. Para cortar a figura em dois, use a operação \
+                dividir: mixer ref dividir",
+            );
+        }
     };
-    let parte: u32 = parte
-        .parse()
-        .map_err(|_| format!("{parte} não é o número de uma parte"))?;
     let f = Aberta::abrir(alvo)?;
     let t = Terreno::novo(&f.figura.cena);
     let (mut m, mut a) = f.mapa(&t, false)?;
-    let novas = match pedido {
+    let (parte, area) = {
+        let b = Busca {
+            t: &t,
+            mapa: Some((&m, &a)),
+            regioes: &f.regioes,
+        };
+        let parte = b.uma_parte(parte)?;
+        let area = pedido.map(|q| b.pedir_na_parte(parte, q)).transpose()?;
+        (parte, area)
+    };
+    let novas = match area {
         None => m.dividir(&t, &mut a, parte)?,
-        Some(q) => {
-            let area = {
-                let b = Busca {
-                    t: &t,
-                    mapa: Some((&m, &a)),
-                    regioes: &f.regioes,
-                };
-                b.pedir(q)?.0
-            };
-            m.dividir_em(&t, &mut a, parte, &area)?
-        }
+        Some((area, _)) => m.dividir_em(&t, &mut a, parte, &area)?,
     };
     f.guardar(&m)?;
     let l: Vec<String> = novas.iter().take(7).map(|&c| da_lista(&m, c)).collect();
@@ -346,7 +350,7 @@ fn gesto(o: &Opcoes, b: &Busca) -> Result<Option<String>, Parada> {
 }
 
 /// Grava as vistas numa imagem só.
-fn gravar_vistas(l: &[Tela], colunas: usize, saida: &str) -> Result<String, String> {
+pub fn gravar_vistas(l: &[Tela], colunas: usize, saida: &str) -> Result<String, String> {
     let t = montar(l, colunas)?;
     t.gravar(Path::new(saida))?;
     Ok(format!(

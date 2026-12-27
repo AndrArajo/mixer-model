@@ -17,18 +17,22 @@ mod pedido;
 mod versoes;
 
 pub use area::{
-    amostras, busca, cor, frase, guia, lado, mapa, partes, pele, recibo, regiao, terreno, zona,
+    amostras, busca, cor, frase, guia, lado, mapa, onde, partes, pele, recibo, regiao, selecao,
+    terreno, zona,
 };
 pub use arquivos::caso;
 pub use externo::{insumos, plugin};
-pub use geometria::formas;
+pub use geometria::{
+    alisamento, campo, cruzar, formas, lascas, obra, pintura, poligono, prontas, recorte, solidos,
+    sombra,
+};
 pub use imagem::{desenho, etiquetas, mapas, olhar, tela};
 pub use medir::{analise, defeitos, impressao, superficie};
 pub use pedido::{conferencia, contrato, esquema, plano};
-pub use versoes::{data, exportar, medida, revisao, sessao, trabalho};
+pub use versoes::{biblioteca, data, exportar, medida, revisao, sessao, trabalho};
 
 pub use geometria::arvore::{Arvore, Batida, Perto, ponto_no_triangulo};
-pub use geometria::cena::{Cena, Imagem, Material, Objeto};
+pub use geometria::cena::{Cena, Imagem, Material, Modificador, Objeto, Sombra};
 pub use geometria::grade::Mancha;
 pub use geometria::malha::{Malha, Medidas, SEM_REGIAO};
 pub use geometria::solda::soldar;

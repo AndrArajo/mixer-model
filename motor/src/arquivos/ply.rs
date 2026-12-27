@@ -1,3 +1,5 @@
+//! Lê e grava `.ply`, em texto ou binário.
+
 use super::tudo_junto;
 use crate::{Cena, Malha};
 use std::io::{self, Write};

@@ -66,11 +66,16 @@ impl<'a> Espessura<'a> {
     }
 
     /// Normal do vértice apontando para fora do material.
-    fn normal(&self, vertice: u32) -> Option<DVec3> {
+    pub fn normal(&self, vertice: u32) -> Option<DVec3> {
         let casca = self.casca_do_vertice[vertice as usize];
         let c = self.cascas.lista.get(casca as usize)?;
         let n = DVec3::from(self.normais[vertice as usize].map(f64::from));
         (n != DVec3::ZERO).then_some(if c.papel == Papel::Avesso { -n } else { n })
+    }
+
+    /// A casca a que o vértice pertence.
+    pub fn casca(&self, vertice: u32) -> u32 {
+        self.casca_do_vertice[vertice as usize]
     }
 
     /// Em mm, ou `None` se não achou o outro lado até [`ESPESSURA_MAXIMA`].

@@ -301,10 +301,12 @@ fn corrigir_e_travar_por_descricao() {
         "até 5 mm",
     ]);
     recusa(r, "nada começou: tem 12.0 mm, e não até 5 mm");
+    // Com a área dita, o pedido vale só nela. Quem escreve "tudo" quer a figura inteira,
+    // e aí a área continua sendo o limite.
     let r = corrigir(&[
         &nome,
         "--op",
-        op,
+        r#"{"op": "escalar", "fator": 1.1, "regiao": "tudo"}"#,
         "--area",
         "camisa",
         "--espera",
@@ -342,4 +344,41 @@ fn a_figura_maior_continua_com_os_nomes() {
         &area(&[&format!("{nome}/v00"), "mão direita"]).unwrap(),
         &["10 × 6 × 5 mm"],
     );
+}
+
+/// Auxílio de tamanho 2: `dividir` pelo nome da parte.
+#[test]
+fn dividir_pelo_nome_da_parte() {
+    let p = Pasta::nova("dividir-nome");
+    let nome = boneco(&p);
+    // Nome de várias partes: explica quais são, e não escolhe.
+    recusa(
+        dividir(&[&nome, "calça", "só a metade de cima"]),
+        "partes: ",
+    );
+    recusa(dividir(&[&nome, "calça"]), "Diga o número de uma");
+    recusa(dividir(&[&nome, "mão"]), "serve para 2 áreas");
+    recusa(dividir(&[&nome, "asa"]), "asa não é o número nem o nome");
+    // Um nome de uma parte só serve no lugar do número.
+    let l = mapa(&nome)["nomes"]["calça"]["partes"].clone();
+    let l: Vec<String> = l.as_array().unwrap().iter().map(Value::to_string).collect();
+    let mut args = vec![nome.as_str()];
+    args.extend(l.iter().map(String::as_str));
+    juntar(&args).unwrap();
+    recusa(
+        dividir(&[&nome, "calça abaixo de 4 mm"]),
+        "pega só um pedaço da parte",
+    );
+    recusa(dividir(&[&nome, "calça", "acima de 20 mm"]), "não corta");
+    // A frase curta fala da parte, e não da figura inteira.
+    let r = dividir(&[&nome, "calça", "só a metade de cima"]).unwrap();
+    diz(&r, &["virou 2\n", "calça"]);
+    let m = mapa(&nome);
+    let l = m["nomes"]["calça"]["partes"].as_array().unwrap();
+    let mut z: Vec<f64> = l
+        .iter()
+        .map(|c| m["partes"][c.to_string()]["maximo"][2].as_f64().unwrap())
+        .collect();
+    z.sort_by(f64::total_cmp);
+    assert_eq!(z, [4.0, 8.0], "a calça vai de Z = 0 a 8");
 }

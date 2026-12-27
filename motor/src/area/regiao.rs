@@ -6,7 +6,9 @@ use crate::{
     area::{
         amostras::Amostras,
         cor::oklab,
+        onde::Pedaco,
         pele::Pele,
+        selecao::{Grupo, Modo},
         terreno::{Area, Terreno},
     },
     defeitos::Cascas,
@@ -55,6 +57,11 @@ pub enum Forma {
     /// Um pedaço qualquer da superfície, como o que um pedido descreve.
     Superficie {
         amostras: Amostras,
+    },
+    /// Vértices, arestas ou faces escolhidos um a um, com o peso de cada.
+    Grupo {
+        modo: Modo,
+        grupo: Grupo,
     },
 }
 
@@ -112,7 +119,10 @@ impl Regiao {
         };
         let vertices = self.forma.marcar(cena, &vale)?;
         let tamanho = medir(cena, &vertices).ok_or("a área não pegou nenhum vértice")?;
-        let aviso = self.criada_com.and_then(|c| mudou(&c, &tamanho));
+        // O grupo é achado ponto a ponto: se a malha mudou ali, ele já não é achado.
+        let confere = !matches!(self.forma, Forma::Grupo { .. });
+        let antes = self.criada_com.filter(|_| confere);
+        let aviso = antes.and_then(|c| mudou(&c, &tamanho));
         Ok(Selecao {
             vertices,
             tamanho,
@@ -189,6 +199,14 @@ impl Forma {
         }
     }
 
+    /// O que a área guarda além de quais vértices são dela.
+    pub(crate) fn escolhidos(&self, malha: &Malha) -> Pedaco {
+        match self {
+            Self::Grupo { modo, grupo } => grupo.pedaco(*modo, malha),
+            _ => Pedaco::default(),
+        }
+    }
+
     fn verificar(&self) -> Result<(), String> {
         let certo = match self {
             Self::Esfera { raio, .. } => *raio > 0.0,
@@ -199,6 +217,7 @@ impl Forma {
             Self::Casca { .. } => true,
             Self::Pontos { pontos, tolerancia } => !pontos.is_empty() && *tolerancia > 0.0,
             Self::Superficie { amostras } => amostras.quantas() > 0,
+            Self::Grupo { grupo, .. } => !grupo.pontos.is_empty(),
         };
         certo
             .then_some(())
@@ -267,6 +286,22 @@ impl Forma {
                 let outras = faces.iter_mut().enumerate().filter(|x| !vale(x.0));
                 outras.for_each(|x| x.1.fill(false));
                 vertices_de(cena, &faces)
+            }
+            Self::Grupo { grupo, .. } => {
+                let quais = (0..cena.objetos.len()).filter(|&i| vale(i));
+                let mut v = por_posicao(&|_| false);
+                let mut erro = None;
+                let mut achou = false;
+                for i in quais {
+                    match grupo.vertices(&cena.objetos[i].malha) {
+                        Ok(l) => (v[i], achou) = (l, true),
+                        Err(e) => erro = Some(e),
+                    }
+                }
+                if let (false, Some(e)) = (achou, erro) {
+                    return Err(e);
+                }
+                v
             }
             Self::Cor {
                 cor,

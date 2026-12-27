@@ -1,3 +1,5 @@
+//! Lê e grava `.stl`.
+
 use super::tudo_junto;
 use crate::{Cena, Malha, soldar};
 use rayon::prelude::*;

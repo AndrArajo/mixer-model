@@ -1,6 +1,6 @@
 //! `comparar`, `validar`, `revisar` e `criterio` (passo 3.9).
 
-use super::{bola, boneco, comum::Pasta, crescer, curta, diz, gravar, recusa};
+use super::{agulha, bola, boneco, boneco_de, comum::Pasta, crescer, curta, diz, gravar, recusa};
 use crate::{
     julgar::{comparar, criterio, revisar, validar},
     trabalho::{corrigir, estado, novo, versoes},
@@ -14,7 +14,7 @@ const TOPO: &str = r#"{"zona": {"centro": [0, 0, 20], "raio": 6}, "operacoes": [
 #[test]
 fn comparar_versao_com_a_base_e_dois_arquivos() {
     let p = Pasta::nova("j-comparar");
-    let t = boneco(&p);
+    let t = boneco_de(&p, &agulha(10.0));
     recusa(comparar(&[&t]), "a v00 é a primeira");
     recusa(comparar(&[]), "uso: mixer comparar");
     corrigir(&[&t, TOPO]).unwrap();

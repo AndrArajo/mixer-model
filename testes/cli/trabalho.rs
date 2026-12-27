@@ -1,6 +1,8 @@
 //! Passos 3.4 a 3.11 pela linha de comando.
 
-use super::{bola, boneco, comum::Pasta, crescer, curta, diz, gravar, mover, recusa};
+use super::{
+    agulha, bola, boneco, boneco_de, comum::Pasta, crescer, curta, diz, gravar, mover, recusa,
+};
 use crate::trabalho::{
     aceitar_zona, corrigir, curto, descartar, desfazer, ensaiar, estado, exportar, json_de, medida,
     novo, olhar, refazer, separar, sessao, travar, versoes,
@@ -398,7 +400,7 @@ fn exportar_figura_ruim_pede_motivo() {
 #[test]
 fn ensaiar_compara_opcoes_sem_criar_versao() {
     let p = Pasta::nova("t-ensaiar");
-    let t = boneco(&p);
+    let t = boneco_de(&p, &agulha(10.0));
     let plano = p.com("p.json", inchar_topo(1.1));
     let plano = plano.to_str().unwrap();
     let outro = p.com("q.json", r#"{"op": "escalar", "fator": 2}"#);

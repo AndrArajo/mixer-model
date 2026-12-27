@@ -19,6 +19,9 @@ image.workspace = true
 png.workspace = true
 font8x8.workspace = true
 zip.workspace = true
+manifold3d.workspace = true
+meshopt.workspace = true
+faer.workspace = true
 
 [dev-dependencies]
 lib3mf.workspace = true

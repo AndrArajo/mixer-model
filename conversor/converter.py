@@ -26,6 +26,8 @@ IMAGINU = Path("/imaginu")
 TRABALHOS = IMAGINU / "modelos/trabalho"
 CASOS = Path("/projeto/casos")
 FORMATO = 2
+# Operações cujo arquivo de entrada vai junto do caso, para a prova rodar sem o imaginu-3d.
+COM_ARQUIVO = {"aplicar_posicoes"}
 
 # Versões que as provas usam, além das que os casos pedem.
 OUTRAS = [("sololeving", "v215")]
@@ -36,6 +38,9 @@ ARQUIVOS = [
     "modelos/entrada/sololeving/model.obj",
     "modelos/entrada/sololeving/model.mtl",
     "modelos/entrada/sololeving/diffuse_0.jpg",
+    # Entradas de planos antigos, para a prova da etapa 6.
+    "modelos/trabalho/eudes47/planos/oculos_C.npz",
+    "modelos/trabalho/sololeving/regioes/pontas_impressao.json",
 ]
 
 
@@ -221,6 +226,10 @@ def casos():
         pasta.mkdir(parents=True, exist_ok=True)
         texto = (IMAGINU / reg["plano"]).read_text()
         (pasta / "plano.json").write_text(texto)
+        ops = json.loads(texto).get("operacoes", [])
+        for o in ops:
+            if o.get("op") in COM_ARQUIVO and (IMAGINU / o["arquivo"]).is_file():
+                shutil.copyfile(IMAGINU / o["arquivo"], pasta / Path(o["arquivo"]).name)
         externos = sorted(set(re.findall(r'"([^"]+\.(?:npz|npy|png|jpg|json|obj|stl|blend))"', texto)))
         (pasta / "caso.json").write_text(json.dumps({
             "antes": f"{trabalho}_{base}",
@@ -228,8 +237,8 @@ def casos():
             "motivo": motivo,
             "descricao": reg.get("descricao"),
             "descartada": descartes.get(v),
-            "operacoes": [o.get("op") for o in json.loads(texto).get("operacoes", [])],
-            # Entradas do plano que continuam no imaginu-3d; não são copiadas.
+            "operacoes": [o.get("op") for o in ops],
+            # Entradas do plano, no imaginu-3d. Só as de COM_ARQUIVO são copiadas.
             "arquivos_do_plano": [{"caminho": e, "existe": (IMAGINU / e).is_file()} for e in externos],
             "resultados": reg.get("resultados"),
         }, ensure_ascii=False, indent=1))

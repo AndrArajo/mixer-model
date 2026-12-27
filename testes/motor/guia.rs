@@ -341,3 +341,31 @@ fn duas_cascas_no_mesmo_ponto_nao_se_adivinha() {
         [6.0, 2.0, 2.0]
     );
 }
+
+/// Auxílio de tamanho 3: `--area "tudo"` tinha virado uma casca de 1 mm em volta da
+/// figura, e aumentar a figura inteira era recusado.
+#[test]
+fn tudo_em_palavras_e_a_figura_inteira() {
+    let g = guia(&boneco());
+    let a = g.achar(&area("tudo"), &[], cena()).unwrap();
+    assert_eq!(a.zona, Zona::Tudo);
+    consta(&a.avisos, "zona entendida como");
+    let a = g.achar(&area("tudo"), &espera("48 mm"), cena()).unwrap();
+    assert_eq!(a.zona, Zona::Tudo);
+    recusou(
+        g.achar(&area("tudo"), &espera("até 15 mm"), cena()),
+        "tem 48.0 mm, e não até 15 mm",
+    );
+
+    let p = Pasta::nova("tudo-em-palavras");
+    let mut s = sessao(&p);
+    let maior = json!({"zona": {"area": "tudo"}, "operacoes": [{"op": "escalar", "fator": 1.2}]});
+    let r = corrigir(&mut s, maior).unwrap();
+    assert_eq!(r.motivos, [""; 0]);
+    // Quem exige uma área de verdade continua recusando a figura inteira.
+    let r = corrigir(
+        &mut s,
+        json!({"zona": {"area": "tudo"}, "operacoes": [na_mao(-1.0)]}),
+    );
+    recusou(r, "empurrar exige uma zona de verdade");
+}

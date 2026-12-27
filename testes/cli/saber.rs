@@ -103,8 +103,12 @@ fn decidir_acha_a_operacao_e_diz_como_ela_foi() {
     crescer(&boneco(&p), 1.1);
     let r = decidir_em(&["mudar o tamanho"], &p.0).unwrap();
     diz(&r, &["usada 1×: 1 aceita(s), 0 aprovada(s)"]);
+    diz(
+        &decidir_em(&["furo na orelha"], &p.0).unwrap(),
+        &["preencher_buracos: "],
+    );
     recusa(
-        decidir(&["furo na orelha"]),
+        decidir(&["pintar cabelo azul"]),
         "nenhuma operação do motor diz que resolve isso. Existem: escalar",
     );
     recusa(decidir(&[]), "uso: mixer decidir");

@@ -83,6 +83,12 @@ impl Camera {
             .map_or("DIREÇÃO LIVRE", |v| v.1)
     }
 
+    /// Os eixos de quem olha: direita da tela, cima e para o olho.
+    pub fn base(&self) -> glam::DMat3 {
+        let (_, x, y, frente) = self.eixos();
+        glam::DMat3::from_cols(x, y, -frente)
+    }
+
     fn eixos(&self) -> (DVec3, DVec3, DVec3, DVec3) {
         (
             self.centro.into(),

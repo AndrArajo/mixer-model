@@ -100,6 +100,16 @@ impl<'a> Pele<'a> {
             })
     }
 
+    /// Faces do outro lado de cada aresta, com os dois vértices que elas dividem.
+    pub fn lados(&self, face: u32) -> impl Iterator<Item = (u32, [u32; 2])> + '_ {
+        let l = self.viz.arestas_da_face(face).into_iter();
+        l.filter(|&a| a != crate::SEM_ARESTA).flat_map(move |a| {
+            let v = self.viz.arestas()[a as usize].vertices;
+            let faces = self.viz.faces_da_aresta(a).iter().copied();
+            faces.filter(move |&f| f != face).map(move |f| (f, v))
+        })
+    }
+
     fn arestas(&self, face: u32) -> impl Iterator<Item = &crate::Aresta> {
         let l = self.viz.arestas_da_face(face).into_iter();
         l.filter(|&a| a != crate::SEM_ARESTA)
@@ -121,7 +131,12 @@ impl<'a> Pele<'a> {
         self.malha.triangulos[face as usize]
     }
 
-    fn ponto(&self, v: u32) -> DVec3 {
+    /// Os três vértices da face com os números do arquivo.
+    pub fn do_arquivo(&self, face: u32) -> [u32; 3] {
+        self.do_arquivo[face as usize]
+    }
+
+    pub fn ponto(&self, v: u32) -> DVec3 {
         DVec3::from(self.malha.posicoes[v as usize].map(f64::from))
     }
 

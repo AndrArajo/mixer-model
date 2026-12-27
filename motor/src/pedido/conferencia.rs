@@ -2,16 +2,17 @@
 //! e diz se a mudança pode ficar. Na dúvida, não pode.
 
 use crate::{
-    Arvore, Cena, Malha, Vizinhanca,
+    Arvore, Cena, Malha, Objeto, Vizinhanca,
     analise::lugar,
     contrato::Dado,
     defeitos::{AREA_NULA, Cascas, Defeitos, Papel},
+    formas,
     impressao::Espessura,
     regiao::Regiao,
     textura::{Retoque, em_srgb},
     zona::Alcance,
 };
-use glam::DVec3;
+use glam::{DAffine3, DVec3};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
@@ -21,7 +22,7 @@ pub const PARADO: f64 = 1e-3;
 /// Só conta como parede afinada o que perdeu mais do que isto, em mm.
 const AFINOU: f64 = 0.05;
 /// Área de parede afinada, ou de face esmagada, que já recusa, em mm².
-const AREA_RUIM: f64 = 1.0;
+pub(crate) const AREA_RUIM: f64 = 1.0;
 
 /// O que a mudança precisa respeitar.
 pub struct Regras<'a> {
@@ -92,8 +93,10 @@ impl Conferencia {
 
 /// O que mudou numa peça.
 struct Diferenca {
-    /// Pontos da superfície que saíram do lugar, no antes e no depois.
-    pontos: Vec<DVec3>,
+    /// Pontos da superfície que saíram do lugar, no antes e no depois. Com a mesma
+    /// ligação, o de cada posição é o mesmo ponto nos dois.
+    antes: Vec<DVec3>,
+    depois: Vec<DVec3>,
     /// Vértices do depois que andaram ou que são novos.
     vertices: Vec<u32>,
     maior: f64,
@@ -131,9 +134,25 @@ fn digitais(m: &Malha) -> Vec<(u64, u32)> {
     l
 }
 
+/// Se `b` é `a` vista num espelho: a peça andou, todas as faces trocaram de lado juntas e
+/// cada canto levou a pintura dele.
+fn espelhada(a: &Malha, b: &Malha) -> bool {
+    let igual = |x: &[u32; 3], y: &[u32; 3]| *x == [y[0], y[2], y[1]];
+    a.posicoes != b.posicoes
+        && (a.triangulos.len(), a.uv.len()) == (b.triangulos.len(), b.uv.len())
+        && (&a.material, &a.cor) == (&b.material, &b.cor)
+        && (a.triangulos.par_iter().zip(&b.triangulos)).all(|(x, y)| igual(x, y))
+        && (a.uv.par_iter().zip(&b.uv)).all(|(x, y)| *x == [y[0], y[2], y[1]])
+}
+
 impl Diferenca {
+    fn andou(&self) -> bool {
+        !self.antes.is_empty() || !self.depois.is_empty()
+    }
+
     fn nova(a: &Malha, b: &Malha) -> Self {
-        if a.posicoes.len() == b.posicoes.len() && a.triangulos == b.triangulos {
+        if a.posicoes.len() == b.posicoes.len() && (a.triangulos == b.triangulos || espelhada(a, b))
+        {
             Self::por_vertice(a, b)
         } else {
             Self::por_superficie(a, b)
@@ -154,24 +173,27 @@ impl Diferenca {
                 .iter()
                 .any(|&v| andou[v as usize] > PARADO)
         });
-        let mut pontos: Vec<DVec3> = faces
-            .map(|f| [meio(a, f), meio(b, f)])
-            .filter(|[p, q]| p.distance(*q) > PARADO)
-            .flatten()
-            .collect();
-        pontos.extend(vertices.iter().flat_map(|&v| [ponto(a, v), ponto(b, v)]));
+        let (antes, depois) = faces
+            .map(|f| (meio(a, f), meio(b, f)))
+            .filter(|(p, q)| p.distance(*q) > PARADO)
+            .chain(vertices.iter().map(|&v| (ponto(a, v), ponto(b, v))))
+            .unzip();
         let mais = vertices.iter().copied().max_by(|&x, &y| {
             andou[x as usize]
                 .total_cmp(&andou[y as usize])
                 .then(y.cmp(&x))
         });
         Self {
-            pontos,
+            antes,
+            depois,
             maior: mais.map_or(0.0, |v| andou[v as usize]),
             onde: mais.map_or(DVec3::ZERO, |v| ponto(b, v)),
             vertices,
             mesma_ligacao: true,
-            iguais: (0..b.triangulos.len() as u32).map(Some).collect(),
+            // No espelho os cantos vêm em outra ordem, e a pintura já foi comparada.
+            iguais: (0..b.triangulos.len() as u32)
+                .map(|f| (a.triangulos[f as usize] == b.triangulos[f as usize]).then_some(f))
+                .collect(),
         }
     }
 
@@ -183,8 +205,29 @@ impl Diferenca {
             l.get(i).filter(|x| x.0 == h).map(|x| x.1)
         };
         let mut iguais = vec![None; b.triangulos.len()];
+        // Entre faces iguais no mesmo lugar, vale a de mesma pintura.
+        let pintura = |m: &Malha, f: u32| {
+            let f = f as usize;
+            (m.uv.get(f).copied(), m.material.get(f).copied())
+        };
         for &(h, f) in &db {
-            iguais[f as usize] = achar(&da, h);
+            let i = da.partition_point(|x| x.0 < h);
+            let mut gemeas = da[i..].iter().take_while(|x| x.0 == h).map(|x| x.1);
+            let primeira = gemeas.clone().next();
+            iguais[f as usize] = gemeas
+                .find(|&g| pintura(a, g) == pintura(b, f))
+                .or(primeira);
+        }
+        if a.posicoes == b.posicoes && a.triangulos.len() == b.triangulos.len() {
+            // Face virada no lugar não é a gêmea que já estava ali, olhando para o outro lado.
+            for (i, (x, y)) in iguais
+                .iter_mut()
+                .zip(a.triangulos.iter().zip(&b.triangulos))
+            {
+                if x != y {
+                    *i = None;
+                }
+            }
         }
         let novas: Vec<u32> = (0..iguais.len() as u32)
             .filter(|&f| iguais[f as usize].is_none())
@@ -195,31 +238,15 @@ impl Diferenca {
             .map(|x| x.1)
             .collect();
         sumidas.sort_unstable();
-        // Vértices e meios das faces que só um lado tem, contra o outro lado.
-        let longe = |m: &Malha, faces: &[u32], outra: &Malha| -> Vec<(f64, DVec3, Option<u32>)> {
-            let mut v: Vec<u32> = faces
-                .iter()
-                .flat_map(|&f| m.triangulos[f as usize])
-                .collect();
-            v.sort_unstable();
-            v.dedup();
-            let arvore = Arvore::nova(outra);
-            let vertices = v.par_iter().map(|&v| (ponto(m, v), Some(v)));
-            let meios = faces.par_iter().map(|&f| (meio(m, f), None));
-            vertices
-                .chain(meios)
-                .map(|(p, v)| {
-                    let perto = arvore.mais_perto(p, f64::from(f32::MAX));
-                    (perto.map_or(f64::MAX, |q| q.distancia), p, v)
-                })
-                .filter(|x| x.0 > PARADO)
-                .collect()
-        };
         let (novos, tirados) = (longe(b, &novas, a), longe(a, &sumidas, b));
-        let todos = || novos.iter().chain(&tirados);
-        let mais = todos().rev().max_by(|x, y| x.0.total_cmp(&y.0));
+        let mais = novos
+            .iter()
+            .chain(&tirados)
+            .rev()
+            .max_by(|x, y| x.0.total_cmp(&y.0));
         Self {
-            pontos: todos().map(|x| x.1).collect(),
+            antes: tirados.iter().map(|x| x.1).collect(),
+            depois: novos.iter().map(|x| x.1).collect(),
             vertices: novos.iter().filter_map(|x| x.2).collect(),
             maior: mais.map_or(0.0, |x| x.0),
             onde: mais.map_or(DVec3::ZERO, |x| x.1),
@@ -229,8 +256,103 @@ impl Diferenca {
     }
 }
 
+/// Vértices e meios das faces que só um lado tem, contra o outro lado, e quanto cada um
+/// está longe dele.
+fn longe(m: &Malha, faces: &[u32], outra: &Malha) -> Vec<(f64, DVec3, Option<u32>)> {
+    let mut v: Vec<u32> = faces
+        .iter()
+        .flat_map(|&f| m.triangulos[f as usize])
+        .collect();
+    v.sort_unstable();
+    v.dedup();
+    let arvore = Arvore::nova(outra);
+    let vertices = v.par_iter().map(|&v| (ponto(m, v), Some(v)));
+    let meios = faces.par_iter().map(|&f| (meio(m, f), None));
+    vertices
+        .chain(meios)
+        .map(|(p, v)| {
+            let perto = arvore.mais_perto(p, f64::from(f32::MAX));
+            (perto.map_or(f64::MAX, |q| q.distancia), p, v)
+        })
+        .filter(|x| x.0 > PARADO)
+        .collect()
+}
+
+/// As faces de `m` que não existem em `outra`: nenhuma, se a peça só trocou de nome.
+fn sobra(m: &Malha, outra: &Malha) -> Vec<u32> {
+    let l = digitais(outra);
+    let so_dela = |x: &(u64, u32)| {
+        let i = l.partition_point(|y| y.0 < x.0);
+        l.get(i).is_none_or(|y| y.0 != x.0)
+    };
+    let mut faces: Vec<u32> = digitais(m)
+        .into_iter()
+        .filter(so_dela)
+        .map(|x| x.1)
+        .collect();
+    faces.sort_unstable();
+    faces
+}
+
+/// As malhas das peças com os nomes dados, numa só.
+fn juntas(cena: &Cena, nomes: &BTreeSet<String>) -> Malha {
+    let l = cena.objetos.iter().filter(|o| nomes.contains(&o.nome));
+    formas::juntar(&l.map(|o| o.malha.clone()).collect::<Vec<_>>())
+}
+
+/// Peça que surgiu ou sumiu numa operação que declara mexer nas peças: ela não andou, e
+/// nem tem um antes com que se comparar. Ficam as travas e o aviso de malha ruim.
+fn julgar_peca(
+    peca: &str,
+    (velha, nova): (Option<&Objeto>, Option<&Objeto>),
+    resto: &Malha,
+    travas: &Travadas,
+    c: &mut Conferencia,
+) {
+    let Some(o) = velha.or(nova) else { return };
+    let sobrou = sobra(&o.malha, resto);
+    if sobrou.is_empty() {
+        return;
+    }
+    if velha.is_some_and(|o| o.travado) {
+        c.motivos.push(format!("a peça {peca} está travada"));
+    }
+    if !travas.is_empty() {
+        let pontos: Vec<DVec3> = longe(&o.malha, &sobrou, resto)
+            .iter()
+            .map(|x| x.1)
+            .collect();
+        julgar_travas(peca, &pontos, "forma", travas, &mut c.motivos);
+    }
+    if nova.is_some() {
+        let t = sobrou.iter().flat_map(|&f| o.malha.triangulos[f as usize]);
+        c.mudanca.vertices += t.collect::<BTreeSet<_>>().len();
+        let d = Defeitos::achar(&o.malha, &Vizinhanca::nova(&o.malha));
+        let ruins = d.arestas_ramificadas + d.arestas_viradas;
+        if d.arestas_de_borda + ruins > 0 {
+            c.avisos.push(format!(
+                "a peça nova {peca} não está fechada: {} arestas de borda e {ruins} ruins",
+                d.arestas_de_borda
+            ));
+        }
+    }
+}
+
+/// Onde cada peça, pelo nome, ganhou cópias inteiras dela mesma.
+pub type Copias = BTreeMap<String, Vec<DAffine3>>;
+
 /// `antes` e `depois` vêm de [`Cena::toda_no_lugar`].
 pub fn conferir(antes: &Cena, depois: &Cena, regras: &Regras) -> Conferencia {
+    conferir_copias(antes, depois, regras, &Copias::new())
+}
+
+/// Como [`conferir`], sabendo que partes da superfície nova são cópias da que já havia.
+pub fn conferir_copias(
+    antes: &Cena,
+    depois: &Cena,
+    regras: &Regras,
+    copias: &Copias,
+) -> Conferencia {
     let mut c = Conferencia::default();
     if let Err(e) = depois.verificar() {
         c.motivos.push(format!("quebrou a malha: {e}"));
@@ -250,12 +372,35 @@ pub fn conferir(antes: &Cena, depois: &Cena, regras: &Regras) -> Conferencia {
     }
     let travas = achar_travas(antes, regras.travas);
     let vazia = Malha::default();
+    let mexe_nas_pecas = regras.altera.contains(&Dado::Pecas) && na != nb;
+    let sumiram = &na - &nb;
     let mut retoques = Retoques::default();
     for peca in &na | &nb {
         let acha = |cena: &Cena| cena.objetos.iter().position(|o| o.nome == peca);
         let (ia, ib) = (acha(antes), acha(depois));
+        if mexe_nas_pecas && (ia.is_none() || ib.is_none()) {
+            let dos_dois = (
+                ia.map(|i| &antes.objetos[i]),
+                ib.map(|i| &depois.objetos[i]),
+            );
+            let resto = if ia.is_none() {
+                juntas(antes, &na)
+            } else {
+                juntas(depois, &nb)
+            };
+            julgar_peca(&peca, dos_dois, &resto, &travas, &mut c);
+            continue;
+        }
         let a = ia.map_or(&vazia, |i| &antes.objetos[i].malha);
         let b = ib.map_or(&vazia, |i| &depois.objetos[i].malha);
+        // Quem sumiu pode ter entrado nesta peça: aí ele também é o antes dela.
+        let com_as_outras;
+        let a = if mexe_nas_pecas && !sumiram.is_empty() && a.triangulos != b.triangulos {
+            com_as_outras = formas::juntar(&[a.clone(), juntas(antes, &sumiram)]);
+            &com_as_outras
+        } else {
+            a
+        };
         let d = if a.posicoes == b.posicoes && a.triangulos == b.triangulos {
             None
         } else {
@@ -263,8 +408,10 @@ pub fn conferir(antes: &Cena, depois: &Cena, regras: &Regras) -> Conferencia {
         };
         let cor = match (ia, ib) {
             (Some(i), Some(j)) => {
-                let iguais = d.as_ref().map(|d| &d.iguais[..]);
-                match retoques.faces(antes, i, depois, j, iguais) {
+                let n = antes.objetos[i].malha.triangulos.len() as u32;
+                let iguais: Option<Vec<Option<u32>>> =
+                    (d.as_ref()).map(|d| d.iguais.iter().map(|f| f.filter(|f| *f < n)).collect());
+                match retoques.faces(antes, i, depois, j, iguais.as_deref()) {
                     Ok(l) => l,
                     Err(e) => {
                         c.motivos.push(format!("{peca}: {e}"));
@@ -274,9 +421,11 @@ pub fn conferir(antes: &Cena, depois: &Cena, regras: &Regras) -> Conferencia {
             }
             _ => vec![],
         };
-        let mudou_forma = d
-            .as_ref()
-            .is_some_and(|d| !d.pontos.is_empty() || !d.mesma_ligacao);
+        // Os mesmos triângulos, vindos de outra peça, não são mudança.
+        let d = d.filter(|d| {
+            d.andou() || d.mesma_ligacao || d.iguais.contains(&None) || !mexe_nas_pecas
+        });
+        let mudou_forma = d.as_ref().is_some_and(|d| d.andou() || !d.mesma_ligacao);
         if !mudou_forma && cor.is_empty() {
             continue;
         }
@@ -292,8 +441,9 @@ pub fn conferir(antes: &Cena, depois: &Cena, regras: &Regras) -> Conferencia {
                 c.mudanca.maior_mm = d.maior;
                 c.mudanca.onde = d.onde.to_array();
             }
-            julgar_lugar(&peca, &d.pontos, "forma", regras, &travas, &mut c.motivos);
-            julgar_forma(&peca, a, b, &d, regras, &mut c);
+            julgar_lugar(&peca, &d, regras, &travas, &mut c.motivos);
+            let copias = copias.get(&peca).map_or(&[][..], Vec::as_slice);
+            julgar_forma((&peca, copias), (a, b), &d, regras, &mut c);
         }
         if !cor.is_empty() {
             c.mudanca.faces_com_outra_cor += cor.len();
@@ -338,6 +488,39 @@ pub fn conferir(antes: &Cena, depois: &Cena, regras: &Regras) -> Conferencia {
         ));
     }
     c
+}
+
+/// O que muda na peça sem mudar a superfície dela: pai, grupo, origem, visível, travada,
+/// sombreado e modificadores. Anota em `c` as peças mexidas. `antes` e `depois` são as
+/// peças como estão guardadas, na ordem delas.
+pub fn conferir_arranjo(antes: &[Objeto], depois: &[Objeto], altera: &[Dado], c: &mut Conferencia) {
+    let pai = |l: &[Objeto], o: &Objeto| o.pai.and_then(|p| Some(l.get(p)?.nome.clone()));
+    for o in depois {
+        let Some(a) = antes.iter().find(|a| a.nome == o.nome) else {
+            continue;
+        };
+        let solta = |o: &Objeto| Objeto {
+            pai: None,
+            arestas_vivas: if altera.contains(&Dado::Triangulos) {
+                vec![]
+            } else {
+                o.arestas_vivas.clone()
+            },
+            ..o.sem_malha()
+        };
+        if solta(a) == solta(o) && pai(antes, a) == pai(depois, o) {
+            continue;
+        }
+        if !altera.contains(&Dado::Arranjo) {
+            c.motivos.push(format!(
+                "{}: mudou o arranjo da peça, sem isso estar declarado",
+                o.nome
+            ));
+        }
+        if !c.mudanca.pecas.contains(&o.nome) {
+            c.mudanca.pecas.push(o.nome.clone());
+        }
+    }
 }
 
 fn xyz(p: DVec3) -> String {
@@ -395,18 +578,24 @@ fn julgar_travas(
 
 fn julgar_lugar(
     peca: &str,
-    pontos: &[DVec3],
-    que: &str,
+    d: &Diferenca,
     regras: &Regras,
     travas: &Travadas,
     motivos: &mut Vec<String>,
 ) {
     if !regras.zona.e_tudo() {
-        let dentro = regras.zona.dentro(peca, pontos);
-        let fora: Vec<DVec3> = (0..pontos.len())
-            .filter(|&i| !dentro[i])
-            .map(|i| pontos[i])
-            .collect();
+        let saiu = regras.zona.dentro(peca, &d.antes);
+        let mut chegou = regras.zona.chegou(peca, &d.depois);
+        if d.mesma_ligacao {
+            // O ponto que já era da área continua dela no lugar novo, mesmo que encoste
+            // na peça vizinha, até onde o pedido o leva.
+            let l = d.antes.iter().zip(&d.depois).zip(&saiu);
+            for (c, ((p, q), saiu)) in chegou.iter_mut().zip(l) {
+                *c = *c || (*saiu && p.distance(*q) <= regras.zona.folga());
+            }
+        }
+        let l = d.depois.iter().zip(chegou).chain(d.antes.iter().zip(saiu));
+        let fora: Vec<DVec3> = l.filter(|x| !x.1).map(|x| *x.0).collect();
         if let Some(p) = fora.first() {
             let n = fora.len();
             motivos.push(format!(
@@ -415,19 +604,20 @@ fn julgar_lugar(
             ));
         }
     }
-    julgar_travas(peca, pontos, que, travas, motivos);
+    let pontos = [&d.antes[..], &d.depois].concat();
+    julgar_travas(peca, &pontos, "forma", travas, motivos);
 }
 
 fn julgar_forma(
-    peca: &str,
-    a: &Malha,
-    b: &Malha,
+    (peca, copias): (&str, &[DAffine3]),
+    (a, b): (&Malha, &Malha),
     d: &Diferenca,
     regras: &Regras,
     c: &mut Conferencia,
 ) {
+    let mut abriu = None;
     let mut recusa = |t: String| c.motivos.push(format!("{peca}: {t}"));
-    if !d.pontos.is_empty() && !regras.altera.contains(&Dado::Forma) {
+    if d.andou() && !regras.altera.contains(&Dado::Forma) {
         recusa("a forma mudou, sem isso estar declarado".into());
     }
     if !d.mesma_ligacao && !regras.altera.contains(&Dado::Triangulos) {
@@ -473,11 +663,17 @@ fn julgar_forma(
                 y.arestas_viradas,
             ),
         ] {
-            if y > x {
+            if y > x && nome == "arestas de borda" && regras.altera.contains(&Dado::Abertura) {
+                abriu = Some(format!(
+                    "{peca}: a malha ficou aberta, de {x} para {y} {nome}"
+                ));
+            } else if y > x {
                 recusa(format!("quebrou a malha: de {x} para {y} {nome}"));
             }
         }
     }
+    c.avisos.extend(abriu);
+    let mut recusa = |t: String| c.motivos.push(format!("{peca}: {t}"));
     if b.triangulos.is_empty() {
         return;
     }
@@ -512,14 +708,40 @@ fn julgar_forma(
         (t, k)
     });
     let era = Espessura::nova(&t, &k);
+    let voltas: Vec<DAffine3> = copias.iter().map(DAffine3::inverse).collect();
     let afinou: BTreeMap<u32, f64> = finos
         .into_par_iter()
         .filter(|&(v, agora)| {
+            // A cópia exata de uma superfície tem a parede dela: não afinou nada.
+            let copia = |m: &DAffine3| {
+                let q = m.transform_point3(ponto(b, v));
+                t.mais_perto(q, PARADO).is_some()
+            };
+            if voltas.iter().any(copia) {
+                return false;
+            }
             let antes = if d.mesma_ligacao {
-                era.no_vertice(v)
+                // Numa quina a medida vai de través, e basta ela virar um pouco para o número
+                // pular. O vértice só andou: vale também a de antes na direção de agora.
+                let nesta = depois
+                    .normal(v)
+                    .and_then(|n| era.em(ponto(a, v), n, era.casca(v)));
+                let l = [era.no_vertice(v), nesta].into_iter().flatten();
+                l.min_by(f64::total_cmp)
             } else {
                 let p = t.mais_perto(ponto(b, v), f64::from(f32::MAX));
-                p.and_then(|p| era.em(p.ponto, t.normal(p.face), k.da_face[p.face as usize]))
+                p.and_then(|p| {
+                    // Em cima de um vértice, a medida é a do vértice: numa quina, a da face
+                    // olha para outro lado.
+                    let cantos = a.triangulos[p.face as usize];
+                    let nele = cantos
+                        .into_iter()
+                        .find(|&u| ponto(a, u).distance(p.ponto) < PARADO);
+                    match nele {
+                        Some(u) => era.no_vertice(u),
+                        None => era.em(p.ponto, t.normal(p.face), k.da_face[p.face as usize]),
+                    }
+                })
             };
             antes.is_none_or(|antes| agora < antes - AFINOU)
         })

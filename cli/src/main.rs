@@ -1,12 +1,15 @@
 //! Comando `mixer`.
 
 mod area;
+mod biblioteca;
+mod fechar;
 mod figura;
 mod julgar;
 mod medir;
 mod opcoes;
 mod plugin;
 mod saber;
+mod selecionar;
 mod trabalho;
 mod ver;
 
@@ -63,6 +66,7 @@ pub const COMANDOS: &[Comando] = comandos! {
     "versões" {
         "novo ENTRADA --nome NOME [--altura MM]", "começa um trabalho", trabalho::novo;
         "corrigir NOME PLANO.json | --op JSON", "aplica, confere e grava a versão; --mao traz mudança feita fora", |a, _| trabalho::corrigir(a);
+        "fechar-local NOME --centro X,Y,Z --raio MM [--g MM] [--tunel]", "enche o vão ou o furo em volta de um ponto", |a, _| fechar::fechar_local(a);
         "ensaiar NOME PLANO.json [--variar op.campo=v1,v2]", "compara opções sem criar versão", |a, _| trabalho::ensaiar(a);
         "sessao NOME", "vários comandos seguidos, com a figura na memória", |a, _| {
             trabalho::sessao(a, io::stdin().lock(), io::stdout()).map(|()| String::new())
@@ -96,8 +100,9 @@ pub const COMANDOS: &[Comando] = comandos! {
         "etiquetas ALVO SAIDA.png", "imagem com o número ou o nome de cada parte", |a, _| area::etiquetas(a);
         "nomear ALVO \"cabeça > cabelo\" \"PEDIDO\"", "dá nome a partes, para todas as versões", |a, _| area::nomear(a);
         "area ALVO \"camisa + costas - gola\"", "acha a área e dá o recibo; vale também clique, caixa e traço", |a, _| area::area(a);
-        "dividir ALVO PARTE [\"PEDIDO\"]", "corta uma parte", |a, _| area::dividir(a);
+        "dividir ALVO PARTE [\"PEDIDO\"]", "corta uma parte do mapa, sem mexer na figura; para cortar a figura, operação dividir", |a, _| area::dividir(a);
         "juntar ALVO PARTE PARTE...", "faz de várias partes uma só", |a, _| area::juntar(a);
+        "selecionar ALVO PASSO... [--modo M] [--guardar GRUPO]", "vértices, arestas ou faces à mão, e grupo com nome e peso", |a, _| selecionar::selecionar(a);
     }
     "medir" {
         "info ARQUIVO [--cima y|z]", "peças, tamanho, volume e defeitos", |a, cima| match *a {
@@ -123,6 +128,7 @@ pub const COMANDOS: &[Comando] = comandos! {
             [e, s] => importar(Path::new(e), Path::new(s), cima),
             _ => trabalho::uso("importar ENTRADA SAIDA [--cima y|z]"),
         };
+        "biblioteca [guardar NOME PEÇA COMO]", "peças prontas para usar em qualquer trabalho", |a, _| biblioteca::biblioteca(a);
         "casos [PASTA]", "abre todos os casos reais e confere as malhas", |a, _| match *a {
             [] => casos(Path::new("casos")),
             [pasta] => casos(Path::new(pasta)),

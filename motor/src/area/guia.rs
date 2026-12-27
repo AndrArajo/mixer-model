@@ -61,6 +61,15 @@ impl Guia {
         posta: &Cena,
         mudar_pode: bool,
     ) -> Result<Achada, String> {
+        // O grupo escolhido à mão vale inteiro, com o peso e os vértices soltos dele; em
+        // palavras sobrariam só as faces.
+        if let Zona::Area(p) = zona
+            && let Some(r) = self.regioes.get(p.trim())
+            && matches!(r.forma, Forma::Grupo { .. })
+        {
+            let nome = Zona::Nome(p.trim().into());
+            return self.procurar(&nome, espera, posta, mudar_pode);
+        }
         // Uma região guardada vale mais do que uma parte com o mesmo nome.
         let pedido = match zona {
             Zona::Area(p) => Some(p),
@@ -115,10 +124,14 @@ impl Guia {
         };
         let mut avisos = vec![format!("zona entendida como: {}", r.entendi)];
         avisos.extend(r.alertas.iter().map(|a| format!("zona: {a}")));
-        Ok(Achada {
-            zona: Zona::Forma(Forma::da_area(&t, &area)),
-            avisos,
-        })
+        // "tudo" é a figura inteira, e não uma casca em volta dela: lá não há borda
+        // nenhuma, e o que cresce para fora continua sendo a figura.
+        let zona = if no == No::Tudo {
+            Zona::Tudo
+        } else {
+            Zona::Forma(Forma::da_area(&t, &area))
+        };
+        Ok(Achada { zona, avisos })
     }
 
     /// A mesma coisa para uma figura ainda fora do lugar e sem nada esperado.

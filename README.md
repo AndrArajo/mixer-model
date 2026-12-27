@@ -7,8 +7,8 @@ O motor não tem IA dentro: ele faz conta, confere e guarda versões. Foi pensad
 fácil de usar por uma pessoa, um script ou uma IA. O pedido é curto, a resposta tem até
 10 linhas de números e, na dúvida, ele pergunta ou recusa em vez de adivinhar.
 
-**Em construção.** Já dá para medir, desenhar, achar áreas, versionar e exportar. Das operações que
-mudam a figura, só existe `escalar`; as outras chegam nas próximas etapas.
+**Em construção.** Já dá para medir, desenhar, achar áreas, editar a malha, juntar e furar sólidos,
+consertar, versionar e exportar. Separar em peças, esculpir e pintar chegam nas próximas etapas.
 
 ## O que já funciona
 
@@ -19,7 +19,9 @@ mudam a figura, só existe `escalar`; as outras chegam nas próximas etapas.
 | 2. Medir e enxergar | pronta |
 | 3. Versões, conferência e plug-ins | pronta |
 | 4. Achar a área certa por nome e descrição | pronta |
-| 5 a 15. Edição, sólidos, peças, escultura, textura e uso no dia a dia | no [plano](PLANO.md) |
+| 5. Edição básica: tamanho, seleção, volume, corte, arrumação e modificadores | pronta |
+| 6. Sólidos e conserto: booleana, furos, espessura e vãos | pronta |
+| 7 a 15. Peças, escultura, textura e uso no dia a dia | no [plano](PLANO.md) |
 
 - **Arquivos:** lê `.mixer`, `.stl`, `.obj`, `.glb` e `.ply`; grava esses e `.3mf`. O
   `.mixer` é o formato próprio, que guarda tudo.
@@ -32,6 +34,25 @@ mudam a figura, só existe `escalar`; as outras chegam nas próximas etapas.
 - **Áreas em palavras:** a figura é dividida em partes, que ganham nome uma vez e valem em
   todas as versões. Depois é só pedir, como `camisa + costas - gola`. O motor responde o que
   pegou, o lado e o tamanho, e devolve opções quando o pedido serve para mais de um lugar.
+- **Mudar o tamanho de uma área pelo nome:** `escalar` com `--area "mão direita"` muda só a mão, por
+  fator ou pela medida final em mm. A borda fica presa no resto, sem degrau, e a resposta diz de
+  quanto para quanto a área foi.
+- **Editar a malha:** mais de 70 operações para mover, girar, inflar, espelhar, extrudar, chanfrar,
+  dar espessura, cortar, subdividir, limpar, fechar buraco, suavizar e achatar.
+  `decidir "o que você quer"` diz qual usar.
+- **Sólidos:** unir, descontar e cortar a figura em duas, com pino de encaixe, mantendo textura e
+  material. Só o lugar do corte muda; malha defeituosa é recusada.
+- **Conserto:** fechar furo difícil com tampa que segue a curva, desfazer dobras, encher vão
+  estreito, abrir ou fechar fresta e alisar vinco.
+- **Espessura:** engrossar só onde a parede é fina, ou deixar a peça oca com parede certa.
+- **Refazer a malha:** por volume, em quadradinhos de 0,25 mm, ou com menos triângulos.
+- **Peças:** criar formas prontas, texto e tubo; duplicar, juntar, separar, alinhar, agrupar, travar e
+  esconder; trazer peça de outro arquivo ou da `biblioteca`.
+- **Modificadores:** repetir, espelhar, torcer, dobrar e outros ficam numa pilha que liga, desliga e
+  muda de ordem, sem mexer na malha original.
+- **Seleção à mão:** vértice, aresta ou face por clique, caixa, círculo, laço ou critério, guardada
+  como grupo com peso.
+- **Malha feita fora:** recebe de volta posições calculadas em `.npz` e a escultura feita no Blender.
 - **Versões:** cada mudança vira `v01`, `v02`... Nenhuma é sobrescrita, e dá para desfazer,
   refazer e comparar.
 - **Conferência automática:** se a mudança quebra a malha, afina a parede ou sai da área
@@ -85,6 +106,12 @@ veredito: aceita (0.0 s)
 v01 → v02, em trabalhos/teste/v02.mixer
 ```
 
+Mudar só uma parte, pelo nome dela ou por uma descrição, com o tamanho final em mm:
+
+```bash
+./dev mixer corrigir teste --op '{"op":"escalar","fator":{"medida_mm":12}}' --area "mão direita"
+```
+
 Conferir a versão inteira e gravar os arquivos de impressão:
 
 ```bash
@@ -101,11 +128,12 @@ Todos começam com `./dev mixer`. Sem argumentos, o comando mostra como se usa.
 
 | Para | Comandos |
 |---|---|
-| Versões | `novo`, `corrigir`, `ensaiar`, `sessao`, `desfazer`, `refazer`, `versoes`, `estado`, `descartar`, `exportar` |
+| Versões | `novo`, `corrigir`, `fechar-local`, `ensaiar`, `sessao`, `desfazer`, `refazer`, `versoes`, `estado`, `descartar`, `exportar` |
 | Julgar | `comparar`, `validar`, `revisar`, `criterio`, `travar`, `aceitar-zona`, `medida` |
 | Consultar | `ref`, `decidir`, `mapa`, `ver`, `diario`, `historico` |
 | Medir | `info`, `analisar`, `pre-analisar`, `regiao`, `rugosidade`, `frestas`, `secao`, `degrau`, `ponto`, `regua` |
 | Áreas em palavras | `area`, `etiquetas`, `partes`, `nomear`, `juntar`, `dividir` |
+| Seleção à mão e peças prontas | `selecionar`, `biblioteca` |
 | Imagem | `render`, `montar` |
 | Arquivos | `importar`, `casos` |
 | IA e plug-ins | `insumos`, `plugin` |
@@ -113,13 +141,19 @@ Todos começam com `./dev mixer`. Sem argumentos, o comando mostra como se usa.
 ## Desenvolver
 
 ```bash
-./dev teste
+./dev rapido            # durante o trabalho: só o que mudou no Git, sem medir cobertura
+./dev rapido decimar    # só os testes com esse nome
+./dev teste             # tudo, uma vez, antes de dizer que terminou
 ```
 
-Roda formatação, avisos do compilador, testes, licenças das bibliotecas e os casos reais.
-Reprova se algum arquivo tiver menos de 90% das linhas testadas; `./dev cobertura` mostra o
-que falta. Os casos reais usam modelos de clientes, que não estão neste repositório: sem
-eles, essa parte é pulada.
+O `rapido` roda formatação, avisos do compilador e os testes unitários, e no fim diz o que não
+rodou: ele não substitui o `teste`.
+
+O `teste` roda formatação, avisos do compilador, testes, licenças das bibliotecas e os casos
+reais, e diz quanto levou cada parte e quais foram os cinco testes mais lentos. Reprova se
+algum arquivo tiver menos de 90% das linhas testadas; `./dev cobertura` mostra o que falta.
+Os casos reais usam modelos de clientes, que não estão neste repositório: sem eles, essa
+parte é pulada.
 
 | Pasta | O que tem |
 |---|---|
@@ -128,7 +162,10 @@ eles, essa parte é pulada.
 | `plugins` | guia e um exemplo em Python, o `inflar` |
 | `testes` | testes unitários de tudo |
 | `motor/tests` | testes com modelos reais |
-| `conversor` | lê `.blend` para criar casos de teste; é o único lugar com Blender |
+| `conversor` | lê `.blend` para criar casos de teste e gera a referência das formas; é o único lugar com Blender |
+
+As operações de edição são comparadas com o Blender em 100 formas simples. `./dev referencia` refaz
+essa referência.
 
 As regras do projeto estão no [CLAUDE.md](CLAUDE.md), e as etapas e decisões no
 [PLANO.md](PLANO.md). O desenho [ARQUITETURA.png](ARQUITETURA.png) mostra o plano completo

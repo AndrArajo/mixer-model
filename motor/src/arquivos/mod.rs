@@ -3,6 +3,7 @@
 pub mod caso;
 mod glb;
 mod mixer;
+pub mod npz;
 mod obj;
 mod ply;
 mod stl;
@@ -89,6 +90,11 @@ pub fn gravar(cena: &Cena, caminho: &Path) -> Result<Vec<String>, String> {
     // O que cada formato guarda, além da forma.
     let guarda: &[Dado] = match extensao.as_str() {
         "mixer" => return salvar(caminho, |w| mixer::gravar(cena, w)).map(|()| vec![]),
+        // Os outros formatos não têm pilha: o que está ligado sai já feito.
+        _ if cena.objetos.iter().any(crate::Objeto::tem_modificador) => {
+            let pronta = crate::operacoes::com_modificadores(cena).map_err(erro)?;
+            return gravar(&pronta, caminho);
+        }
         "stl" => &[],
         "ply" => &[Dado::Uv, Dado::CorDeVertice, Dado::Mascara],
         "obj" => &[

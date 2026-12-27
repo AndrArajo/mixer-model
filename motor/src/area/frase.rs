@@ -176,6 +176,26 @@ pub enum No {
     Ajusta(Box<No>, Ajuste),
 }
 
+impl No {
+    /// O mesmo pedido, feito para uma parte só: onde ele fala da figura inteira, como em
+    /// "só a metade de cima", passa a falar dela.
+    #[must_use]
+    pub fn na_parte(self, n: u32) -> Self {
+        let em = |a: Box<Self>| Box::new(a.na_parte(n));
+        match self {
+            Self::Tudo => Self::Parte(n),
+            Self::PertoDe(mm, a) => Self::PertoDe(mm, em(a)),
+            Self::Filtra(a, f) => Self::Filtra(em(a), f),
+            Self::Soma(a, b) => Self::Soma(em(a), em(b)),
+            Self::Tira(a, b) => Self::Tira(em(a), em(b)),
+            Self::TiraFiltro(a, f) => Self::TiraFiltro(em(a), f),
+            Self::Cruza(a, b) => Self::Cruza(em(a), em(b)),
+            Self::Ajusta(a, x) => Self::Ajusta(em(a), x),
+            outro => outro,
+        }
+    }
+}
+
 /// Número como se escreve em português, sem zeros sobrando.
 pub(crate) fn mm(n: f64) -> String {
     format!("{}", (n * 100.0).round() / 100.0).replace('.', ",")

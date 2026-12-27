@@ -1,3 +1,5 @@
+//! Quem é vizinho de quem na malha: arestas e as faces de cada uma.
+
 use crate::Malha;
 use rayon::prelude::*;
 

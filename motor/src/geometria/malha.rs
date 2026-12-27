@@ -1,3 +1,5 @@
+//! A malha de triângulos de uma peça, e a conferência e as medidas básicas dela.
+
 use rayon::prelude::*;
 
 /// Valor de `Malha::regiao` para o triângulo que não está em região nenhuma.

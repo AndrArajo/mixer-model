@@ -8,12 +8,16 @@ mkdir -p casos   # se o Docker criasse a pasta, ela seria do root
 
 ajuda() {
   cat <<'T'
-./dev teste                     formatação, avisos, testes, licenças e casos
+./dev teste                     tudo: formatação, avisos, testes, licenças, casos e o tempo de cada parte
+./dev rapido [NOME]             para o dia a dia: formatação, avisos e os testes unitários do que mudou
+                                no Git, ou só os que têm NOME; não substitui o ./dev teste
 ./dev cobertura                 só os testes unitários, com a tabela do que falta testar
 ./dev mixer ...                 roda o comando mixer
 ./dev converter TRABALHO vNN    converte uma versão .blend para casos/versoes
 ./dev converter casos           monta todos os casos de conversor/casos.txt
+./dev referencia                refaz no Blender as formas de teste (testes/motor/blender.json)
 ./dev shell [motor|conversor]   abre um terminal no contêiner
+./dev mapa                      reescreve o MAPA.md, que diz onde fica cada coisa no código
 ./dev formatar                  arruma a formatação do código
 ./dev baixar                    baixa bibliotecas do Rust (único passo com internet)
 T
@@ -39,8 +43,14 @@ bibliotecas() {
 teste_conversor() {
   IMAGINU=$PWD/testes rodar -T conversor sh -euc '
     export COVERAGE_FILE=/tmp/cobertura
-    python -m coverage run --include="*/conversor/converter.py" testes/conversor/teste_converter.py >/tmp/saida 2>&1 \
-      || { cat /tmp/saida; exit 1; }
+    testar() {
+      python -m coverage run -p --include="*/conversor/*.py" "testes/conversor/teste_$1.py" >"/tmp/$1" 2>&1 \
+        || { cat "/tmp/$1"; return 1; }
+    }
+    testar converter & um=$!
+    testar referencia & dois=$!
+    wait $um; wait $dois
+    python -m coverage combine -q
     python -m coverage report -m --fail-under=90' </dev/null
 }
 
@@ -58,20 +68,79 @@ teste_plugins() {
     done' </dev/null
 }
 
+mapa() { IMAGINU=$PWD/testes rodar -T -v "$PWD:/projeto" conversor python testes/mapa.py "$@" </dev/null; }
+
+# O gerador do mapa tem os mesmos 90%, e o MAPA.md do projeto precisa estar em dia.
+teste_mapa() {
+  IMAGINU=$PWD/testes rodar -T conversor sh -euc '
+    export COVERAGE_FILE=/tmp/cobertura
+    python -m coverage run --include="*/testes/mapa.py" testes/teste_mapa.py >/tmp/saida 2>&1 \
+      || { cat /tmp/saida; exit 1; }
+    python -m coverage report -m --fail-under=90' </dev/null
+  mapa --conferir
+}
+
+# Uma parte do `./dev teste` no contêiner do motor, com a pasta dos tempos.
+no_motor() { rodar -T -v "$TEMPOS:/tempos" -e TEMPOS=/tempos motor sh testes/tudo.sh "$1" </dev/null; }
+
+# Quais testes unitários o `./dev rapido` roda, um por linha: o teste tem o nome do arquivo
+# que ele prova. Mudou algo que não dá para ligar a um teste, a resposta é `todos`.
+do_que_mudou() {
+  git status --porcelain -uall --no-renames | cut -c4- | while read -r a; do
+    n=$(basename "${a%.rs}")
+    case "$a" in
+      *.md|dev|.gitignore|conversor/*|plugins/*|testes/*.py|testes/*.sh|testes/conversor/*|testes/plugins/*|motor/tests/*) ;;
+      testes/cli/comando.rs) echo todos ;;   # os testes de lá não levam o nome do arquivo
+      motor/src/*.rs|testes/motor/*.rs) com_teste "testes/motor/$n.rs" "$n::" ;;
+      cli/src/*.rs|testes/cli/*.rs) com_teste "testes/cli/$n.rs" "testes::$n::" ;;
+      *) echo todos ;;
+    esac
+  done | sort -u
+}
+com_teste() { if grep -qs '#\[test\]' "$1"; then echo "$2"; else echo todos; fi; }
+
+rapido() {
+  local quais resto="os outros testes unitários, "
+  if [ $# -gt 0 ]; then
+    quais=("$@"); echo "== só os testes com este nome: $*"
+  else
+    mapfile -t quais < <(do_que_mudou)
+    if [[ " ${quais[*]} " == *" todos "* ]]; then
+      quais=(); resto=; echo "== mudou algo que não se liga a um teste só: vão todos os unitários"
+    elif [ ${#quais[@]} -eq 0 ]; then
+      quais=(nenhum); echo "== nada mudou no Rust: nenhum teste unitário a rodar"
+    else
+      echo "== só os testes do que mudou no Git: ${quais[*]}"
+    fi
+  fi
+  rodar -T motor sh testes/rapido.sh "${quais[@]}" </dev/null
+  cat <<T
+== NÃO rodou: ${resto}a medição de 90% das linhas, as provas com as figuras reais,
+   os casos, as licenças, o conversor, os plug-ins e o mapa.
+   Antes de dizer que terminou: ./dev teste
+T
+}
+
 cmd=${1:-ajuda}; shift || true
 case "$cmd" in
   teste)
     imagem motor Dockerfile; imagem conversor conversor/Dockerfile; bibliotecas
-    echo "== conversor"; teste_conversor
-    echo "== plug-ins"; teste_plugins
-    rodar motor sh -euc '
-      echo "== formatação";  cargo fmt --all --check
-      echo "== avisos";      cargo clippy -q --workspace --all-targets --locked --offline -- -D warnings
-      echo "== unitários";   sh testes/cobertura.sh
-      echo "== modelos reais"; cargo test -q -p motor --test casos_reais --test medidas_reais --test fio_real --test lista_de_areas --locked --offline
-      echo "== licenças";    cargo deny --offline --locked check licenses bans sources
-      echo "== casos reais"; cargo run -q --release --locked --offline --bin mixer -- casos
-      echo "== tudo passou"' ;;
+    TEMPOS=$(mktemp -d); trap 'rm -rf "$TEMPOS"' EXIT
+    . testes/fases.sh
+    # O Python gasta pouco: roda ao lado do que também é leve no motor. Pesado, um por vez.
+    ( fase "conversor" teste_conversor; fase "plug-ins" teste_plugins; fase "mapa" teste_mapa ) \
+      >"$TEMPOS/python" 2>&1 & python=$!
+    certo=1
+    no_motor leve || certo=
+    wait "$python" || certo=
+    cat "$TEMPOS/python"
+    [ -n "$certo" ] || { echo "== reprovado"; exit 1; }
+    no_motor pesado
+    resumo
+    echo "== tudo passou, em $((SECONDS / 60)) min e $((SECONDS % 60)) s" ;;
+  rapido)
+    imagem motor Dockerfile; bibliotecas
+    rapido "$@" ;;
   cobertura)
     imagem motor Dockerfile; imagem conversor conversor/Dockerfile; bibliotecas
     teste_conversor; teste_plugins
@@ -93,10 +162,17 @@ case "$cmd" in
       [ $# -eq 2 ] || { ajuda; exit 2; }
       rodar conversor python conversor/converter.py versao "$@"
     fi ;;
+  referencia)
+    imagem conversor conversor/Dockerfile
+    novo=testes/motor/blender.json
+    IMAGINU=$PWD/testes rodar -T conversor python conversor/referencia_blender.py </dev/null >"$novo.novo" \
+      || { rm -f "$novo.novo"; exit 1; }
+    mv "$novo.novo" "$novo"; echo "$novo refeito; confira com ./dev teste" ;;
   shell)
     s=${1:-motor}
     case "$s" in motor) imagem motor Dockerfile ;; conversor) imagem conversor conversor/Dockerfile ;; *) ajuda; exit 2 ;; esac
     rodar "$s" bash ;;
+  mapa) imagem conversor conversor/Dockerfile; mapa ;;
   formatar) imagem motor Dockerfile; rodar motor cargo fmt --all ;;
   baixar)   imagem motor Dockerfile; MIXER_REDE=bridge rodar motor cargo fetch ;;
   ajuda|-h|--help) ajuda ;;

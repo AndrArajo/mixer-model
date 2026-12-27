@@ -75,6 +75,69 @@ impl<'a, 'c> Busca<'a, 'c> {
         }
     }
 
+    /// A parte que o texto diz: o número dela ou uma descrição que pega exatamente uma.
+    pub fn uma_parte(&self, texto: &str) -> Result<u32, Parada> {
+        let (m, achadas) = self.com_mapa()?;
+        if let Ok(n) = texto.trim().parse() {
+            return Ok(m.existe(n)?);
+        }
+        let nao = |e: &str| format!("{texto} não é o número nem o nome de uma parte: {e}");
+        let (area, no) = self.pedir(texto).map_err(|e| match e {
+            Parada::Erro(e) => Parada::Erro(nao(&e)),
+            p => p,
+        })?;
+        // Quantas faces a figura tem de cada parte e quantas delas o pedido pega.
+        let mut faces: BTreeMap<u32, [usize; 2]> = BTreeMap::new();
+        for (area, r) in area.iter().zip(&achadas.rotulos) {
+            for (&dentro, &c) in area.iter().zip(r) {
+                let n = faces.entry(c).or_default();
+                n[0] += 1;
+                n[1] += usize::from(dentro);
+            }
+        }
+        faces.retain(|_, n| n[1] > 0);
+        let l: Vec<u32> = faces.keys().copied().collect();
+        match l[..] {
+            [n] if faces[&n][0] == faces[&n][1] => Ok(n),
+            [n] => Err(nao(&format!(
+                "pega só um pedaço da parte {n}. Divida a parte {n} com esse pedido"
+            ))
+            .into()),
+            _ => {
+                let mm2 = |c: u32| self.t.medir(&self.das_partes(&[c].into()));
+                let mut l: Vec<(u32, f64)> = l
+                    .iter()
+                    .map(|&c| (c, mm2(c).map_or(0.0, |t| t.area_mm2)))
+                    .collect();
+                l.sort_by(|a, b| b.1.total_cmp(&a.1));
+                let quais: Vec<String> = l
+                    .iter()
+                    .take(8)
+                    .map(|(c, a)| format!("{c} ({a:.0} mm²)"))
+                    .collect();
+                let resto = l.len().saturating_sub(8);
+                let resto = if resto > 0 {
+                    format!(" e mais {resto}")
+                } else {
+                    String::new()
+                };
+                Err(format!(
+                    "\"{no}\" junta {} partes: {}{resto}. Diga o número de uma, ou junte todas \
+                     antes com `mixer juntar`",
+                    l.len(),
+                    quais.join(", ")
+                )
+                .into())
+            }
+        }
+    }
+
+    /// Como [`Busca::pedir`], para um pedido sobre uma parte só.
+    pub fn pedir_na_parte(&self, parte: u32, texto: &str) -> Result<(Area, No), Parada> {
+        let no = ler(texto, &self.vocabulario())?.na_parte(parte);
+        Ok((self.area(&no)?, no))
+    }
+
     fn tentar(&self, texto: &str) -> Result<(Area, No), Parada> {
         let no = ler(texto, &self.vocabulario())?;
         let area = self.area(&no)?;

@@ -311,7 +311,7 @@ fn espalhar([a, b, c]: [DVec3; 3], n: u32) -> impl Iterator<Item = DVec3> {
 }
 
 /// As amostras num texto curto: 21 bytes cada, espremidos e em letras.
-mod compacta {
+pub(crate) mod compacta {
     use super::{Amostra, DVec3};
     use serde::{Deserialize, Deserializer, Serializer, de::Error as _, ser::Error as _};
 
@@ -321,7 +321,7 @@ mod compacta {
     pub const FINO: f64 = 1000.0;
     pub const LADO: f64 = 127.0;
 
-    pub fn serialize<S: Serializer>(l: &[Amostra], s: S) -> Result<S::Ok, S::Error> {
+    pub(super) fn serialize<S: Serializer>(l: &[Amostra], s: S) -> Result<S::Ok, S::Error> {
         let mut b = Vec::with_capacity(l.len() * TAMANHO);
         for a in l {
             for c in a.ponto.to_array() {
@@ -335,7 +335,7 @@ mod compacta {
         s.serialize_str(&em_letras(&b))
     }
 
-    pub fn deserialize<'d, D: Deserializer<'d>>(d: D) -> Result<Vec<Amostra>, D::Error> {
+    pub(super) fn deserialize<'d, D: Deserializer<'d>>(d: D) -> Result<Vec<Amostra>, D::Error> {
         let ruim = || D::Error::custom("as amostras da área estão estragadas");
         let b = em_bytes(&String::deserialize(d)?).ok_or_else(ruim)?;
         let b = zstd::decode_all(&b[..]).map_err(|_| ruim())?;
@@ -357,7 +357,7 @@ mod compacta {
         Ok(l.iter().map(ler).collect())
     }
 
-    fn em_letras(b: &[u8]) -> String {
+    pub fn em_letras(b: &[u8]) -> String {
         let mut t = String::with_capacity(b.len() * 4 / 3 + 4);
         for c in b.chunks(3) {
             let n = c.iter().fold(0_u32, |n, x| n << 8 | u32::from(*x)) << (8 * (3 - c.len()));
@@ -368,7 +368,7 @@ mod compacta {
         t
     }
 
-    fn em_bytes(t: &str) -> Option<Vec<u8>> {
+    pub fn em_bytes(t: &str) -> Option<Vec<u8>> {
         let mut b = Vec::with_capacity(t.len() * 3 / 4);
         for c in t.as_bytes().chunks(4) {
             let mut n = 0_u32;

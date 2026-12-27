@@ -112,15 +112,29 @@ class Comandos(Base):
             "resultados": {"furos": 0},
         })
 
+    def test_casos_leva_as_posicoes_calculadas_fora(self):
+        self.gravar(self.imaginu / "planos/p.json", {"operacoes": [
+            {"op": "aplicar_posicoes", "arquivo": "dados/pontos.npz"},
+            {"op": "aplicar_posicoes", "arquivo": "dados/falta.npz"},
+            {"op": "limpar", "arquivo": "dados/outro.npz"}]})
+        self.gravar(self.imaginu / "dados/pontos.npz", [1, 2])
+        self.gravar(self.imaginu / "dados/outro.npz", 3)
+        self.rodar("casos")
+        self.assertEqual(self.ler("casos/boneco_v02/pontos.npz"), [1, 2])
+        for nome in ("falta.npz", "outro.npz"):
+            self.assertFalse((self.casos / "casos/boneco_v02" / nome).exists())
+
     def test_arquivos_copia_sem_mudar(self):
         pasta = self.imaginu / "modelos"
         nomes = ["saida/eudes47/eudes47_v06_121mm.stl", "saida/sololeving/sololeving_v174_120mm.glb",
                  "entrada/sololeving/model.obj", "entrada/sololeving/model.mtl",
-                 "entrada/sololeving/diffuse_0.jpg"]
+                 "entrada/sololeving/diffuse_0.jpg",
+                 "trabalho/eudes47/planos/oculos_C.npz",
+                 "trabalho/sololeving/regioes/pontas_impressao.json"]
         for n in nomes:
             (pasta / n).parent.mkdir(parents=True, exist_ok=True)
             (pasta / n).write_bytes(n.encode())
-        self.assertIn("5 arquivos copiados", self.rodar("arquivos"))
+        self.assertIn("7 arquivos copiados", self.rodar("arquivos"))
         for n in nomes:
             self.assertEqual((self.casos / "arquivos" / Path(n).name).read_bytes(), n.encode())
 

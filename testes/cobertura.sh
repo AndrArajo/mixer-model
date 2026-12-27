@@ -20,6 +20,7 @@ if [ "${1:-}" = tabela ]; then
   awk '/^[^ ]+\.rs .*%/ {printf "%-32s %7s\n", $1, $10}' "$saida"
   sed -n '/^Uncovered Lines/,$p' "$saida" | sed '1s/.*/Linhas sem teste:/; s|/projeto/||'
 fi
+sed -n 's/.*Finished .* in \(.*\)$/compilado para medir em \1/p' "$saida"
 grep "testes passaram" "$saida"
 awk '/^TOTAL/ {print "motor e mixer: " $10 " das linhas"}' "$saida"
 rm -f "$saida"

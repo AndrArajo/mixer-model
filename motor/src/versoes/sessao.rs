@@ -2,15 +2,17 @@
 //! pedido passa pela conferência; o que não passa volta sozinho.
 
 use crate::{
-    Cena,
-    conferencia::{Conferencia, Regras, Trava, conferir},
-    contrato::{Dado, Registro},
+    Cena, Objeto,
+    conferencia::{Conferencia, Copias, Regras, Trava, conferir_arranjo, conferir_copias},
+    contrato::{Contrato, Dado, Registro},
     guia::Guia,
     impressao::Perfil,
+    operacoes::{com_modificadores, copias},
     plano::Plano,
     trabalho::{Evento, Fim, Passo, Rascunho, Tentativa, Trabalho},
     zona::Zona,
 };
+use glam::DAffine3;
 use rayon::prelude::*;
 use serde_json::Value;
 use std::{collections::BTreeMap, time::Instant};
@@ -93,11 +95,11 @@ impl Contexto<'_> {
         for (p, chamada) in plano.operacoes.iter().zip(&chamadas) {
             let op = &p.op;
             let alvo = p.alvo(&atual)?;
+            com_a_pilha_livre(&atual, &alvo, chamada.contrato)?;
             let zona = p.zona.clone().or_else(|| plano.zona.clone());
             let zona = zona.or_else(|| chamada.zona()).ok_or(format!(
                 "{op}: falta dizer a zona. Para a figura inteira, use \"zona\": \"tudo\""
             ))?;
-            chamada.contrato.exigir(&atual, &alvo, &zona)?;
             let espera: Vec<_> = [&plano.espera, &p.espera]
                 .into_iter()
                 .flatten()
@@ -109,9 +111,16 @@ impl Contexto<'_> {
                 self.guia.seguir(&zona, &espera, &posta)
             };
             let achada = achada.map_err(|e| format!("{op}: {e}"))?;
+            chamada.contrato.exigir(&atual, &alvo, &achada.zona)?;
             r.avisos.extend(achada.avisos);
-            let alcance = (achada.zona).achar(&posta, &self.guia.regioes, plano.margem)?;
-            if let Err(e) = chamada.aplicar(&mut atual, &alvo) {
+            // Quem deu o nome da área já disse onde agir. Números na zona só limitam.
+            let dita = matches!(zona, Zona::Nome(_) | Zona::Area(_));
+            let mut alcance = (achada.zona).achar(&posta, &self.guia.regioes, plano.margem)?;
+            if dita {
+                alcance.dar_folga(chamada.folga());
+            }
+            let arranjo: Vec<_> = atual.objetos.iter().map(Objeto::sem_malha).collect();
+            if let Err(e) = chamada.aplicar_em(&mut atual, &alvo, &alcance.onde(dita)) {
                 r.motivos.push(format!("{op}: {e}"));
                 break;
             }
@@ -122,9 +131,23 @@ impl Contexto<'_> {
                 mudanca_max_mm: chamada.contrato.mudanca_max_mm,
                 parede_min_mm: parede,
             };
-            let nova = julgar(&mut r, op, &posta, &atual, &regras);
+            let copias = copias_feitas(&chamada.copias(), &atual, &alvo)
+                .map_err(|e| format!("{op}: {e}"))?;
+            let nova = julgar(&mut r, op, (&posta, &arranjo), (&atual, &copias), &regras);
             if !r.motivos.is_empty() {
                 break;
+            }
+            // A borda da área fica presa no resto: ela muda menos do que o fator pedido.
+            let tamanhos = alcance.tamanho(&posta).zip(alcance.tamanho(&nova));
+            if let Some((a, b)) =
+                tamanhos.filter(|(a, b)| dita && (*b - *a).abs().max_element() >= 0.05)
+            {
+                let mm = |v: glam::DVec3| {
+                    let l = v.to_array().map(|c| format!("{c:.1}").replace('.', ","));
+                    l.join(" × ")
+                };
+                r.avisos
+                    .push(format!("{op}: a área foi de {} para {} mm", mm(a), mm(b)));
             }
             posta = nova;
         }
@@ -159,7 +182,15 @@ impl Contexto<'_> {
             mudanca_max_mm: p.mudanca_max_mm,
             parede_min_mm: self.parede(None, false)?,
         };
-        julgar(&mut r, &p.nome, &posta, &p.cena, &regras);
+        let arranjo: Vec<_> = cena.objetos.iter().map(Objeto::sem_malha).collect();
+        let copias = copias_feitas(&[], &p.cena, &[])?;
+        julgar(
+            &mut r,
+            &p.nome,
+            (&posta, &arranjo),
+            (&p.cena, &copias),
+            &regras,
+        );
         if r.motivos.is_empty() {
             r.cena = Some(p.cena.clone());
         }
@@ -168,16 +199,58 @@ impl Contexto<'_> {
     }
 }
 
-/// Confere e anota em `r`. Devolve `nova` com as peças no lugar.
-fn julgar(r: &mut Resultado, op: &str, posta: &Cena, nova: &Cena, regras: &Regras) -> Cena {
+/// Com um modificador ligado, a figura que se vê não é a malha guardada: a área achada
+/// numa não serve na outra.
+fn com_a_pilha_livre(cena: &Cena, alvo: &[usize], c: &Contrato) -> Result<(), String> {
+    let na_malha = |d: &Dado| matches!(d, Dado::Forma | Dado::Triangulos | Dado::Cor);
+    let presa = alvo.iter().find(|&&i| cena.objetos[i].tem_modificador());
+    match presa {
+        Some(&i) if c.nome != "modificar" && c.altera.iter().any(na_malha) => Err(format!(
+            "{}: {} tem modificadores ligados. Antes, use modificar para aplicar ou desligar",
+            c.nome, cena.objetos[i].nome
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// Confere e anota em `r`. Devolve `nova` com as peças no lugar. Do antes vão as peças
+/// no lugar e o arranjo delas.
+/// As cópias que a operação fez agora e as que a pilha de cada peça faz.
+fn copias_feitas(feitas: &[DAffine3], cena: &Cena, alvo: &[usize]) -> Result<Copias, String> {
+    let mut l = Copias::new();
+    for (i, o) in cena.objetos.iter().enumerate() {
+        let mut dela = copias(o)?;
+        if alvo.contains(&i) {
+            dela.extend(feitas);
+        }
+        if !dela.is_empty() {
+            l.insert(o.nome.clone(), dela);
+        }
+    }
+    Ok(l)
+}
+
+fn julgar(
+    r: &mut Resultado,
+    op: &str,
+    (posta, arranjo): (&Cena, &[Objeto]),
+    (nova, copias): (&Cena, &Copias),
+    regras: &Regras,
+) -> Cena {
     // Cena estragada não tem como ser posta no lugar; a conferência diz o defeito.
     let certa = nova.verificar().is_ok();
+    if certa && let Err(e) = com_modificadores(nova) {
+        r.motivos.push(format!("{op}: {e}"));
+        return posta.clone();
+    }
+    let guardada = nova;
     let nova = if certa {
         nova.toda_no_lugar()
     } else {
         nova.clone()
     };
-    let mut c = conferir(posta, &nova, regras);
+    let mut c = conferir_copias(posta, &nova, regras, copias);
+    conferir_arranjo(arranjo, &guardada.objetos, regras.altera, &mut c);
     if c.passou() && c.mudanca.nenhuma() {
         c.motivos.push("não mudou nada".into());
     }

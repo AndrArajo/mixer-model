@@ -1,7 +1,10 @@
-use crate::Malha;
+//! A cena: as peças, com lugar, pai, materiais e imagens.
+
+use crate::{Malha, operacoes::com_modificadores};
 use glam::{DAffine3, DQuat, DVec3};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use serde_json::Value;
+use std::{borrow::Cow, collections::HashSet};
 
 /// Tudo que um arquivo guarda: peças, materiais e imagens.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -27,6 +30,32 @@ pub struct Objeto {
     pub grupo: Option<String>,
     pub visivel: bool,
     pub travado: bool,
+    /// Como a peça é desenhada. Sem dizer, lisa.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sombra: Option<Sombra>,
+    /// Arestas em que o desenho faz quina, pelos vértices da malha.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub arestas_vivas: Vec<[u32; 2]>,
+    /// A pilha de modificadores. A malha guardada é sempre a de antes deles.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modificadores: Vec<Modificador>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Sombra {
+    Liso,
+    Facetado,
+    /// Quina onde as duas faces fazem mais do que tantos graus.
+    Angulo(f64),
+}
+
+/// Uma operação que vale enquanto estiver na pilha, sem mexer na malha guardada.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Modificador {
+    pub op: String,
+    pub parametros: Value,
+    pub ligado: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -59,7 +88,44 @@ impl Objeto {
             grupo: None,
             visivel: true,
             travado: false,
+            sombra: None,
+            arestas_vivas: vec![],
+            modificadores: vec![],
         }
+    }
+
+    /// A peça sem os triângulos: só o nome, o lugar e o arranjo dela.
+    #[must_use]
+    pub fn sem_malha(&self) -> Self {
+        Self {
+            nome: self.nome.clone(),
+            malha: Malha::default(),
+            grupo: self.grupo.clone(),
+            arestas_vivas: self.arestas_vivas.clone(),
+            modificadores: self.modificadores.clone(),
+            ..*self
+        }
+    }
+
+    pub fn tem_modificador(&self) -> bool {
+        self.modificadores.iter().any(|m| m.ligado)
+    }
+
+    /// Põe a peça onde `m` manda, em relação ao pai. Matriz que entorta é erro.
+    pub fn por_em(&mut self, m: DAffine3) -> Result<(), String> {
+        let (escala, giro, lugar) = m.to_scale_rotation_translation();
+        let volta = DAffine3::from_scale_rotation_translation(escala, giro.normalize(), lugar);
+        let folga = 1e-6 * (1.0 + m.matrix3.x_axis.abs().max_element());
+        if !volta.abs_diff_eq(m, folga) {
+            return Err(format!(
+                "{} ficaria torta em relação ao pai: use antes aplicar_transformacao no pai",
+                self.nome
+            ));
+        }
+        self.escala = escala.to_array();
+        self.rotacao = giro.normalize().to_array();
+        self.posicao = lugar.to_array();
+        Ok(())
     }
 
     fn local(&self) -> DAffine3 {
@@ -125,6 +191,10 @@ impl Cena {
             o.malha
                 .verificar()
                 .map_err(|m| format!("{}: {m}", o.nome))?;
+            let vertices = o.malha.posicoes.len() as u32;
+            if o.arestas_vivas.iter().flatten().any(|&v| v >= vertices) {
+                return erro("aresta viva com vértice que não existe");
+            }
             let mut contas = o.posicao.iter().chain(&o.rotacao).chain(&o.escala);
             if contas.any(|c| !c.is_finite()) || o.escala.contains(&0.0) {
                 return erro("posição, rotação ou escala inválida");
@@ -174,6 +244,39 @@ impl Cena {
         m
     }
 
+    /// Põe a peça onde `m` manda na cena, qualquer que seja o pai dela.
+    pub fn por_na_cena(&mut self, objeto: usize, m: DAffine3) -> Result<(), String> {
+        let pai = self.objetos[objeto].pai.map(|p| self.matriz(p));
+        let local = pai.map_or(m, |p| p.inverse() * m);
+        self.objetos[objeto].por_em(local)
+    }
+
+    /// Tira peças. Os filhos delas passam para `herda`, sem sair do lugar.
+    pub fn tirar(&mut self, quais: &[usize], herda: Option<usize>) -> Result<(), String> {
+        for i in 0..self.objetos.len() {
+            if self.objetos[i].pai.is_some_and(|p| quais.contains(&p)) && !quais.contains(&i) {
+                let m = self.matriz(i);
+                self.objetos[i].pai = herda.filter(|&h| h != i);
+                self.por_na_cena(i, m)?;
+            }
+        }
+        let mut novo = Vec::new();
+        let mut n = 0;
+        for i in 0..self.objetos.len() {
+            novo.push(n);
+            n += usize::from(!quais.contains(&i));
+        }
+        let mut i = 0;
+        self.objetos.retain(|_| {
+            i += 1;
+            !quais.contains(&(i - 1))
+        });
+        for o in &mut self.objetos {
+            o.pai = o.pai.map(|p| novo[p]);
+        }
+        Ok(())
+    }
+
     /// Malha do objeto já no lugar dela na cena.
     ///
     /// # Panics
@@ -204,6 +307,9 @@ impl Cena {
     /// Se a cena não passar em [`Cena::verificar`].
     #[must_use]
     pub fn no_lugar(mut self) -> Self {
+        if let Ok(Cow::Owned(pronta)) = com_modificadores(&self) {
+            self = pronta;
+        }
         let mut pecas = Vec::new();
         for i in 0..self.objetos.len() {
             let o = &self.objetos[i];
@@ -215,7 +321,11 @@ impl Cena {
             } else {
                 self.malha_no_lugar(i)
             };
-            pecas.push(Objeto::novo(self.objetos[i].nome.clone(), malha));
+            pecas.push(Objeto {
+                sombra: self.objetos[i].sombra,
+                arestas_vivas: self.objetos[i].arestas_vivas.clone(),
+                ..Objeto::novo(self.objetos[i].nome.clone(), malha)
+            });
         }
         self.objetos = pecas;
         self
@@ -228,6 +338,14 @@ impl Cena {
     /// Se a cena não passar em [`Cena::verificar`].
     #[must_use]
     pub fn toda_no_lugar(&self) -> Self {
+        // Pilha que não dá certo é recusada antes de entrar na figura.
+        if let Ok(Cow::Owned(pronta)) = com_modificadores(self) {
+            return pronta.so_no_lugar();
+        }
+        self.so_no_lugar()
+    }
+
+    fn so_no_lugar(&self) -> Self {
         let com_forma = |i: &usize| !self.objetos[*i].malha.triangulos.is_empty();
         let posta = |i: usize| Objeto {
             visivel: self.objetos[i].visivel,
@@ -242,6 +360,60 @@ impl Cena {
             materiais: self.materiais.clone(),
             imagens: self.imagens.clone(),
         }
+    }
+
+    /// Material sem cor nem imagem, para peça nova não sair com a pintura das outras.
+    /// `None` se a cena não tem materiais: aí não há o que confundir.
+    pub fn neutro(&mut self) -> Option<u16> {
+        if self.materiais.is_empty() {
+            return None;
+        }
+        let novo = Material::novo("neutro");
+        let ja = self.materiais.iter().position(|m| *m == novo);
+        let i = ja.unwrap_or_else(|| {
+            self.materiais.push(novo);
+            self.materiais.len() - 1
+        });
+        u16::try_from(i).ok()
+    }
+
+    /// Tira os materiais e as imagens que nenhuma peça usa.
+    pub fn so_o_usado(&mut self) {
+        let mut usados = vec![false; self.materiais.len()];
+        for o in &self.objetos {
+            o.malha
+                .material
+                .iter()
+                .for_each(|&m| usados[usize::from(m)] = true);
+            if let (true, Some(u)) = (o.malha.material.is_empty(), usados.first_mut()) {
+                *u = true;
+            }
+        }
+        let novo = |usados: &[bool]| -> Vec<usize> {
+            let mut n = 0;
+            let l = usados.iter().map(|&u| (n, n += usize::from(u)).0);
+            l.collect()
+        };
+        let para = novo(&usados);
+        for o in &mut self.objetos {
+            o.malha
+                .material
+                .iter_mut()
+                .for_each(|m| *m = para[usize::from(*m)] as u16);
+        }
+        let mut l = usados.iter();
+        self.materiais.retain(|_| *l.next().unwrap_or(&true));
+        let mut usadas = vec![false; self.imagens.len()];
+        self.materiais
+            .iter()
+            .filter_map(|m| m.imagem)
+            .for_each(|i| usadas[i] = true);
+        let para = novo(&usadas);
+        for m in &mut self.materiais {
+            m.imagem = m.imagem.map(|i| para[i]);
+        }
+        let mut l = usadas.iter();
+        self.imagens.retain(|_| *l.next().unwrap_or(&true));
     }
 
     /// Acha a peça pelo nome inteiro ou pelo fim dele, depois do ponto.

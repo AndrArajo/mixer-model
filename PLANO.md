@@ -23,12 +23,13 @@ Tamanho de cada etapa: P (pequena), M (média), G (grande). É comparação entr
 | 5 | Edição básica, como no Blender | G | 25% |
 | 6 | Sólidos e conserto de malha | G | 56% |
 | 7 | Peças, encaixes, montagem e impressão | G | 62% |
-| 8 | Comandos simples: consertar, separar e unir com um pedido | G | – |
+| 8 | Comandos simples: consertar, separar e unir com um pedido; escrita curta e arquivo da figura | G | – |
+| 8B | Peças por fórmula: medida com nome, contorno, giro e rosca | G | – |
 | 9 | Escultura | G | 65% |
 | 10 | Escultura guiada por números, e plug-in de render diferencial | G | – |
 | 11 | Textura | G | 86% |
-| 12 | Rosto, cabeça, corpo e cabelo | G | 100% |
-| 13 | Porta para a tela, scripts e Claude | M | – |
+| 12 | Rosto, cabeça, corpo e cabelo, como plug-in | G | 100% |
+| 13 | Porta para a tela, scripts e Claude; a tela é outro projeto | M | – |
 | 14 | Usar no trabalho real: o `imaginu-3d` baixa o motor pronto do GitHub | M | – |
 | 15 | Segunda leva da base do Blender | G | – |
 
@@ -39,12 +40,13 @@ Tamanho de cada etapa: P (pequena), M (média), G (grande). É comparação entr
 - **Fim da 4:** dá para apontar qualquer área da figura por nome ou número, com conferência.
 - **Fim da 7:** já dá para preparar uma figura para impressão sem Blender.
 - **Fim da 8:** consertar e separar em peças sai com poucos pedidos.
+- **Fim da 8B:** peça sob medida nasce no motor e muda de tamanho trocando uma medida.
 - **Fim da 10:** dá para esculpir até um alvo, com o motor medindo se está chegando perto.
-- **Fim da 13:** a interface gráfica pode começar. Para adiantar, uma tela que só mostra o modelo já cabe depois da 3.
+- **Fim da 13:** a interface gráfica pode começar, em projeto próprio. Para adiantar, uma tela que só mostra o modelo já cabe depois da 3.
 
 ## Decisões que valem para tudo
 
-1. **Só triângulos.** É o que chega da IA e o que vai para a impressora. Sem quads, não haverá corte em anel (loop cut).
+1. **Figura em triângulos, peça sob medida por fórmula.** Triângulo é o que chega da IA e o que vai para a impressora. A partir da etapa 8B, base, pino, encaixe e peça técnica ficam guardados como fórmula e só viram triângulo na hora de juntar, conferir ou exportar. Até lá, só triângulos. Sem quads, não haverá corte em anel (loop cut).
 2. **1 unidade = 1 mm**, Z para cima, chão em Z = 0, figura olhando para -Y.
 3. **Mesmos nomes do projeto atual** (`engrossar`, `reparar_furos`...), para os planos antigos rodarem e servirem de teste.
 4. **Mesma entrada, mesma saída**, com qualquer número de núcleos do processador.
@@ -56,6 +58,9 @@ Tamanho de cada etapa: P (pequena), M (média), G (grande). É comparação entr
 10. **Na dúvida, perguntar.** O motor nunca adivinha a área nem segue calado: devolve opções ou recusa e diz o porquê.
 11. **Uma porta só.** O que a tela mostra (área, recibo, problema, pedido) é o mesmo que o Claude recebe. Por isso a interface gráfica não precisa de regra própria.
 12. **Tudo roda no Docker.** Compilar, testar e converter passa pelo `./dev`. Na máquina, só o Docker.
+13. **Tudo se expande por plug-in, quando precisar.** Pedido, operação, detector de problema, regra, alvo, encaixe, pincel, textura e formato de arquivo aceitam um de fora, sem mudar o motor. O de fora aparece e é chamado como os da casa. Ele pode somar e deixar mais rígido; nunca desliga conferência, trava, zona, limite ou versão. O motor vem completo e funciona sem nenhum.
+14. **A peça é conferida como vai ser impressa.** Apoio, balanço, degrau de camada e detalhe fino se medem com a peça deitada na mesa dela, com o bico e a camada do perfil, não na posição da montagem.
+15. **Impressão e configuração se mudam de fora.** Quem usa o motor troca impressora, bico, material, folga, limite e regra de impressão num arquivo do próprio projeto, sem recompilar e sem pedido de mudança aqui. O que vem no motor é só o padrão. O que não couber em arquivo entra por plug-in, também na pasta de quem usa. O que protege a malha (fechada, sem cruzamento novo, zona, trava e versões) não se desliga por configuração: só por aceite escrito, pedido a pedido.
 
 ## Etapa 0: preparar, tudo dentro do Docker (M)
 
@@ -169,49 +174,76 @@ Mexer no lugar errado é um erro caro e difícil de ver. No `imaginu-3d`, 5 das 
 A lista completa, com os nomes do Blender, está em "Base do Blender" no fim.
 
 **Selecionar à mão** (para a tela e para o ajuste fino; o Claude usa a etapa 4)
-- [ ] 5.1 Vértice, aresta e face por clique, caixa, círculo e laço. Somar, tirar, inverter, crescer e encolher.
-- [ ] 5.2 Seleção por critério: ligados, parecidos, borda, aresta viva, lado espelhado, material, cor e defeito. Salvar grupo com nome e peso.
+- [x] 5.1 Vértice, aresta e face por clique, caixa, círculo e laço. Somar, tirar, inverter, crescer e encolher.
+- [x] 5.2 Seleção por critério: ligados, parecidos, borda, aresta viva, lado espelhado, material, cor e defeito. Salvar grupo com nome e peso.
 
 **Mover e organizar**
-- [ ] 5.3 Mover, girar, escalar e espelhar: `transformar`, `escalar`, `girar`, `puxar`, `inflar`, `mover_vertices_npz`, `espelhar_regiao`.
-- [ ] 5.4 Apoios: pivô, ponto de referência, eixo global, local, da vista ou da normal, ímã, queda suave e valor digitado.
-- [ ] 5.5 Objetos: duplicar, juntar, separar, pai e filho, grupo, origem, alinhar, encostar no chão, esconder, travar e aplicar a transformação.
+- [x] 5.3 Mover, girar, escalar e espelhar: `transformar`, `escalar`, `girar`, `puxar`, `inflar`, `mover_vertices_npz`, `espelhar_regiao`.
+- [x] 5.4 Apoios: pivô, ponto de referência, eixo global, local, da vista ou da normal, ímã, queda suave e valor digitado.
+- [x] 5.5 Objetos: duplicar, juntar, separar, pai e filho, grupo, origem, alinhar, encostar no chão, esconder, travar e aplicar a transformação.
 
 **Criar e editar**
-- [ ] 5.6 Formas prontas: plano, grade, cubo, círculo, esfera, icosfera, cilindro, cone, anel, texto e tubo por linha.
-- [ ] 5.7 Criar volume: extrudar (junto, pela normal ou cada face), inserir face, chanfrar, dar espessura, ligar bordas, preencher e envoltória.
-- [ ] 5.8 Cortar e dividir: plano, faca por linha, subdividir, virar aresta, ligar vértices, rasgar, separar e simetrizar.
-- [ ] 5.9 Arrumar: unir por distância, colapsar, dissolver, apagar e normais: `limpar`, `remover_fragmentos`, `apagar_cascas_pequenas`, `apagar_faces_pontos`, `preencher_buracos`.
-- [ ] 5.10 Superfície: `suavizar` sem encolher, `achatar`, sombreado liso ou facetado e aresta viva.
+- [x] 5.6 Formas prontas: plano, grade, cubo, círculo, esfera, icosfera, cilindro, cone, anel, texto e tubo por linha.
+- [x] 5.7 Criar volume: extrudar (junto, pela normal ou cada face), inserir face, chanfrar, dar espessura, ligar bordas, preencher e envoltória.
+- [x] 5.8 Cortar e dividir: plano, faca por linha, subdividir, virar aresta, ligar vértices, rasgar, separar e simetrizar.
+- [x] 5.9 Arrumar: unir por distância, colapsar, dissolver, apagar e normais: `limpar`, `remover_fragmentos`, `apagar_cascas_pequenas`, `apagar_faces_pontos`, `preencher_buracos`.
+- [x] 5.10 Superfície: `suavizar` sem encolher, `achatar`, sombreado liso ou facetado e aresta viva.
 
 **Modificadores e troca de malha**
-- [ ] 5.11 Pilha de modificadores: ligar, desligar, mudar a ordem, duplicar e aplicar, sem mexer na malha original.
-- [ ] 5.12 Modificadores de forma: espelho, repetição, subdivisão, chanfro, deslocamento por imagem, projeção sobre outra malha, gaiola, dobrar, torcer, afunilar e seguir curva.
-- [ ] 5.13 Entrada de malha calculada fora: `aplicar_posicoes`, `transferir_posicoes_escala`, `substituir_malha_npz`, `inserir_casca_npz`.
-- [ ] 5.14 Volta da escultura feita no Blender: `aplicar_escultura`.
-- [ ] 5.15 Trazer objeto de outro arquivo e guardar peças prontas numa biblioteca (bases, pinos, acessórios).
+- [x] 5.11 Pilha de modificadores: ligar, desligar, mudar a ordem, duplicar e aplicar, sem mexer na malha original.
+- [x] 5.12 Modificadores de forma: espelho, repetição, subdivisão, chanfro, deslocamento por imagem, projeção sobre outra malha, gaiola, dobrar, torcer, afunilar e seguir curva.
+- [x] 5.13 Entrada de malha calculada fora: `aplicar_posicoes`, `transferir_posicoes_escala`, `substituir_malha_npz`, `inserir_casca_npz`.
+- [x] 5.14 Volta da escultura feita no Blender: `aplicar_escultura`.
+- [x] 5.15 Trazer objeto de outro arquivo e guardar peças prontas numa biblioteca (bases, pinos, acessórios).
 
 **Pronto quando:** cada função bate com o Blender nas formas de teste (até 0,001 mm nas exatas) e os casos reais desta etapa passam.
 
+**Resultado:** 100 formas de teste batem com o Blender, até 0,001 mm nas exatas e 0,05 mm em `seguir_curva`. Nove operações não têm par lá e são conferidas pela própria conta; a lista e o motivo estão em `testes/motor/blender.rs`. Nos casos reais, v01, v05 e v06 da eudes47 e v206, v80 e v156 da sololeving saem iguais às versões antigas (menos de 0,001 mm). Exceções: a v80 e a v156 só passam aceitando parede fina, que o motor antigo não via; a v05 pede o limite contado em triângulos; a v114 é recusada, porque a limpeza dela abria a malha. O texto pronto usa a letra do próprio motor, sem fonte de fora.
+
 ## Etapa 6: sólidos e conserto (G)
 
-- [ ] 6.1 Unir, subtrair e intersectar com `manifold3d`, mantendo UV e material: `adicionar_forma`, `remover_forma`, `dividir`.
-- [ ] 6.2 Faces no mesmo plano: unir e subtrair peças que se encostam exatamente, sem abrir fenda nem deixar lasca. Vira forma de teste.
-- [ ] 6.3 Volume em grade (SDF) que só ocupa memória perto da superfície, e volta para malha.
-- [ ] 6.4 Refazer a malha por volume: `remesh_voxel`, com 0,25 mm de padrão.
-- [ ] 6.5 Reduzir triângulos sem estragar a UV nem abrir furo: `decimar`, com `meshopt`.
-- [ ] 6.6 Tapar furo difícil com tampa lisa: `reparar_furos`, `refinar_tampa`, `costurar_npz`, `remendar_local`, `limpar_intersecoes`.
-- [ ] 6.7 Resolver sistemas grandes de equações (`faer`) e, com isso, alisar vinco sem perder forma: `fairing_local`.
-- [ ] 6.8 Espessura: `engrossar` só onde falta, e casca com espessura fixa.
-- [ ] 6.9 Fechar vão e emendar: `fechar_sdf`, `fresta`, `emenda_tubo_smin`, `fechar_npz` e o comando `fechar-local`.
-- [ ] 6.10 Só se um plano antigo pedir: `engrossar_sdf`, já superada.
+- [x] 6.1 Unir, subtrair e intersectar com `manifold3d`, mantendo UV e material: `adicionar_forma`, `remover_forma`, `dividir`.
+- [x] 6.2 Faces no mesmo plano: unir e subtrair peças que se encostam exatamente, sem abrir fenda nem deixar lasca. Vira forma de teste.
+- [x] 6.3 Volume em grade (SDF) que só ocupa memória perto da superfície, e volta para malha.
+- [x] 6.4 Refazer a malha por volume: `remesh_voxel`, com 0,25 mm de padrão.
+- [x] 6.5 Reduzir triângulos sem estragar a UV nem abrir furo: `decimar`, com `meshopt`.
+- [x] 6.6 Tapar furo difícil com tampa lisa: `reparar_furos`, `refinar_tampa`, `costurar_npz`, `remendar_local`, `limpar_intersecoes`.
+- [x] 6.7 Resolver sistemas grandes de equações (`faer`) e, com isso, alisar vinco sem perder forma: `fairing_local`.
+- [x] 6.8 Espessura: `engrossar` só onde falta, e casca com espessura fixa.
+- [x] 6.9 Fechar vão e emendar: `fechar_sdf`, `fresta`, `emenda_tubo_smin`, `fechar_npz` e o comando `fechar-local`.
+- [ ] 6.10 Só se um plano antigo pedir: `engrossar_sdf`, já superada. Nenhum caso pede: não foi feita.
 
 **Pronto quando:** nenhum caso sai com furo novo, a booleana na eudes47 leva até os 2,1 s medidos com Manifold e a v07 da eudes47, defeituosa, é recusada.
 
+**Resultado:** a booleana na eudes47 leva de 0,4 a 1,3 s, e a v07 é recusada em unir, subtrair e dividir. Dezessete formas de teste batem com o Blender; oito operações não têm par lá, e o motivo está em `testes/motor/blender.rs`. Nenhum caso real sai com furo novo nem com cruzamento novo feito por nós. Contra as versões antigas da sololeving: v52, v69, v183, v208 e v212 a menos de 0,1 mm, v114 a 0,27 e v152 a 0,41 (90 pontos); a v04 da eudes47 a 0,12.
+
+- **Engrossar, sololeving:** na capa (v148) sobram 765 pontos finos, contra 3185 na época; no conserto local (v172), 544 contra 732. Nas pontas (v149) sobram mais, 5986 contra 3710, porque a antiga criou 15 mil cruzamentos para chegar lá.
+- **v114:** continua recusada com a limpeza de 0,005 mm, que abre a malha. Sem essa limpeza, passa e fecha todos os furos.
+- **v04 e v212:** só passam aceitando parede fina por escrito, como a v80 e a v156. A v04 fica com 427 cruzamentos, que já vêm no arquivo do enchimento (465 nele, 610 na versão antiga).
+- **`remesh_voxel` com 0,25 mm** recusa as duas figuras, que têm películas mais finas que isso (7,7 e 19,6 mm²). Para aceitar a perda existe `pode_sumir_mm2`.
+- **Conferência:** quando o vértice só anda, a parede de antes e a de depois são medidas também na mesma direção. Antes disso, engrossar uma chapa simples era recusado por causa da quina.
+
 ## Etapa 7: peças e impressão (G)
 
-- [ ] 7.1 Base: `achatar_base`, `trocar_base_npz` e logo gravado com `gravar_npz`.
-- [ ] 7.2 Dividir em peças por material ou altura: `separar_pecas`, `separar_acima_de_z`, `transferir_volume` e o comando `pecas-campo`.
+Roda do começo ao fim sem o André (pedido dele). Na dúvida, vale a escolha mais segura e que dá para desfazer, e ela vai escrita no relatório. Imprimir o cupom fica para depois e não segura a etapa: até lá vale a folga de 0,3 mm.
+
+**Configurar de fora (vem primeiro)**
+
+Hoje o `perfis.json` é embutido no programa ao compilar, e as nove regras do critério são fixas no código: mudar uma impressora exigiria mexer neste repositório. Tudo o que esta etapa criar já nasce lendo de fora.
+
+- [ ] 7.26 Pasta de configuração no projeto de quem usa, por `--config PASTA`, por variável de ambiente ou `mixer/` na pasta atual: `perfis.json` (impressora, bico, camada, material), `encaixes.json` (folga por tipo, pino, cupom), `regras.json` e `plugins/`. Sem a pasta, valem os padrões do motor.
+- [ ] 7.27 Quatro camadas, da mais fraca para a mais forte: motor, projeto, trabalho e pedido. Cada uma escreve só o que muda, e um perfil pode partir de outro (`"herda": "fdm"`). `mixer config` mostra cada valor e de onde ele veio; `mixer config conferir` acha erro antes de usar.
+- [ ] 7.28 Nenhum número de impressão preso no código: parede, folga, balanço, degrau, pino, logo, camada, brim, cupom e densidade. Um teste muda cada campo por fora e confere que a resposta muda junto.
+- [ ] 7.29 Regra de impressão com limite próprio e força `impede`, `avisa` ou `desligada`. Regra nova sem programar, juntando medida, área e limite que o motor já conhece, como parede mínima só nas pontas da capa.
+- [ ] 7.30 Campo próprio do projeto vai no bloco `extra`: o motor guarda, não interpreta e entrega ao plug-in e ao 3MF. Fora dele, campo desconhecido é recusado, com sugestão, para erro de digitação não passar calado.
+- [ ] 7.31 Plug-in na pasta de quem usa, com os tipos que já existem: `medida` para conferência própria e `arquivo` para exportar do jeito do fatiador dele. `exportar` pode chamar esse plug-in no lugar do formato padrão.
+- [ ] 7.32 Configuração do fatiador que o projeto quiser vai inteira para dentro do 3MF, sem o motor precisar entender cada campo.
+- [ ] 7.33 A configuração tem número de formato: a antiga continua abrindo em motor novo. A versão do modelo guarda os valores usados, para uma entrega antiga sair igual mesmo que o arquivo mude.
+
+**Peças, encaixe e exportação**
+
+- [ ] 7.1 Base: `achatar_base`, `trocar_base_npz` e logo gravado com `gravar_npz`. Entram também as duas criadas no `imaginu-3d` em dezembro: `trocar_tampa_npz` (troca só o fundo e solda o aro, sem booleana) e `trocar_peca_npz` (troca a peça inteira e traz peças avulsas).
+- [ ] 7.2 Dividir em peças por material ou altura: `separar_pecas`, `separar_acima_de_z`, `transferir_volume` e o comando `pecas-campo`. Acertar antes o `cortar_plano`: tampar um contorno grande leva até meio minuto, e ele falha onde a superfície se cruza.
 - [ ] 7.3 Encaixe: `pinos`, `refazer_face_npz` e `assentar_superficie_npz`. Folga por tipo, sempre medida por lado: atrito 0,05, deslizante 0,20 e livre 0,40 mm. São valores de partida; os 0,3 mm de hoje seguem como padrão dos pinos até o cupom calibrar.
 - [ ] 7.4 `pecas-conferir`: folga menor e típica, contato, vão, volume que se cruza e cascas entre as peças. Recusar apertado e frouxo.
 - [ ] 7.5 Zona livre: espaço ou distância que nada pode invadir, como "o cabelo fica a 0,5 mm do óculos". Vale para toda operação, não só para o encaixe.
@@ -219,8 +251,39 @@ A lista completa, com os nomes do Blender, está em "Base do Blender" no fim.
 - [ ] 7.7 Cupom de teste: exportar só a fatia do encaixe, com três folgas numeradas, para imprimir em minutos. A folga que servir vai para o perfil da impressora e do material.
 - [ ] 7.8 `imprimir`: diagnóstico por área e plano de conserto só onde precisa.
 - [ ] 7.9 `exportar` STL e 3MF até 2 milhões de triângulos. Recusar se houver bloqueador, salvo ordem explícita.
+- [ ] 7.14 Fatiador num contêiner próprio (PrusaSlicer do Debian, por linha de comando), só para teste: abre e fatia cada STL e 3MF exportado. Programa à parte, como o Blender: não entra no motor nem na versão publicada.
 
-**Pronto quando:** as peças da sololeving v215 e a eudes47 v06 saem fechadas, com a mesma folga, e o fatiador abre sem aviso. Os pinos da v215 entram na simulação sem bater, uma peça de teste que não dá para instalar é recusada, e o cupom sai com as três folgas.
+**O que a primeira impressão real ensinou (base da sololeving, 27/12)**
+
+A base da v215/v216 passou na conferência e saiu ruim da impressora: o topo veio com 5 degraus, um dos três pinos caiu e o logo quase não aparecia. Nada disso era defeito de malha. O `imaginu-3d` corrigiu na v217 e na v218, que ainda não foram impressas.
+
+- [ ] 7.15 Plano da mesa por peça: cada peça guarda a face que apoia, e `exportar` a deita em Z = 0. Apoio, balanço e equilíbrio são medidos nessa posição. Recusar se o plano guardado não for o apoio da peça nesta versão.
+- [ ] 7.16 Aviso de degrau: face grande quase deitada, mas não paralela à mesa. Responder quantos degraus e a que distância (camada ÷ inclinação). Caso medido: 0,44° em 105 mm dá 0,8 mm de desnível e, com camada de 0,16, uma linha a cada 21 mm, igual à foto. Contato entre peças nasce paralelo à mesa das duas.
+- [ ] 7.17 Pino solto como padrão para pino pequeno: furo nas duas peças e pino impresso deitado, com ponta chanfrada, um lado chato e um de reserva. O pino de Ø5 × 3 mm em pé quebrou entre as camadas. O diâmetro em que o pino em pé passa a servir sai do cupom (7.7).
+- [ ] 7.18 Logo a partir de imagem: achar o eixo do traço e refazer com largura única, o que salva imagem pequena (150 px). Limites pelo bico: traço de 3 linhas e vão de 2. Conferir que pingos e pontos não sumiram, que se lê de baixo sem espelhar e que sobra material até os furos. Com bico 0,4, o de 35 mm tinha 39% dos vãos menores que uma linha; o de 70 mm, com traço de 1,3, resolveu na conta.
+- [ ] 7.19 Prévia da primeira camada: quanto de cada rebaixo e furo continua aberto com o bico, a compensação e o brim escolhidos. Pela simulação, o brim interno deixa só 4% do logo aberto, contra 95% sem ele. Conferir essa conta no fatiador da 7.14.
+- [ ] 7.20 Cuidados do fatiador junto do 3MF, em até 5 linhas e só o que vale para aquela peça: sem brim interno se há furo ou rebaixo na primeira camada, compensação de contorno que aperta pino e furo, e altura de camada que fecha exata.
+- [ ] 7.21 Altura que fecha com a camada: sugerir espessura e profundidade que caem em camada inteira (a base de 7,88 mm serve para 0,08, 0,12 e 0,16, com a primeira de 0,2).
+- [ ] 7.22 Peça avulsa de propósito: `soltas` declaradas no plano não contam como casca solta no ar. E triângulos no mesmo plano, em peça inclinada, não podem virar "faces que se cruzam": na v218 foram 155 avisos falsos, provados pela soma das áreas.
+
+**Dados para engenharia, por plug-in**
+
+Cálculo de queda, esforço e quebra não é o foco e não entra no motor. O motor só entrega os dados prontos, para um plug-in não precisar refazer a conta. A resposta simples, se a figura para em pé, já existe na 2.
+
+- [ ] 7.10 Pacote `fisica` nos insumos: malha fechada de cada peça, volume, massa, centro de massa, momento de inércia, área de apoio e onde as peças se encostam. Em mm, g e N, com a unidade escrita.
+- [ ] 7.11 Material no perfil: densidade, preenchimento, resistência e sentido das camadas. Valor sem fonte sai marcado como estimado.
+- [ ] 7.12 O pedido pode levar área fixa, força e queda, sempre por área com nome. O plug-in devolve nota, um valor por vértice para virar mapa de cor, e onde está o pior ponto.
+- [ ] 7.13 Plug-in de exemplo: inclinar a figura até ela tombar e responder em graus.
+
+**Levar para o projeto de geometria**
+
+O `imaginu-3d-geometria` (peças sob medida) passa a conferir e exportar pelo motor. O desenho continua lá, no `build123d`, pelo menos até a etapa 8B. Quem pede a mudança é o André, à mão, naquele projeto: daqui sai só o texto do pedido, e lá só se lê.
+
+- [ ] 7.23 Prompt pronto em `PROMPT_GEOMETRIA.md`, para copiar e colar inteiro. Diz o que trocar (`validar`, `cupom` e `exportar`), o que não mexer (medidas, desenho, STEP, regras e travas de lá), qual comando do `mixer` faz cada parte e como baixar a versão e conferir a soma. Inclui a pasta de configuração (7.26) já preenchida com os perfis e as folgas de lá. Pede para manter o caminho antigo, rodar os dois nas peças já entregues e mostrar as diferenças antes de trocar. Sem nome de cliente, porque o repositório é público.
+- [ ] 7.24 Versão de teste do motor (`v0.7.0`) montada, com a soma SHA-256, para o prompt ter o que baixar. Fica pronta nesta máquina; publicar no GitHub, só com o ok do André.
+- [ ] 7.25 Provar o prompt antes de entregar: rodar cada comando dele numa cópia temporária de uma peça já entregue e comparar folga, parede e veredito com os de lá.
+
+**Pronto quando:** as peças da sololeving v215 e a eudes47 v06 saem fechadas, com a mesma folga, e o fatiador do contêiner (7.14) abre e fatia sem aviso; um arquivo com furo, de propósito, precisa dar aviso nele. Os pinos da v215 entram na simulação sem bater, uma peça de teste que não dá para instalar é recusada, e o cupom sai com as três folgas. A base da v216 precisa dar aviso de degrau e de pino fraco, e a da v218 passar sem nenhum dos dois; as duas entram em `casos`. E os comandos do `PROMPT_GEOMETRIA.md` funcionam numa cópia de uma peça já entregue. Numa pasta fora do repositório e sem recompilar, dá para criar impressora e material, mudar parede e folga, desligar um aviso, criar uma regra e usar um exportador próprio; o motor obedece a cada um, e sem a pasta volta ao padrão.
 
 ## Etapa 8: comandos simples (G)
 
@@ -232,6 +295,10 @@ No Blender, uma tarefa simples pede o modo certo, o objeto ativo, a seleção e 
 | `consertar P7` | Achar o furo, limpar a borda, preencher, alisar e conferir as normais |
 | `separar "cabelo" encaixe=pinos folga=0.3` | Separar, tapar os dois lados, criar pinos, fazer duas booleanas e medir a folga |
 | `unir "braço" "tronco" suave=2` | Booleana, apagar a emenda, refazer a malha, alisar e refazer a textura |
+
+Feita em duas partes, uma conversa para cada. A primeira já serve sozinha.
+
+### Parte 1: comandos, problemas e plug-ins
 
 **Pedidos**
 - [ ] 8.1 Três níveis: pedido, operação (as 99) e edição de vértice e face. Quem chama começa pelo pedido e só desce se precisar.
@@ -251,10 +318,78 @@ No Blender, uma tarefa simples pede o modo certo, o objeto ativo, a seleção e 
 - [ ] 8.11 Separar com tampa dos dois lados, folga, pino e textura mantida.
 - [ ] 8.12 Conferir a montagem: peças fechadas, volume somado, folga, zonas livres e caminho de encaixe, com as contas da etapa 7.
 
+**Expandir por plug-in**
+
+Hoje o plug-in só entra por `plugin rodar`: não cabe num plano em JSON nem aparece no `ref` e no `decidir`.
+
+- [ ] 8.14 Operação de plug-in dentro do plano, com nome composto, como `"op": "figuras.trocar_cabeca"`. Vale em `corrigir`, `ensaiar`, `sessao`, `desfazer`, `ref`, `decidir` e `mapa`, com os mesmos limites e a mesma resposta. Pode misturar com as do motor no mesmo plano, e ou passa tudo ou nada muda.
+- [ ] 8.15 Pedido novo: o plug-in devolve um plano de operações, em vez de malha pronta, e o motor confere e executa. Assim ele reaproveita as do motor sem copiar nada.
+- [ ] 8.16 Outro jeito para um pedido que já existe: `consertar P7 com=NOME`. O jeito do motor é o padrão; o de fora só vale quando pedido ou escolhido no perfil do trabalho.
+- [ ] 8.17 Detector de problema: acrescenta itens à lista da 8.7, com código próprio, área, medida e conserto sugerido. Também pode acrescentar regra ao critério, nunca tirar.
+- [ ] 8.18 Um registro só para tudo que é da casa e de fora. Nome repetido é recusado, plug-in ausente ou parado vira erro com saída, e o plano guarda nome e versão do que usou.
+
+**Pronto quando (parte 1):** dez tarefas reais comuns saem com até 3 pedidos cada, os defeitos de teste somem sem criar outro, um plug-in de teste acrescenta um pedido, uma operação e um detector sem mudar uma linha do motor, sem ele tudo continua passando, e a sololeving é separada em peças fechadas com a folga certa.
+
+### Parte 2: escrita curta e arquivo da figura
+
+**Escrita curta, como no SQL**
+
+Uma linha diz onde e o quê: `em "braço direito": decimar 50%`. Serve para gente, para o Claude e para a tela. Por baixo é o mesmo plano em JSON: um vira o outro sem perda. Não é linguagem de programação: sem laço nem condição. Quem precisar disso usa um script que gera o plano.
+
+- [ ] 8.19 Mexer: `em ÁREA onde CONDIÇÃO: VERBO valores`, como `em partes onde parede < 0.8: engrossar ate=1.2`. Aceita vários verbos em ordem, e ou passa tudo ou nada muda.
+- [ ] 8.20 Perguntar: `mostrar nome, parede de partes onde parede < 1.2 até 5`. Responde só as colunas e linhas pedidas e nunca cria versão. Candidata para a resposta: tabela no formato TOON, com os nomes das colunas escritos uma vez só. Na lista de partes das duas figuras deu 30% menos tokens (conta aproximada) que o texto de hoje e 55% menos que o JSON enxuto. Só para o motor responder: para escrever pedido, continua JSON ou linha curta. Decide na 8.25.
+- [ ] 8.21 Travas: a área é obrigatória, e mexer na figura inteira só escrevendo `em tudo`. Área vazia é recusada; se a condição pegar mais do que o esperado, mostra o recibo e pergunta.
+- [ ] 8.22 Arquivo da figura, com quatro blocos. O motor compara, mostra o que falta e faz só isso; rodar de novo não muda nada. Regras obrigatórias em conflito viram pergunta (8.26). Escultura e sequência em que a ordem importa continuam como plano.
+  - `medidas`: valores com nome, origem e confirmação (3.11).
+  - `regras`: como a figura precisa ficar, como `parede >= 1.2 em tudo`, `furos = 0` e `não mexer em "rosto"`.
+  - `limites`: até onde o motor pode ir sozinho: quanto mover em mm, quanto volume e triângulo pode mudar, em que áreas, quantas tentativas e quanto tempo, o que pode ser aceito e o que precisa do seu sim. Bateu no limite, para, guarda o melhor até ali e diz o que faltou.
+  - `entrega`: arquivos, impressora, bico, camada, tamanho e peças, e as conferências que precisam passar antes de exportar.
+- [ ] 8.23 Completar e corrigir: dada meia linha, dizer o que pode vir depois. Serve à tela e à mensagem de erro.
+- [ ] 8.24 Área já conferida ganha código curto (`A3`) naquela versão, para não ser descrita de novo. Se a versão mudou o lugar, o código não vale mais, e o motor avisa.
+- [ ] 8.25 Medir nas dez tarefas: JSON contra linha curta, contando erros, pedidos e tokens. A linha vira o padrão do Claude só se ganhar. Ponto de partida, nos 473 planos salvos: a mesma coisa em linha tem só 11% menos letras que o JSON sem espaços; tirar os espaços do JSON já dá 36%. O ganho grande tem de vir de menos pedidos, resposta menor e menos imagem.
+- [ ] 8.26 Regra obrigatória ou desejável: `parede >= 0.8 obrigatória, >= 1.2 desejável`. A obrigatória impede; a desejável o motor tenta e, se não der, diz onde e quanto faltou. Só vira pergunta o conflito entre duas obrigatórias.
+- [ ] 8.27 Regra entre duas partes: `folga entre "cabelo" e "óculos" >= 0.5`, e também encostar, alinhar e ser simétrico. Usa a zona livre (7.5) e a conferência de encaixe (7.4).
+- [ ] 8.28 O que se espera da área, na própria linha: `em "mão direita" (1 pedaço, até 40 mm): ...`. Se vier diferente, para antes de mexer. É o `espera` que o plano em JSON já tem.
+- [ ] 8.29 Busca com nome: `chamar "pontas finas" = partes onde parede < 0.8`. Guarda a pergunta, não a lista: refaz a conta em cada versão. Nome igual ao de uma parte é recusado, e busca que depende dela mesma também.
+- [ ] 8.30 Plano B na mesma linha: `engrossar ate=1.2 senão ate=1.0 senão perguntar`. Vale o primeiro que passar na conferência, e a resposta diz qual foi e por que os outros não.
+- [ ] 8.31 Modelo da casa: `usa padrao_bico_04`, guardado na pasta de configuração (7.26). A figura escreve só o que muda. O motor mostra o arquivo completo quando pedido, e a versão guarda o que valia na hora, para o modelo mudar depois sem alterar entrega antiga.
+- [ ] 8.32 Testar pela linha de comando, sem interface gráfica. `./dev mixer linha NOME 'em "capa": engrossar ate=1.2'` roda uma linha só; `./dev mixer linha NOME`, sem o pedido, abre um terminal que fica esperando a próxima, com o modelo já na memória. Nele, a tecla Tab completa (8.23), a seta para cima repete, pergunta do motor se responde com o número da opção, `simular` na frente não muda nada e `desfazer` volta. Mostra também o mesmo pedido em JSON quando pedido.
+- [ ] 8.33 Treino sem risco: `./dev mixer linha --treino` abre uma cópia descartável de uma figura de `casos` ou o boneco dos testes. No fim, grava num arquivo o que foi digitado, a resposta e o que não foi entendido, para corrigir a escrita com o uso de verdade.
+
+Fica para depois, sem refazer nada: perguntar entre versões, como `mostrar parede de "mão" em v03 até v07`, para achar onde um defeito nasceu. Fica de fora: laço, função, variável que muda e regra de gosto. Cada pedido tem um jeito só de ser escrito.
+
 **Medir a facilidade**
 - [ ] 8.13 Contar pedidos, tokens e erros por tarefa e comparar com o medido em 0.11.
 
-**Pronto quando:** dez tarefas reais comuns saem com até 3 pedidos cada, os defeitos de teste somem sem criar outro, e a sololeving é separada em peças fechadas com a folga certa.
+**Pronto quando (parte 2):** todo plano de teste vai de JSON para linha e volta igual, um pedido sem área é recusado, e o arquivo da figura, rodado duas vezes, não muda nada na segunda. Duas regras obrigatórias em conflito viram pergunta, uma desejável que não deu aparece na resposta com lugar e medida, e uma área diferente da esperada para o pedido antes de mexer. Tudo isso na eudes47 e na sololeving. No fim, você testa: um roteiro de dez pedidos para digitar no terminal, e o que você achar ruim de escrever muda antes de a etapa fechar.
+
+## Etapa 8B: peças por fórmula (G)
+
+A figura continua em triângulos: rosto e cabelo esculpidos não têm fórmula. Já base, pino, encaixe, logo e peça técnica passam a ser guardados como fórmula: formas, medidas com nome e contas. Hoje a medida se perde assim que a forma é criada, e o cilindro sai com 32 lados, o que dá 0,14 mm de erro num de 60 mm, contra uma folga deslizante de 0,20.
+
+**Guardar**
+- [ ] 8B.1 Dois tipos de peça na cena: malha ou fórmula. A fórmula é uma árvore de formas, posições, uniões, subtrações e intersecções, com conta em `f64`, salva no `.mixer` e em cada versão. Arquivo antigo abre igual.
+- [ ] 8B.2 Medida com nome e conta simples, como `furo = tubo + 2 * folga(deslizante)`. Usa a origem e a confirmação da 3.11. Recusar conta em círculo, nome que não existe e medida impossível.
+- [ ] 8B.3 Triângulos só quando precisa, com erro máximo em mm (0,01 de padrão) e lados calculados pelo raio. O erro cai sempre para o lado da folga: o furo nunca sai menor nem o eixo maior que o pedido. Mesma saída com qualquer número de núcleos.
+
+**Formas**
+- [ ] 8B.4 As prontas da etapa 5, agora por fórmula: caixa, cilindro, cone, esfera, anel, tubo e texto.
+- [ ] 8B.5 Contorno com linhas, arcos e furos: esticar, com ou sem inclinação, girar em torno de um eixo e ligar dois contornos.
+- [ ] 8B.6 Rosca interna e externa: diâmetro, passo, comprimento, mão e folga. Tabela das roscas comuns, com a norma de onde veio cada valor.
+- [ ] 8B.7 Canto arredondado e chanfro como medida da forma: caixa, cilindro, furo e contorno. Aresta qualquer, depois de unir, fica para o plug-in.
+
+**Mudar e usar**
+- [ ] 8B.8 Trocar uma medida refaz a peça numa versão nova e diz o que mudou em mm. Dá para simular antes.
+- [ ] 8B.9 Folga por tipo de encaixe tirada do perfil (7.3). A contraparte e a zona livre (7.4 e 7.5) também podem ser fórmula.
+- [ ] 8B.10 Juntar com a figura: base, pino, furo e logo. Só o encontro vira triângulo, e a fórmula fica guardada para refazer com outra medida.
+- [ ] 8B.11 Esculpir ou alisar uma peça por fórmula a transforma em malha. O motor avisa e pergunta antes; a fórmula continua na versão anterior.
+- [ ] 8B.12 Pelos comandos simples da etapa 8, com um pedido para criar e um para mudar a medida. Tudo aparece no `ref`, no `decidir` e no mapa.
+
+**Fora do motor**
+- [ ] 8B.13 Porta para plug-in: entregar a fórmula e as medidas em JSON, e aceitar fórmula de volta, não só malha. O plug-in de STEP, com o `build123d`, usa essa porta e mora em repositório próprio: lê e grava STEP e arredonda qualquer aresta. Aqui fica só um plug-in de exemplo para teste.
+- [ ] 8B.14 Segundo prompt para o projeto de geometria, como o da 7.23: peça nova pode nascer no motor; as antigas continuam no `build123d`.
+
+**Pronto quando:** três peças já entregues do projeto de geometria (uma com rosca, uma com contorno esticado e uma com texto), refeitas por fórmula, ficam a até 0,02 mm do STL de lá; trocar uma medida é um pedido só, e a peça nova passa na conferência; os pinos da sololeving v215, por fórmula, dão a mesma folga de hoje; a eudes47 ganha uma base por fórmula e troca de diâmetro sem mudar a figura; e os arquivos antigos abrem iguais.
 
 ## Etapa 9: escultura (G)
 
@@ -271,6 +406,16 @@ No Blender, uma tarefa simples pede o modo certo, o objeto ativo, a seleção e 
 - [ ] 9.8 Superfície: Smooth, Plane (achatar, encher, raspar e aparar) e Pinch.
 - [ ] 9.9 Mover: Grab, Elastic Deform e Snake Hook.
 - [ ] 9.10 Voltar à forma original com pincel.
+- [ ] 9.21 Variações do mesmo motor de pincel, trazidas da etapa 15: Clay Thumb, Scrape Multiplane, Thumb, Nudge, Rotate, Relax Slide e Density.
+- [ ] 9.22 Pincéis prontos com nome, que são só ajustes salvos dos tipos acima, como o Blender faz: aparar em plano travado, polir superfície dura, vinco fino, puxar de leve e puxar só a silhueta.
+
+**Ideias de add-ons, feitas do zero** (só a ideia: add-on do Blender costuma ser GPL)
+- [ ] 9.23 Padrão que se repete ao longo do traço: costura, corda, corrente, zíper, rachadura e cicatriz, com começo e fim suaves.
+- [ ] 9.24 Peça pronta ao longo de um traço ou num ponto: rebite, botão, fivela e espinho, da biblioteca da 5.15. Sai como peça solta, para unir depois.
+- [ ] 9.25 Mecha de cabelo por linha: largura, altura, ponta e torção.
+- [ ] 9.26 Dano: lasca, corte e desgaste na quina, com semente fixa para sair sempre igual.
+- [ ] 9.27 Biblioteca de imagens de pincel, com a licença anotada em cada uma. Só entra o que permite uso comercial.
+- [ ] 9.28 Pincel de fora de dois jeitos. Por arquivo (curva de queda, imagem, espaçamento e combinação dos tipos prontos), roda dentro do motor e na mesma velocidade. Por programa, recebe o traço inteiro e devolve o resultado: serve para efeito especial, não para os 50 ms.
 
 **Proteger e agir em área**
 - [ ] 9.11 Máscara: pintar, caixa, laço, crescer, borrar, contraste, inverter, por cavidade e por cor. Ligada à trava da etapa 3.
@@ -328,6 +473,30 @@ Esculpir sem ficar olhando imagem. Quem chama (o Claude, um script ou você) esc
 - [ ] 10.15 Primeira versão em Python com o DRTK (licença MIT), que já usamos. O `nvdiffrast` fica fora: a licença não permite uso comercial.
 - [ ] 10.16 O laço, a nota e o acabamento são os mesmos, com ou sem o plug-in.
 
+**Plug-ins em repositório próprio** (antes da 10.13, que é o primeiro deles)
+
+Cada plug-in de verdade tem o seu repositório. Aqui fica só o `inflar`, que é exemplo e teste.
+
+- [ ] 10.29 `plugin instalar ENDEREÇO@versão`, `atualizar` e `remover`. Um arquivo guarda endereço, versão e soma SHA-256 de cada um. Mostrar a ficha e pedir seu sim antes de instalar.
+- [ ] 10.30 Pasta de instalados fora do Git do motor e fora do `./dev teste` dele. Cada repositório traz os próprios testes.
+- [ ] 10.31 Ambiente próprio: o plug-in diz qual contêiner usa, com as bibliotecas dele e GPU se precisar. Sem internet, salvo com `--autorizar fora`.
+- [ ] 10.32 Versão do contrato na ficha: plug-in feito para outra versão é recusado com o motivo.
+- [ ] 10.33 `plugin conferir PASTA`: teste do contrato que cada repositório roda sozinho antes de publicar.
+
+**Mapas que guiam o render diferencial**
+
+Cada mapa entra com peso próprio e pode ser desligado. O motor já desenha profundidade, normal, máscara, área e curvatura (2.7), então figura e alvo saem da mesma câmera e da mesma conta.
+
+- [ ] 10.20 Mapas de forma: silhueta, profundidade, normal, curvatura e linhas de vinco e contorno.
+- [ ] 10.21 Mapas de apoio: máscara de cada parte com nome, pontos marcados (canto do olho, ponta da orelha), cinza com luz conhecida e cor.
+- [ ] 10.22 Mapa de confiança: quanto vale cada pixel. Borda, região escondida e superfície de lado para a câmera pesam menos.
+- [ ] 10.23 Profundidade em mm ou só relativa. A relativa é alinhada antes, por escala e deslocamento, na parte que não vai mudar. Se não alinhar, é recusada.
+- [ ] 10.24 Concordância: normal, profundidade e silhueta precisam contar a mesma forma, e as vistas também. O mapa que discorda perde peso ou é recusado, com o motivo.
+- [ ] 10.25 Do grosso para o fino: primeiro silhueta e profundidade, depois normal e curvatura. Imagem pequena antes da grande.
+- [ ] 10.26 Freios: não esticar triângulo, não cruzar face, não mudar volume além do limite, manter a simetria quando pedida e não mexer na borda da área.
+- [ ] 10.27 Malha pobre para o detalhe pedido: o motor refina entre uma rodada e outra (9.16). O plug-in não muda a ligação dos triângulos.
+- [ ] 10.28 Provar cada mapa: medir a mesma área com e sem ele, nos dois modelos. Só fica ligado por padrão o que melhorar a prova escondida (10.7).
+
 **Confiar no número**
 - [ ] 10.17 Calibrar com o passado: a nota precisa pôr as versões que você aprovou à frente das que recusou. Onde errar, ela só avisa, não decide.
 - [ ] 10.18 Resposta em até 10 linhas: nota antes e depois, onde falta, regra em risco e próximo traço.
@@ -359,15 +528,23 @@ Esculpir sem ficar olhando imagem. Quem chama (o Claude, um script ou você) esc
 - [ ] 11.11 Detalhe do rosto: `textura_detalhe`, `textura_detalhe_incluir`, `textura_ilha_extra`, `textura_desenhar`. Nunca trocar a cor do olho.
 - [ ] 11.12 Conferência de cor: diferença por área e aviso de costura visível.
 - [ ] 11.13 Refazer sozinha a textura quando a malha mudar, aproveitando as camadas.
+- [ ] 11.14 Ponto de entrada para plug-in: gerar ou mudar uma camada, abrir a UV e passar cor entre malhas. A camada nova entra por cima, sem apagar as outras.
 
 **Pronto quando:** passar a textura da sololeving para uma malha refeita não deixa costura visível nem ponto solto, e você aprova o antes e depois.
 
-## Etapa 12: rosto, cabeça, corpo e cabelo (G)
+## Etapa 12: rosto, cabeça, corpo e cabelo, como plug-in (G)
 
-São as operações próprias do IMAGINU. Usam tudo o que veio antes.
+São as operações próprias do IMAGINU. Usam tudo o que veio antes, mas moram no plug-in `figuras`, em repositório próprio, escrito em Rust e usando o motor como biblioteca. O motor fica geral e funciona sem ele. O plug-in também é só conta, sem IA, e passa pela mesma zona, trava e conferência de qualquer outro.
+
+**No motor, porque serve para qualquer figura**
+- [ ] 12.9 Pedido de plug-in com duas figuras, várias peças e pontos marcados. Hoje ele leva uma área de uma peça só.
+- [ ] 12.10 Plug-in que troca a emenda: a borda que pode mudar vem escrita no pedido, e o motor confere se a emenda fechou.
+- [ ] 12.11 Deformação que preserva detalhe (ARAP), usada pela 12.2.
+
+**No plug-in**
 
 - [ ] 12.1 Marcos do corpo e do rosto: `marcar-corpo`, `medir-corpo`, `segmentar-pele`, `blueprint`, `previa`.
-- [ ] 12.2 Deformação que preserva detalhe (ARAP), base do pescoço e do busto: `registrar_nao_rigido`, `reconstruir_pescoco`, `reconstruir_faixa`.
+- [ ] 12.2 Base do pescoço e do busto, com a deformação da 12.11: `registrar_nao_rigido`, `reconstruir_pescoco`, `reconstruir_faixa`.
 - [ ] 12.3 Rosto: `deformar_quadro`, `simetrizar_rosto`, `moldar_rosto`, `transplantar_rosto` e o comando `comparar-rosto`.
 - [ ] 12.4 Busto: comando `busto`, `trocar_busto`, `alisar_corte`, `alisar_juncao`, com `secoes-pescoco` e `inspecionar-encaixe` para conferir.
 - [ ] 12.5 Cabeça: `encaixar_cabeca`, `escalar_cabeca`, `trocar_cabeca`, `estender_pescoco`, `fundir_pescoco`, `fundir_figura`, `remover_crosta`.
@@ -375,22 +552,36 @@ São as operações próprias do IMAGINU. Usam tudo o que veio antes.
 - [ ] 12.7 Corpo: `alongar_membro`, `engrossar_membro`.
 - [ ] 12.8 Cabelo: comando `cabelo`, `cabelo_pontas`, `cabelo_realcar`, `cabelo_varrer`, `cabelo_colorir`.
 
-**Pronto quando:** os casos reais passam e você aprova rosto, pescoço e cabelo lado a lado com a versão atual.
+**Pronto quando:** sem o plug-in, o motor passa em todos os testes; com ele, os casos reais passam e você aprova rosto, pescoço e cabelo lado a lado com a versão atual.
 
 ## Etapa 13: porta para a tela, scripts e Claude (M)
+
+A interface gráfica é outro projeto, em repositório próprio. Ela usa uma versão publicada do motor (14.6), como o `imaginu-3d`. Aqui fica só a porta: servidor, eventos, receitas e a ponte MCP, para o Claude usar o motor mesmo sem a tela. O Claude fica do lado de fora: o motor recebe pedidos e nunca chama uma IA.
+
 
 - [ ] 13.1 Servidor local com a sessão aberta. Tela e Claude usam as mesmas operações e o mesmo histórico.
 - [ ] 13.2 Canal rápido para a tela: mandar só o pedaço da malha que mudou.
 - [ ] 13.3 Eventos para a tela: seleção, alvo desenhado (linha, contorno ou área), progresso, cancelar, desfazer, aviso e aprovação.
-- [ ] 13.4 A tela reaproveita tudo: clicar numa parte mostra o recibo, a lista de problemas vira painel e cada pedido vira botão.
+- [ ] 13.4 A tela reaproveita tudo: clicar numa parte mostra o recibo, a lista de problemas vira painel e cada pedido vira botão. Cada clique mostra a linha que ele escreveu (8.19), que dá para copiar, mudar e repetir.
 - [ ] 13.5 Ponte para o Claude (MCP, com `rmcp`), separada e opcional. Poucas ferramentas e gerais, como abrir, achar área, ver problemas, medir, ensaiar, corrigir, esculpir até o alvo, conferir e explicar uma operação. Não carregar as 99 de uma vez.
-- [ ] 13.6 Receita com parâmetros: salvar uma sequência aprovada, os valores que podem variar e o que não pode mudar. Repetir em outra área ou figura sem novo plano, e recusar se mudar algo da segunda lista.
+- [ ] 13.6 Receita com parâmetros, no mesmo arquivo da 8.22: salvar uma sequência aprovada, os valores que podem variar e o que não pode mudar. Repetir em outra área ou figura sem novo plano, e recusar se mudar algo da segunda lista.
 - [ ] 13.7 Plug-in de IA 3D: o comando `ia` de hoje vira plug-in, que recebe os insumos, chama o Hi3D no Modal e devolve a malha alinhada.
 - [ ] 13.8 Guia para escrever plug-in, com modelo pronto em Python e em Rust.
 - [ ] 13.9 Vídeo e página do modelo: comandos `video` e `vitrine`.
-- [ ] 13.10 Documento da porta, com exemplos, para começar a interface gráfica.
+- [ ] 13.10 Documento da porta, com exemplos e número de versão, para o projeto da interface gráfica começar sem ler o código do motor.
 
-**Pronto quando:** uma página de teste abre um modelo, marca uma área, dá uma pincelada e desfaz, e o Claude enxerga a mudança em números.
+**Porta para geradores 3D**
+
+O gerador (difusão latente com SDF, reconstrução direta, malha autorregressiva ou o que vier) é uma rede treinada, com GPU: mora em plug-in, em repositório próprio. O motor faz a conta de antes e de depois. A aposta para figura de impressão é a difusão com SDF, porque a saída já é um volume; a autorregressiva ainda faz malha leve demais (até umas 64 mil faces, contra quase 2 milhões da eudes47).
+
+- [ ] 13.11 Exportar para uso de fora, em `.npz`: o volume com a distância até a superfície (6.3) e pontos da superfície com a normal, com reforço nas quinas e nos detalhes finos. Tudo em mm, com a escala e o centro para voltar ao lugar. Hoje o motor só lê esse formato.
+- [ ] 13.12 Receber um volume pronto e transformar em malha fechada pela conta da 6.3. Avisar parede dupla, casca solta e quina borrada, que são os defeitos comuns desses modelos.
+- [ ] 13.13 Tipo de plug-in `gerador`: recebe imagem, vistas, pontos ou uma área e devolve uma ou várias opções, em malha ou volume. Cada opção entra como peça nova, nunca por cima da figura.
+- [ ] 13.14 Comparar as opções com a mesma régua: conserto, espessura, furos, detalhe e semelhança com as vistas pedidas (etapa 10). O motor ordena e mostra os números; quem escolhe é você.
+- [ ] 13.15 Pacote de treino: malha, volume, vistas, pedido e se foi aprovada ou recusada (3.13). Só entra modelo marcado como liberado, e o padrão é não liberado. Modelo de cliente fica de fora sem autorização dele. O pacote fica nesta máquina.
+- [ ] 13.16 Na ficha do plug-in, a licença do modelo e se permite uso comercial. Sem isso escrito, o motor avisa antes de rodar.
+
+**Pronto quando:** uma página de teste abre um modelo, marca uma área, dá uma pincelada e desfaz, e o Claude enxerga a mudança em números. Um gerador de mentira, só para teste, devolve três opções (uma em volume, uma com furo e uma com parede dupla); o motor conserta ou recusa cada uma e põe na ordem certa. O volume exportado da eudes47 e da sololeving volta a ser malha a até meio quadradinho da original, e o pacote de treino recusa modelo não liberado.
 
 ## Etapa 14: usar no trabalho real, pelo GitHub (M)
 
@@ -406,7 +597,7 @@ O motor não entra no `imaginu-3d`. São dois projetos: este publica versões no
 **Publicar o motor**
 - [ ] 14.6 Versão com número (`v1.0.0`) na página de versões do repositório: o `mixer` já compilado, os plug-ins, a soma SHA-256 de cada arquivo e a lista do que mudou. Só sai de um commit em que o `./dev teste` passou, e só quando você pedir.
 - [ ] 14.7 Conferir antes de publicar que nada de cliente vai junto: nem modelo, nem imagem, nem as pastas `casos` e `trabalhos`.
-- [ ] 14.8 Promessa entre os dois projetos: comandos, plano em JSON e formato da resposta. Mudança que quebra plano antigo sobe o primeiro número da versão e vem escrita na lista. `mixer --version` diz qual está em uso.
+- [ ] 14.8 Promessa entre os dois projetos: comandos, plano em JSON, arquivos de configuração e formato da resposta. Mudança que quebra plano antigo sobe o primeiro número da versão e vem escrita na lista. `mixer --version` diz qual está em uso.
 
 **Usar no `imaginu-3d`** (mudança feita lá, em conversa própria naquele projeto)
 - [ ] 14.9 Um arquivo guarda o número e a soma da versão escolhida. Um atalho pequeno baixa essa versão do GitHub uma vez, sem precisar de chave, confere a soma e roda no Docker, sem internet depois disso.
@@ -421,10 +612,10 @@ Nada aqui impede as entregas. Escolha pela falta que fizer no uso.
 
 - [ ] 15.1 Pano: pincel e filtro que simulam tecido, para puxar, apertar e formar dobra. É o primeiro da fila, porque dobra de roupa já deu trabalho aqui.
 - [ ] 15.2 Pose: Pose e Boundary, para dobrar braço, perna e aba sem esqueleto.
-- [ ] 15.3 Pincéis restantes: Clay Thumb, Scrape Multiplane, Thumb, Nudge, Rotate, Relax Slide, Scene Project e Density.
+- [ ] 15.3 Pincel restante: Scene Project. Os outros foram para a 9.21.
 - [ ] 15.4 Cor na escultura: Paint, Smear e Blur, com cor por vértice.
 - [ ] 15.5 Níveis de detalhe que vão e voltam (Multiresolution) e seus dois pincéis de deslocamento.
-- [ ] 15.6 Curvas editáveis, giro em torno de eixo e parafuso.
+- [ ] 15.6 Curvas editáveis. O giro em torno de eixo e a rosca foram para a 8B.
 - [ ] 15.7 Modificadores e edições raras da lista "Base do Blender".
 - [ ] 15.8 Uso por Python (`pyo3`), para os scripts que já existem.
 
@@ -452,12 +643,12 @@ Conferidas no crates.io em 26/12/2026. "Testada" quer dizer que a biblioteca de 
 | Contas 3D | `glam` 0.34 | MIT ou Apache-2.0 | Em uso (etapa 1) |
 | Usar todos os núcleos | `rayon` 1.12 | MIT ou Apache-2.0 | Em uso (etapa 1) |
 | Raio e proximidade | `parry3d` 0.31 | Apache-2.0 | Em uso (etapa 2). Contra `obvhs` e `bvh`: monta mais devagar, mas responde antes e usa menos memória |
-| Booleana | `manifold3d` 0.5 | Apache-2.0 | Origem testada; é ligação para C++ |
+| Booleana | `manifold3d` 0.5 | Apache-2.0 | Em uso (etapa 6), só no pedaço perto do corte; é ligação para C++ |
 | Booleana, reserva | `boolmesh` 0.2, toda em Rust | MPL-2.0 | A testar |
-| Reduzir triângulos | `meshopt` 0.7 | MIT ou Apache-2.0 | Origem testada, sem UV |
-| Volume para malha | `fast-surface-nets` 0.2 | MIT ou Apache-2.0 | A testar |
-| Sistemas de equações | `faer` 0.24 | MIT | A testar |
-| Triangular furos | `spade` 2.15 e `robust` 1.2 | MIT ou Apache-2.0 | A testar |
+| Reduzir triângulos | `meshopt` 0.7 | MIT ou Apache-2.0 | Em uso (etapa 6), com UV; o erro e os cruzamentos são conferidos por nós |
+| Volume para malha | conta nossa | – | `fast-surface-nets` ficou de fora: pede a grade inteira na memória e deixa aresta com quatro faces |
+| Sistemas de equações | `faer` 0.24 | MIT | Em uso (etapa 6) |
+| Triangular furos | conta nossa | – | `spade` e `robust` não fizeram falta: o furo não é plano |
 | Abrir UV | `xatlas-rs` 0.1 | MIT | Parada desde 2019 |
 | STL, OBJ e PLY | leitura e gravação nossas | – | `tobj` e `stl_io` ficaram de fora: a solda e a ordem dos vértices precisam ser nossas |
 | Ler GLB | `gltf` 1.4 | MIT ou Apache-2.0 | Em uso (etapa 1); a gravação é nossa |
@@ -466,6 +657,7 @@ Conferidas no crates.io em 26/12/2026. "Testada" quer dizer que a biblioteca de 
 | Imagens | `image` 0.25 e `png` 0.18; letras com `font8x8` 0.3 | MIT ou Apache-2.0 | Em uso (etapa 2); o desenho da figura é nosso |
 | Contrato | `serde_json`, `schemars` 1.2 | livres | Em uso (etapa 3) |
 | Plug-in de render diferencial | DRTK, em Python | MIT | Usada nos testes de dezembro; fora do motor |
+| Plug-in de STEP | `build123d`, em Python, sobre o OpenCASCADE | Apache-2.0; o OpenCASCADE é LGPL-2.1 | Já usado no projeto de geometria; fora do motor, em repositório próprio |
 | Ponte para o Claude | `rmcp` 3.17 | Apache-2.0 | A testar |
 
 ## Base do Blender: o que entra e quando
@@ -495,8 +687,8 @@ Comparado com os índices do manual oficial do Blender em 26/12/2026. **1ª** = 
 - Fora: Armature, Build, Wave, Mesh Cache, Mesh Sequence Cache, Weight Edit, Weight Mix, Weight Proximity, Geometry Nodes e os de física.
 
 **Escultura: os 32 tipos de pincel**
-- 1ª: Draw, Draw Sharp, Clay, Clay Strips, Layer, Inflate, Blob, Crease, Smooth, Plane, Pinch, Grab, Elastic Deform, Snake Hook, Mask e Draw Face Sets.
-- 2ª: Clay Thumb, Scrape Multiplane, Thumb, Pose, Nudge, Rotate, Relax Slide, Boundary, Scene Project, Cloth, Density, Paint, Smear, Blur, Erase Multires Displacement e Smear Multires Displacement.
+- 1ª: Draw, Draw Sharp, Clay, Clay Strips, Layer, Inflate, Blob, Crease, Smooth, Plane, Pinch, Grab, Elastic Deform, Snake Hook, Mask, Draw Face Sets, Clay Thumb, Scrape Multiplane, Thumb, Nudge, Rotate, Relax Slide e Density.
+- 2ª: Pose, Boundary, Scene Project, Cloth, Paint, Smear, Blur, Erase Multires Displacement e Smear Multires Displacement.
 
 **Escultura: o resto**
 - 1ª: Mask, Hide, Face Set e Trim por gesto, Line Project, Mesh Filter, Mask by Color, Edit Face Set, Expand, Mask Extract, Mask Slice, Dyntopo e Voxel Remesher.
@@ -520,7 +712,7 @@ Comparado com os índices do manual oficial do Blender em 26/12/2026. **1ª** = 
 - Modelo de IA dentro do motor: só por plug-in.
 - Animação, esqueleto, física, fluido, partículas e fumaça.
 - Editor de nós, composição, editor de vídeo e render realista.
-- Quads, corte em anel, curvas NURBS e modelagem técnica (CAD, STEP e roscas). Peça técnica continua no projeto `imaginu-3d-geometria`; os dois trocam peças por STL ou 3MF.
+- Quads, corte em anel, curvas NURBS e o miolo de um programa de CAD. Ler e gravar STEP, e arredondar qualquer aresta depois de unir, só por plug-in com o `build123d` (8B.13).
 - Os itens "Fora" da lista acima.
 - Leitura direta de `.blend`: as versões antigas entram pelo `conversor`.
 
@@ -536,6 +728,8 @@ Comparado com os índices do manual oficial do Blender em 26/12/2026. **1ª** = 
 | `manifold3d` depender de C++ | Aceitar no computador; testar `boolmesh` se um dia rodar no navegador |
 | 8 GB de memória apertarem com malha grande | Limite no contêiner, medir o pico em cada etapa e compilar com menos tarefas ao mesmo tempo |
 | Folga certa na conta e errada na impressão | Cupom antes da figura inteira; o resultado ajusta o perfil da impressora |
+| Malha perfeita e impressão ruim (degrau, pino quebrado, logo tampado) | Medir na posição da mesa e com o bico (7.15 a 7.19); cada foto de impressão com defeito vira caso de teste |
+| A etapa 8B crescer até virar um CAD | Só entram as formas da lista dela; o resto fica para o plug-in de STEP |
 | Projeto grande parar no meio | As etapas 3 e 7 já entregam algo que funciona sozinho |
 | Resultado diferente do antigo sem ninguém ver | Casos reais rodam a cada mudança, não só no fim |
 | Versão nova do motor atrapalhar uma entrega | O `imaginu-3d` fica preso a um número de versão e só troca quando você quiser |

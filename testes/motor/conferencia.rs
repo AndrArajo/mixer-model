@@ -1,6 +1,9 @@
 //! Passo 3.5 e 3.6: o que a conferência aceita, o que recusa e por quê.
 
-use crate::comum::{consta, recusou};
+use crate::{
+    comum::{consta, recusou},
+    oficina::fazer,
+};
 use motor::{
     Cena, Imagem, Malha, Material, Objeto,
     analise::Relatorio,
@@ -12,6 +15,7 @@ use motor::{
     tela::Tela,
     zona::Alcance,
 };
+use serde_json::json;
 use std::collections::BTreeMap;
 
 const TUDO: [Dado; 4] = [Dado::Forma, Dado::Triangulos, Dado::Cor, Dado::Pecas];
@@ -281,6 +285,24 @@ fn parede_afinada_com_outros_triangulos() {
     assert!(mesa().ver(&oca(7.0, 4), &oca(7.0, 5)).passou());
 }
 
+/// Na quina a medida vai de través, e muda muito quando ela vira um pouco. A chapa que
+/// engrossou não pode ser recusada por isso; a que afinou de verdade continua recusada.
+#[test]
+fn quina_que_vira_nao_e_parede_afinada() {
+    let picada = |mm: f64, vezes: u32| {
+        let c = Cena::de("Placa", formas::caixa(20.0, 20.0, mm));
+        fazer(&c, "subdividir", &json!({"vezes": vezes})).unwrap()
+    };
+    let mut m = mesa();
+    m.parede = Some(1.2);
+    let fina = picada(0.6, 4);
+    let grossa = fazer(&fina, "engrossar", &json!({"minimo_mm": 1.2})).unwrap();
+    let c = m.ver(&fina, &grossa);
+    assert!(c.passou(), "{:?}", c.motivos);
+    consta(&m.ver(&grossa, &fina).motivos, "afinou a parede");
+    consta(&m.ver(&picada(1.0, 4), &fina).motivos, "afinou a parede");
+}
+
 #[test]
 fn trocar_triangulos_mede_pela_superficie() {
     // A bola mais fina é a mesma bola: a mudança é pequena.
@@ -489,4 +511,31 @@ fn criterio_basico_avancado_e_limite_proprio() {
         c.limitar("beleza", 1.0),
         "não conheço a regra beleza. Existem: furos",
     );
+}
+
+/// Faces iguais no mesmo lugar, cada uma com a sua textura, como nas chamas em dupla.
+#[test]
+fn faces_gemeas_nao_trocam_de_cor() {
+    let mut c = bola();
+    let m = &mut c.objetos[0].malha;
+    m.uv = vec![[[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]; m.triangulos.len()];
+    let (t, n) = (m.triangulos[7], m.triangulos.len());
+    m.triangulos.push(t);
+    m.uv.push([[0.5, 0.5], [0.9, 0.5], [0.5, 0.9]]);
+    m.triangulos.push([t[0], t[2], t[1]]);
+    m.uv.push([[0.2, 0.2], [0.3, 0.2], [0.2, 0.3]]);
+    let mut regras = mesa();
+    regras.altera = vec![Dado::Forma, Dado::Triangulos];
+    // Tirar a primeira face muda todas de número, mas não a pintura de ninguém.
+    let mut d = c.clone();
+    d.objetos[0].malha.triangulos.remove(0);
+    d.objetos[0].malha.uv.remove(0);
+    let r = regras.ver(&c, &d);
+    assert_eq!(r.mudanca.faces_com_outra_cor, 0, "{:?}", r.motivos);
+    // Virar uma no lugar não a troca pela gêmea do avesso.
+    let mut d = c.clone();
+    d.objetos[0].malha.triangulos[n].swap(1, 2);
+    d.objetos[0].malha.uv[n].swap(1, 2);
+    let r = regras.ver(&c, &d);
+    assert_eq!(r.mudanca.faces_com_outra_cor, 0, "{:?}", r.motivos);
 }

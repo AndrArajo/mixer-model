@@ -1,6 +1,7 @@
 # Modelos de cliente: nunca entram no Git
 /casos/
 /trabalhos/
+/biblioteca/
 *.blend
 *.stl
 *.obj

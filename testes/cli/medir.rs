@@ -8,7 +8,11 @@ use std::path::Path;
 #[test]
 fn analisar_peca_boa_nao_faz_imagem() {
     let p = Pasta::nova("analisar-boa");
-    let a = gravar(&p, "f.mixer", &Cena::de("Figura", formas::cubo(20.0)));
+    let a = gravar(
+        &p,
+        "f.mixer",
+        &Cena::de("Figura", formas::caixa(10.0, 10.0, 20.0)),
+    );
     diz(
         &pre_analisar(&[&a]).unwrap(),
         &[
@@ -23,9 +27,9 @@ fn analisar_peca_boa_nao_faz_imagem() {
     diz(
         &t,
         &[
-            "Figura: 20.0 × 20.0 × 20.0 mm, 8.0 cm³",
+            "Figura: 10.0 × 10.0 × 20.0 mm, 2.0 cm³",
             "furos 0, cascas 1, arestas ruins 0",
-            "contato 400.0 mm², margem de apoio 10.0 mm",
+            "contato 100.0 mm², margem de apoio 5.0 mm",
             "impede (0): nada",
             "avisos (0): nada",
             "análise guardada",

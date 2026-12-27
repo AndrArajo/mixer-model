@@ -1,11 +1,11 @@
 //! O contrato: cada operação declara nome, parâmetros, limites, o que altera e o
 //! que exige. O manual e a conferência saem daqui, nunca de um texto à parte.
 
-use crate::{Cena, Vizinhanca, esquema, zona::Zona};
+use crate::{Cena, Vizinhanca, esquema, onde::Onde, zona::Zona};
+use glam::DAffine3;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
-use std::collections::BTreeMap;
 
 /// O que uma operação pode mudar. O que mudar sem estar declarado é recusado.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -19,6 +19,10 @@ pub enum Dado {
     Cor,
     /// Criar, apagar ou renomear peças.
     Pecas,
+    /// Pai, grupo, origem, visível, travada, sombreado e modificadores da peça.
+    Arranjo,
+    /// Deixar a malha aberta de propósito. Sem isto, furo novo é recusado.
+    Abertura,
 }
 
 /// O que precisa ser verdade antes de a operação começar.
@@ -109,14 +113,36 @@ pub trait Operacao: DeserializeOwned + JsonSchema + 'static {
         None
     }
 
-    /// Muda as peças `alvo` da cena.
-    fn aplicar(&self, cena: &mut Cena, alvo: &[usize]) -> Result<(), String>;
+    /// Quantos mm a superfície da área pode sair de onde estava só por causa deste
+    /// pedido. A conferência aceita o lugar novo até aí; o resto da figura, nunca.
+    fn folga(&self) -> f64 {
+        0.0
+    }
+
+    /// Muda as peças `alvo` da cena. Cada operação escreve esta ou
+    /// [`Operacao::aplicar_em`], que também recebe a área.
+    fn aplicar(&self, cena: &mut Cena, alvo: &[usize]) -> Result<(), String> {
+        self.aplicar_em(cena, alvo, &Onde::tudo())
+    }
+
+    /// Para onde a operação leva cópias inteiras da peça. A parede de uma cópia é
+    /// comparada com a do original, e não com o que havia no lugar dela.
+    fn copias(&self) -> Vec<DAffine3> {
+        vec![]
+    }
+
+    /// Muda só o que está em `onde` nas peças `alvo`.
+    fn aplicar_em(&self, cena: &mut Cena, alvo: &[usize], _onde: &Onde) -> Result<(), String> {
+        self.aplicar(cena, alvo)
+    }
 }
 
 /// Uma operação com os parâmetros já conferidos.
 trait Pronta {
     fn zona(&self) -> Option<Zona>;
-    fn aplicar(&self, cena: &mut Cena, alvo: &[usize]) -> Result<(), String>;
+    fn folga(&self) -> f64;
+    fn copias(&self) -> Vec<DAffine3>;
+    fn aplicar_em(&self, cena: &mut Cena, alvo: &[usize], onde: &Onde) -> Result<(), String>;
 }
 
 impl<O: Operacao> Pronta for O {
@@ -124,15 +150,23 @@ impl<O: Operacao> Pronta for O {
         Operacao::zona(self)
     }
 
-    fn aplicar(&self, cena: &mut Cena, alvo: &[usize]) -> Result<(), String> {
-        Operacao::aplicar(self, cena, alvo)
+    fn folga(&self) -> f64 {
+        Operacao::folga(self)
+    }
+
+    fn copias(&self) -> Vec<DAffine3> {
+        Operacao::copias(self)
+    }
+
+    fn aplicar_em(&self, cena: &mut Cena, alvo: &[usize], onde: &Onde) -> Result<(), String> {
+        Operacao::aplicar_em(self, cena, alvo, onde)
     }
 }
 
 type Montar = fn(&Value) -> Result<Box<dyn Pronta>, String>;
 
-/// As operações que um plano pode usar.
-pub struct Registro(BTreeMap<String, (Contrato, Montar)>);
+/// As operações que um plano pode usar, na ordem em que foram registradas.
+pub struct Registro(Vec<(Contrato, Montar)>);
 
 /// Um pedido que já passou pelo contrato e só falta aplicar.
 pub struct Chamada<'a> {
@@ -145,21 +179,37 @@ impl Chamada<'_> {
         self.operacao.zona()
     }
 
+    pub fn folga(&self) -> f64 {
+        self.operacao.folga().min(self.contrato.mudanca_max_mm)
+    }
+
+    pub fn copias(&self) -> Vec<DAffine3> {
+        self.operacao.copias()
+    }
+
     pub fn aplicar(&self, cena: &mut Cena, alvo: &[usize]) -> Result<(), String> {
-        self.operacao.aplicar(cena, alvo)
+        self.aplicar_em(cena, alvo, &Onde::tudo())
+    }
+
+    pub fn aplicar_em(&self, cena: &mut Cena, alvo: &[usize], onde: &Onde) -> Result<(), String> {
+        self.operacao.aplicar_em(cena, alvo, onde)
     }
 }
 
 impl Default for Registro {
     fn default() -> Self {
-        let mut r = Self(BTreeMap::new());
-        r.registrar::<crate::operacoes::Escalar>();
+        let mut r = Self(Vec::new());
+        crate::operacoes::registrar(&mut r);
         r
     }
 }
 
 impl Registro {
     pub fn registrar<O: Operacao>(&mut self) {
+        let mut parametros = schemars::schema_for!(O).to_value();
+        if parametros["properties"].is_null() {
+            parametros["properties"] = Value::Object(serde_json::Map::new());
+        }
         let contrato = Contrato {
             nome: O::NOME.into(),
             descricao: O::DESCRICAO.into(),
@@ -167,32 +217,37 @@ impl Registro {
             altera: O::ALTERA.into(),
             exige: O::EXIGE.into(),
             mudanca_max_mm: O::MUDANCA_MAX_MM,
-            parametros: schemars::schema_for!(O).to_value(),
+            parametros,
         };
         let montar: Montar = |v| match serde_json::from_value::<O>(v.clone()) {
             Ok(o) => Ok(Box::new(o)),
             Err(e) => Err(e.to_string()),
         };
-        self.0.insert(O::NOME.into(), (contrato, montar));
+        self.0.retain(|o| o.0.nome != O::NOME);
+        self.0.push((contrato, montar));
     }
 
     pub fn contratos(&self) -> impl Iterator<Item = &Contrato> {
-        self.0.values().map(|o| &o.0)
+        self.0.iter().map(|o| &o.0)
     }
 
-    pub fn contrato(&self, nome: &str) -> Result<&Contrato, String> {
-        self.0.get(nome).map(|o| &o.0).ok_or_else(|| {
-            let l: Vec<&str> = self.0.keys().map(String::as_str).collect();
+    fn achar(&self, nome: &str) -> Result<&(Contrato, Montar), String> {
+        self.0.iter().find(|o| o.0.nome == nome).ok_or_else(|| {
+            let l: Vec<&str> = self.contratos().map(|c| c.nome.as_str()).collect();
             format!("não conheço a operação {nome}. Existem: {}", l.join(", "))
         })
     }
 
+    pub fn contrato(&self, nome: &str) -> Result<&Contrato, String> {
+        self.achar(nome).map(|o| &o.0)
+    }
+
     /// Confere os parâmetros contra o contrato.
     pub fn chamar(&self, nome: &str, parametros: &Value) -> Result<Chamada<'_>, String> {
-        let contrato = self.contrato(nome)?;
+        let (contrato, montar) = self.achar(nome)?;
         let erro = |e: String| format!("{nome}: {e}");
         esquema::conferir(parametros, &contrato.parametros).map_err(erro)?;
-        let operacao = self.0[nome].1(parametros).map_err(erro)?;
+        let operacao = montar(parametros).map_err(erro)?;
         Ok(Chamada { contrato, operacao })
     }
 }

@@ -25,6 +25,10 @@ parry3d = "0.31"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 png = "0.18"
 font8x8 = "0.3"
+# O C++ dela já vem compilado na imagem: ver Dockerfile.
+manifold3d = { version = "0.5", default-features = false }
+meshopt = "0.7"
+faer = { version = "0.24", default-features = false, features = ["std", "sparse-linalg"] }
 lib3mf = { version = "0.1", default-features = false }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
@@ -37,3 +41,10 @@ all = { level = "warn", priority = -1 }
 # Conta 3D sem otimização é lenta demais para testar.
 [profile.dev]
 opt-level = 2
+
+# As provas com as figuras reais: compiladas para correr, como o programa final, mas com as
+# conferências de conta (estouro de número, `debug_assert`) dos outros testes.
+[profile.prova]
+inherits = "release"
+overflow-checks = true
+debug-assertions = true

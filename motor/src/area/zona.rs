@@ -2,12 +2,16 @@
 
 use crate::{
     Arvore, Cena, Malha,
-    area::{amostras::Amostras, pele::Pele},
+    area::{
+        onde::{Onde, Pedaco},
+        pele::Pele,
+    },
     grade::Grade,
     regiao::{Forma, Regiao, Regioes, Selecao, medir},
 };
 use glam::DVec3;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 
 /// Folga em volta da zona, em mm, quando o plano não diz outra.
 pub const MARGEM: f64 = 1.0;
@@ -130,8 +134,8 @@ enum Contorno {
     Tudo,
     Esfera(DVec3, f64),
     Caixa(DVec3, DVec3, f64),
-    /// Perto de algum destes pontos.
-    Perto(Vec<DVec3>, f64),
+    /// Perto de algum destes pontos ou das faces entre eles, por peça.
+    Perto(Vec<DVec3>, Vec<(String, Malha)>, f64),
     /// Em cima desta superfície, por peça, ou no ar a até tantos mm dela.
     Pele(Vec<(String, [Malha; 2])>, f64),
 }
@@ -141,13 +145,35 @@ enum Contorno {
 pub struct Alcance {
     contorno: Contorno,
     peca: Option<String>,
+    /// A área sem a margem, por peça. `None` na figura inteira.
+    pecas: Option<BTreeMap<String, Pedaco>>,
+    /// Quantos mm o próprio pedido leva a superfície da área para longe.
+    folga: f64,
 }
 
 impl Alcance {
+    /// O tamanho da área em `cena`, em mm, se ela ainda tem os mesmos vértices.
+    pub fn tamanho(&self, cena: &Cena) -> Option<DVec3> {
+        let (mut a, mut b) = (DVec3::INFINITY, DVec3::NEG_INFINITY);
+        for (nome, p) in self.pecas.as_ref()? {
+            let m = &cena.objetos.iter().find(|o| o.nome == *nome)?.malha;
+            if m.posicoes.len() != p.vertices.len() {
+                return None;
+            }
+            for (q, _) in m.posicoes.iter().zip(&p.vertices).filter(|x| *x.1) {
+                let q = DVec3::from(q.map(f64::from));
+                (a, b) = (a.min(q), b.max(q));
+            }
+        }
+        a.is_finite().then(|| b - a)
+    }
+
     pub fn tudo() -> Self {
         Self {
             contorno: Contorno::Tudo,
             peca: None,
+            pecas: None,
+            folga: 0.0,
         }
     }
 
@@ -161,50 +187,125 @@ impl Alcance {
         if let Some(a) = s.aviso {
             return Err(a);
         }
+        let mut faces = None;
         let contorno = match &area.forma {
             Forma::Esfera { centro, raio } => Contorno::Esfera(DVec3::from(*centro), raio + margem),
             Forma::Caixa { min, max } => {
                 Contorno::Caixa(DVec3::from(*min), DVec3::from(*max), margem)
             }
-            Forma::Superficie { amostras } => Contorno::Pele(
-                pela_pele(amostras, cena, area.peca.as_deref(), margem),
-                margem.max(EM_CIMA),
-            ),
+            Forma::Superficie { amostras } => {
+                let peles: Vec<Pele> = cena.malhas().map(Pele::nova).collect();
+                let mut l = amostras.dentro(cena, &peles);
+                let outras = cena.objetos.iter().zip(&mut l);
+                outras
+                    .filter(|x| area.peca.as_ref().is_some_and(|p| *p != x.0.nome))
+                    .for_each(|x| x.1.fill(false));
+                let pele = pela_pele(&l, cena, &peles, margem);
+                faces = Some(l);
+                Contorno::Pele(pele, margem.max(EM_CIMA))
+            }
             // Cor, casca e pontos valem pelos vértices que pegaram.
             _ => {
                 let pontos = cena.objetos.iter().zip(&s.vertices).flat_map(|(o, v)| {
                     let p = o.malha.posicoes.iter().zip(v).filter(|p| *p.1);
                     p.map(|p| DVec3::from(p.0.map(f64::from)))
                 });
-                Contorno::Perto(pontos.collect(), margem.max(0.01))
+                // O meio de uma face grande fica longe dos cantos dela.
+                let faces = cena.objetos.iter().zip(&s.vertices).map(|(o, v)| {
+                    let inteira = |t: &&[u32; 3]| t.iter().all(|&i| v[i as usize]);
+                    let m = Malha {
+                        posicoes: o.malha.posicoes.clone(),
+                        triangulos: o.malha.triangulos.iter().filter(inteira).copied().collect(),
+                        ..Malha::default()
+                    };
+                    (o.nome.clone(), m)
+                });
+                let faces = faces.filter(|f| !f.1.triangulos.is_empty());
+                Contorno::Perto(pontos.collect(), faces.collect(), margem.max(0.01))
             }
         };
+        let pecas = cena.objetos.iter().zip(s.vertices).enumerate();
+        let pecas = pecas.map(|(i, (o, vertices))| {
+            let inteira = |t: &[u32; 3]| t.iter().all(|&v| vertices[v as usize]);
+            let faces = match &mut faces {
+                Some(l) => std::mem::take(&mut l[i]),
+                None => o.malha.triangulos.iter().map(inteira).collect(),
+            };
+            // Um grupo de faces diz quais são: três vértices escolhidos não bastam.
+            let vale = area.peca.as_ref().is_none_or(|p| *p == o.nome);
+            let escolhidos = vale.then(|| area.forma.escolhidos(&o.malha));
+            let escolhidos = escolhidos.unwrap_or_default();
+            let p = Pedaco {
+                faces: if escolhidos.faces.is_empty() {
+                    faces
+                } else {
+                    escolhidos.faces
+                },
+                vertices,
+                ..escolhidos
+            };
+            (o.nome.clone(), p)
+        });
         Ok(Self {
             contorno,
             peca: area.peca.clone(),
+            pecas: Some(pecas.collect()),
+            folga: 0.0,
         })
+    }
+
+    /// O que a operação avisa em [`Operacao::folga`](crate::contrato::Operacao::folga).
+    pub fn dar_folga(&mut self, mm: f64) {
+        self.folga = mm;
+    }
+
+    pub fn folga(&self) -> f64 {
+        self.folga
+    }
+
+    /// A área para a operação agir nela. `dita` como em [`Onde::nova`].
+    pub fn onde(&self, dita: bool) -> Onde {
+        match &self.pecas {
+            None => Onde::tudo(),
+            Some(l) => Onde::nova(l.clone(), dita),
+        }
     }
 
     /// Para cada ponto da peça, se ele está na área.
     pub fn dentro(&self, peca: &str, pontos: &[DVec3]) -> Vec<bool> {
+        self.ate(peca, pontos, 0.0)
+    }
+
+    /// Como [`Alcance::dentro`], para o lugar novo da superfície: no ar, a folga
+    /// também vale.
+    pub fn chegou(&self, peca: &str, pontos: &[DVec3]) -> Vec<bool> {
+        self.ate(peca, pontos, self.folga)
+    }
+
+    fn ate(&self, peca: &str, pontos: &[DVec3], folga: f64) -> Vec<bool> {
         if self.peca.as_deref().is_some_and(|p| p != peca) {
             return vec![false; pontos.len()];
         }
         let todos = |f: &dyn Fn(DVec3) -> bool| pontos.iter().map(|&p| f(p)).collect();
         match &self.contorno {
             Contorno::Tudo => todos(&|_| true),
-            Contorno::Esfera(c, r) => todos(&|p| p.distance(*c) <= *r),
-            Contorno::Caixa(a, b, m) => todos(&|p| p.distance(p.clamp(*a, *b)) <= *m),
-            Contorno::Perto(l, r) => {
-                let g = Grade::nova(l, *r);
-                todos(&|p| g.perto(p, *r).next().is_some())
+            Contorno::Esfera(c, r) => todos(&|p| p.distance(*c) <= *r + folga),
+            Contorno::Caixa(a, b, m) => todos(&|p| p.distance(p.clamp(*a, *b)) <= *m + folga),
+            Contorno::Perto(l, faces, r) => {
+                let r = *r + folga;
+                let g = Grade::nova(l, r);
+                let faces = faces.iter().find(|f| f.0 == peca);
+                let faces = faces.map(|f| Arvore::nova(&f.1));
+                let na_face = |p| faces.as_ref().is_some_and(|a| a.mais_perto(p, r).is_some());
+                todos(&|p| g.perto(p, r).next().is_some() || na_face(p))
             }
             Contorno::Pele(l, r) => {
+                let r = *r + folga;
                 let Some((_, malhas)) = l.iter().find(|x| x.0 == peca) else {
                     return vec![false; pontos.len()];
                 };
                 let [dentro, fora] = malhas.each_ref().map(Arvore::nova);
-                todos(&|p| match dentro.mais_perto(p, *r) {
+                todos(&|p| match dentro.mais_perto(p, r) {
                     None => false,
                     // No ar vale a distância; em cima da superfície, só a de dentro. É o
                     // que separa o dedo do vizinho e um lado da parede do outro.
@@ -217,17 +318,15 @@ impl Alcance {
 
 /// A superfície da área com a margem, medida andando por cima dela, e o resto da peça.
 fn pela_pele(
-    amostras: &Amostras,
+    faces: &[Vec<bool>],
     cena: &Cena,
-    peca: Option<&str>,
+    peles: &[Pele],
     margem: f64,
 ) -> Vec<(String, [Malha; 2])> {
-    let peles: Vec<Pele> = cena.malhas().map(Pele::nova).collect();
-    let faces = amostras.dentro(cena, &peles);
-    let l = cena.objetos.iter().zip(&peles).zip(faces);
-    l.filter(|((o, _), a)| a.contains(&true) && peca.is_none_or(|p| p == o.nome))
+    let l = cena.objetos.iter().zip(peles).zip(faces);
+    l.filter(|(_, a)| a.contains(&true))
         .map(|((o, pele), a)| {
-            let a = pele.crescer(&a, margem, &|_| true);
+            let a = pele.crescer(a, margem, &|_| true);
             let parte = |quer: bool| Malha {
                 posicoes: o.malha.posicoes.clone(),
                 triangulos: (o.malha.triangulos.iter().zip(&a))

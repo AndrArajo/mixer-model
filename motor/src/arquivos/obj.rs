@@ -1,3 +1,5 @@
+//! Lê e grava `.obj`, com o `.mtl` e as imagens.
+
 use super::{de_z_para_y, por_material, salvar, separar};
 use crate::{Cena, Imagem, Malha, Material, Objeto, SEM_REGIAO};
 use std::{

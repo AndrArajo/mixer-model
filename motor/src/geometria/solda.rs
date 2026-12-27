@@ -1,3 +1,5 @@
+//! Junta os vértices que estão exatamente no mesmo lugar.
+
 /// Junta cantos que estão exatamente na mesma posição num vértice só.
 ///
 /// Devolve os vértices, na ordem em que apareceram, e o vértice de cada canto.

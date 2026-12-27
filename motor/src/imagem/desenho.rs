@@ -1,8 +1,9 @@
 //! Imagem da figura sem placa de vídeo: cinza, textura, arame, mapa de cor e corte.
 
 use crate::{
-    Camera, Cena, Corte,
+    Camera, Cena, Corte, Sombra,
     raster::{MIOLO, NADA, Quadro, inicios, rasterizar},
+    sombra::normais_dos_cantos,
     tela::{Cor, Janela, Tela},
     textura::{Textura, abrir_todas, em_srgb},
 };
@@ -66,6 +67,8 @@ pub struct Desenhista<'a> {
     cena: &'a Cena,
     inicio: Vec<u32>,
     normais: Vec<Vec<[f32; 3]>>,
+    /// Só das peças com sombreado ou aresta viva pedidos: a normal de cada canto.
+    cantos: Vec<Option<Vec<[DVec3; 3]>>>,
     texturas: Vec<Option<Textura>>,
     /// Vistas de fora em volta da figura toda, para escurecer os cantos fechados.
     ceu: Vec<Luz>,
@@ -132,6 +135,13 @@ fn espalhadas(n: u32) -> impl Iterator<Item = DVec3> {
     })
 }
 
+/// Sem nada pedido, o desenho faz quina a partir de uns 40 graus.
+fn cantos(o: &crate::Objeto) -> Option<Vec<[DVec3; 3]>> {
+    let pedido = o.sombra.is_some() || !o.arestas_vivas.is_empty();
+    let sombra = o.sombra.unwrap_or(Sombra::Angulo(40.0));
+    pedido.then(|| normais_dos_cantos(&o.malha, sombra, &o.arestas_vivas))
+}
+
 impl<'a> Desenhista<'a> {
     /// `cena` precisa estar com as peças no lugar ([`Cena::no_lugar`]).
     pub fn novo(cena: &'a Cena, pedido: &Pedido) -> Result<Self, String> {
@@ -155,6 +165,7 @@ impl<'a> Desenhista<'a> {
                 .iter()
                 .map(|o| o.malha.normais_dos_vertices())
                 .collect(),
+            cantos: cena.objetos.iter().map(cantos).collect(),
             texturas,
             ceu,
             corte: pedido.corte,
@@ -269,6 +280,9 @@ impl<'a> Desenhista<'a> {
         // Quina de verdade fica com a normal da face; curva fica lisa.
         let mut n: DVec3 = (0..3)
             .map(|k| {
+                if let Some(l) = &self.cantos[o] {
+                    return l[f][k] * peso[k];
+                }
                 let v = DVec3::from(self.normais[o][m.triangulos[f][k] as usize].map(f64::from));
                 (if v.dot(plana) > 0.77 { v } else { plana }) * peso[k]
             })

@@ -45,6 +45,7 @@ fn cada_comando_chega_no_lugar_certo() {
         ("regua", "uso: mixer regua"),
         ("novo", "uso: mixer novo"),
         ("corrigir", "uso: mixer corrigir"),
+        ("fechar-local", "uso: mixer fechar-local"),
         ("ensaiar", "uso: mixer ensaiar"),
         ("sessao", "uso: mixer sessao"),
         ("desfazer", "uso: mixer desfazer"),

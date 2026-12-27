@@ -239,7 +239,7 @@ fn alturas(cena: &Cena) -> (f64, f64) {
 }
 
 /// Aplica, confere e, se passou, grava a versão.
-fn executar(
+pub fn executar(
     mut s: Sessao,
     plano: &Plano,
     rotulo: Option<&str>,

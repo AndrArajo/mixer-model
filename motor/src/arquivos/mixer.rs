@@ -142,7 +142,7 @@ fn escrever(cena: &Cena, base: Option<(Base, Vec<&[u8]>)>, w: &mut impl Write) -
         VERSAO
     };
     let cabecalho = compactar(&serde_json::to_vec(&Cabecalho {
-        objetos: cena.objetos.iter().map(sem_malha).collect(),
+        objetos: cena.objetos.iter().map(Objeto::sem_malha).collect(),
         regioes: cena
             .objetos
             .iter()
@@ -280,15 +280,6 @@ fn ler_ate(dados: &[u8], pasta: &Path, faltam: u32) -> Result<Cena, String> {
         i.dados = bloco();
     }
     Ok(cena)
-}
-
-fn sem_malha(o: &Objeto) -> Objeto {
-    Objeto {
-        nome: o.nome.clone(),
-        malha: Malha::default(),
-        grupo: o.grupo.clone(),
-        ..*o
-    }
 }
 
 fn partir(dados: &[u8], n: u64) -> Option<(&[u8], &[u8])> {
