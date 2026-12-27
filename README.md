@@ -102,6 +102,7 @@ Todos começam com `./dev mixer`. Sem argumentos, o comando mostra como se usa.
 | Julgar | `comparar`, `validar`, `revisar`, `criterio`, `travar`, `aceitar-zona`, `medida` |
 | Consultar | `ref`, `decidir`, `mapa`, `ver`, `diario`, `historico` |
 | Medir | `info`, `analisar`, `pre-analisar`, `regiao`, `rugosidade`, `frestas`, `secao`, `degrau`, `ponto`, `regua` |
+| Áreas em palavras | `area`, `etiquetas`, `partes`, `nomear`, `juntar`, `dividir` |
 | Imagem | `render`, `montar` |
 | Arquivos | `importar`, `casos` |
 | IA e plug-ins | `insumos`, `plugin` |

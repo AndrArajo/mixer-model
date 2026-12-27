@@ -104,10 +104,16 @@ impl Amostras {
         self.lista.len()
     }
 
-    /// Todas as faces da borda, dos dois lados, e uma por cubinho no miolo.
-    fn juntar(&mut self, peles: &[Pele], rotulos: &Rotulos, vale: &dyn Fn(u32) -> bool) {
+    /// Distância comum entre duas amostras, em mm.
+    fn vao(&self) -> f64 {
         let [min, max] = self.caixa.map(DVec3::from);
-        let vao = ((max - min).length() / 170.0).clamp(0.05, 1.5);
+        ((max - min).length() / 170.0).clamp(0.05, 1.5)
+    }
+
+    /// Todas as faces da borda, dos dois lados, e uma por cubinho no miolo. Face maior
+    /// que o vão leva várias, para a malha seguinte poder ser mais fina.
+    fn juntar(&mut self, peles: &[Pele], rotulos: &Rotulos, vale: &dyn Fn(u32) -> bool) {
+        let vao = self.vao();
         for (i, (pele, r)) in peles.iter().zip(rotulos).enumerate() {
             let mut cheios = HashSet::new();
             for f in 0..r.len() as u32 {
@@ -124,6 +130,13 @@ impl Amostras {
                 };
                 if borda || (vale(eu) && miolo()) {
                     self.por(i, c, n, eu);
+                    let l = pele.cantos(f);
+                    let maior = (0..3).map(|k| l[k].distance(l[(k + 1) % 3]));
+                    let maior = maior.fold(0.0, f64::max);
+                    if maior > 3.0 * vao {
+                        let partes = (maior / (2.0 * vao)).ceil().min(100.0) as u32;
+                        espalhar(l, partes).for_each(|p| self.por(i, p, n, eu));
+                    }
                 }
             }
         }
@@ -171,10 +184,21 @@ impl Amostras {
         }
     }
 
+    /// As faces de quem tem o rótulo 1, que é como uma área guarda o que é dela.
+    pub fn dentro(&self, cena: &Cena, peles: &[Pele]) -> Vec<Vec<bool>> {
+        let l = self.achar(cena, peles).rotulos;
+        l.iter()
+            .map(|r| r.iter().map(|&c| c == 1).collect())
+            .collect()
+    }
+
     /// Se a figura inteira mudou de tamanho ou de lugar, a escala e o passo que
     /// levam as amostras junto. Só vale quando encaixa melhor do que ficar parado.
     fn acompanhar(&self, cena: &Cena) -> Option<[DVec3; 2]> {
         const PROVAS: usize = 1000;
+        if self.lista.is_empty() {
+            return None;
+        }
         let [a0, a1] = self.caixa.map(DVec3::from);
         let (b0, b1) = caixa(cena)?;
         let (la, lb) = (a1 - a0, b1 - b0);
@@ -232,6 +256,8 @@ impl Amostras {
                     .map(|i| i as u16)
             })
             .collect();
+        // Sem amostra por perto, a superfície não estava lá.
+        let longe = 5.0 * self.vao() * escala.max_element().max(1.0) + SAIU;
         let achar = |i: usize, f: u32| -> (u32, bool) {
             let (c, n) = (peles[i].centro(f), peles[i].normal(f));
             let q = c.as_vec3().to_array();
@@ -253,9 +279,11 @@ impl Amostras {
             let Some((k, custo)) = melhor else {
                 return (u32::MAX, true);
             };
-            let fora = (c - pontos[k as usize]).dot(normais[k as usize]).abs();
+            let p = pontos[k as usize];
+            let fora = (c - p).dot(normais[k as usize]).abs();
+            let longe = c.distance(p) > longe;
             let rotulo = self.lista[k as usize].rotulo;
-            (rotulo, fora > SAIU || custo.1 > PESO_DO_LADO)
+            (rotulo, longe || fora > SAIU || custo.1 > PESO_DO_LADO)
         };
         peles
             .iter()
@@ -266,6 +294,20 @@ impl Amostras {
             })
             .unzip()
     }
+}
+
+/// O meio de cada pedaço do triângulo cortado em `n` por lado.
+fn espalhar([a, b, c]: [DVec3; 3], n: u32) -> impl Iterator<Item = DVec3> {
+    let lugar =
+        move |x: f64, y: f64| a + (b - a) * (x / f64::from(n)) + (c - a) * (y / f64::from(n));
+    (0..n).flat_map(move |i| {
+        (0..n - i).flat_map(move |j| {
+            let (x, y) = (f64::from(i), f64::from(j));
+            let em_pe = lugar(x + 1.0 / 3.0, y + 1.0 / 3.0);
+            let virado = (i + j + 1 < n).then(|| lugar(x + 2.0 / 3.0, y + 2.0 / 3.0));
+            std::iter::once(em_pe).chain(virado)
+        })
+    })
 }
 
 /// As amostras num texto curto: 21 bytes cada, espremidos e em letras.

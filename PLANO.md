@@ -145,22 +145,22 @@ Nada é instalado na máquina além do Docker, que já existe (29.9, com 4 núcl
 Mexer no lugar errado é um erro caro e difícil de ver. No `imaginu-3d`, 5 das 71 versões descartadas foram por isso: a boca foi pintada junto com o olho, e o corpo inteiro entrou no lugar de uma lasca. Aqui a área deixa de ser "centro e raio" e vira algo com nome, que o motor descreve e confere antes de mexer.
 
 **Mapa da figura**
-- [ ] 4.1 Ao importar, dividir a superfície em partes por casca solta, vinco, afinamento, cor e material. É conta, sem IA. Cada parte ganha código, tamanho, posição, cor e vizinhas.
-- [ ] 4.2 Nomes em árvore, como cabeça > cabelo > mecha 3. Você, o Claude ou um plug-in dá o nome uma vez, e ele vale para todas as versões. Dá para juntar e dividir partes.
-- [ ] 4.3 Lado é sempre o da figura, e a resposta diz também onde ele aparece na imagem: "direita da figura, à esquerda na vista de frente".
+- [x] 4.1 Ao importar, dividir a superfície em partes por casca solta, vinco, afinamento, cor e material. É conta, sem IA. Cada parte ganha código, tamanho, posição, cor e vizinhas.
+- [x] 4.2 Nomes em árvore, como cabeça > cabelo > mecha 3. Você, o Claude ou um plug-in dá o nome uma vez, e ele vale para todas as versões. Dá para juntar e dividir partes.
+- [x] 4.3 Lado é sempre o da figura, e a resposta diz também onde ele aparece na imagem: "direita da figura, à esquerda na vista de frente".
 
 **Pedir uma área**
-- [ ] 4.4 Pedir por descrição: parte, cor, lado, altura, direção, espessura, defeito e distância, com somar, tirar e cruzar. Exemplo: `camisa + costas - gola`.
-- [ ] 4.5 Crescer pela superfície, nunca pelo ar, para não pegar o dedo vizinho nem o outro lado da parede. Parar em borda natural: costura, vinco ou troca de cor.
-- [ ] 4.6 Vista com etiquetas: cada parte aparece com um número, e quem chama responde o número em vez de coordenada. Clique, caixa e traço na tela levam à mesma área.
-- [ ] 4.7 Se o pedido serve para mais de uma área, não adivinhar: devolver as opções numeradas e o que muda entre elas.
+- [x] 4.4 Pedir por descrição: parte, cor, lado, altura, direção, espessura, defeito e distância, com somar, tirar e cruzar. Exemplo: `camisa + costas - gola`.
+- [x] 4.5 Crescer pela superfície, nunca pelo ar, para não pegar o dedo vizinho nem o outro lado da parede. Parar em borda natural: costura, vinco ou troca de cor.
+- [x] 4.6 Vista com etiquetas: cada parte aparece com um número, e quem chama responde o número em vez de coordenada. Clique, caixa e traço na tela levam à mesma área.
+- [x] 4.7 Se o pedido serve para mais de uma área, não adivinhar: devolver as opções numeradas e o que muda entre elas.
 
 **Conferir antes de mexer**
-- [ ] 4.8 Recibo da área: parte, lado, tamanho em mm, quantos pedaços, vizinhas e alertas, como "pegou duas partes" ou "atravessou a parede".
-- [ ] 4.9 Expectativa: o pedido pode dizer o que espera, como "um pedaço, só a mão direita, até 15 mm". Se não bater, a operação nem começa.
-- [ ] 4.10 Ajuste por comando: crescer 1 mm, tirar o que passa da costura, só a metade de cima, alisar a borda.
-- [ ] 4.11 A área sobrevive a troca de malha e avisa quando a superfície mudou demais para confiar nela.
-- [ ] 4.12 Lista de prova com 50 pedidos de resposta conhecida, incluindo os 5 erros do histórico.
+- [x] 4.8 Recibo da área: parte, lado, tamanho em mm, quantos pedaços, vizinhas e alertas, como "pegou duas partes" ou "atravessou a parede".
+- [x] 4.9 Expectativa: o pedido pode dizer o que espera, como "um pedaço, só a mão direita, até 15 mm". Se não bater, a operação nem começa.
+- [x] 4.10 Ajuste por comando: crescer 1 mm, tirar o que passa da costura, só a metade de cima, alisar a borda.
+- [x] 4.11 A área sobrevive a troca de malha e avisa quando a superfície mudou demais para confiar nela.
+- [x] 4.12 Lista de prova com 50 pedidos de resposta conhecida, incluindo os 5 erros do histórico.
 
 **Pronto quando:** 45 dos 50 pedidos acertam de primeira, os outros viram pergunta ou recusa, e nenhum erro passa calado.
 

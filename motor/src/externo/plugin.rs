@@ -359,9 +359,10 @@ impl Chamado<'_> {
         let p = self.plugin;
         p.liberar(tipo, &self.parametros, self.autorizado)?;
         let pasta = pasta_do_pedido(&s.trabalho, &p.ficha.nome)?;
+        let zona = s.trabalho.guia()?.trocar(&self.zona, s.cena())?;
         let escolha = Escolha {
             versao: &s.lugar(),
-            zona: &self.zona,
+            zona: &zona,
             regioes: &s.trabalho.regioes()?,
             partes: &p.ficha.recebe,
             vistas: &[],

@@ -4,6 +4,7 @@ pub mod amostras;
 pub mod busca;
 pub mod cor;
 pub mod frase;
+pub mod guia;
 pub mod lado;
 pub mod mapa;
 pub mod partes;

@@ -66,12 +66,37 @@ fn cada_comando_chega_no_lugar_certo() {
         ("historico", "uso: mixer historico"),
         ("insumos", "uso: mixer insumos"),
         ("plugin", "uso: mixer plugin"),
+        ("partes", "uso: mixer partes"),
+        ("etiquetas", "uso: mixer etiquetas"),
+        ("nomear", "uso: mixer nomear"),
+        ("area", "uso: mixer area"),
+        ("dividir", "uso: mixer dividir"),
+        ("juntar", "uso: mixer juntar"),
         ("info", "uso: mixer info"),
         ("importar", "uso: mixer importar"),
     ] {
         let (certo, _, erro) = mixer(&[comando]);
         assert!(!certo && erro.contains(diz), "{comando}: {erro}");
     }
+}
+
+/// Passos 4.7 e 4.9: na dúvida o programa sai com erro, e quem chama não segue adiante.
+#[test]
+fn a_area_em_palavras_no_programa_de_verdade() {
+    let p = Pasta::nova("comando-area");
+    let a = p.em("boneco.mixer");
+    arquivos::gravar(&comum::boneco_pintado(), a.as_ref()).unwrap();
+    for (nome, cor) in [("camisa", "vermelho"), ("mão direita", "bege direita")] {
+        assert!(mixer(&["nomear", &a, nome, cor]).0, "{nome}");
+    }
+    assert!(mixer(&["nomear", &a, "mão esquerda", "bege - mão direita"]).0);
+    let (certo, saida, _) = mixer(&["area", &a, "camisa"]);
+    assert!(certo && saida.contains("tamanho: 12 × 8 × 12 mm, 558 mm²"));
+    let (certo, saida, erro) = mixer(&["area", &a, "mão"]);
+    assert!(!certo && saida.is_empty() && erro.contains("1) mão direita"));
+    assert!(erro.contains("2) mão esquerda"), "{erro}");
+    let (certo, _, erro) = mixer(&["area", &a, "camisa", "--espera", "até 5 mm"]);
+    assert!(!certo && erro.contains("não é o que se esperava"));
 }
 
 #[test]

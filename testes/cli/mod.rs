@@ -1,6 +1,7 @@
 //! Testes unitários dos comandos, chamados direto, sem abrir outro programa.
 //! `comando.rs` é à parte: ele roda o `mixer` de verdade.
 
+mod area;
 #[path = "../comum.rs"]
 mod comum;
 mod figura;

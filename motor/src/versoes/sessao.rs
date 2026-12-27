@@ -5,9 +5,9 @@ use crate::{
     Cena,
     conferencia::{Conferencia, Regras, Trava, conferir},
     contrato::{Dado, Registro},
+    guia::Guia,
     impressao::Perfil,
     plano::Plano,
-    regiao::Regioes,
     trabalho::{Evento, Fim, Passo, Rascunho, Tentativa, Trabalho},
     zona::Zona,
 };
@@ -55,7 +55,7 @@ pub struct Sessao {
 /// O que vale para todos os pedidos de uma sessão.
 struct Contexto<'a> {
     registro: &'a Registro,
-    regioes: Regioes,
+    guia: Guia,
     travas: BTreeMap<String, Trava>,
     perfil: &'a str,
 }
@@ -98,7 +98,19 @@ impl Contexto<'_> {
                 "{op}: falta dizer a zona. Para a figura inteira, use \"zona\": \"tudo\""
             ))?;
             chamada.contrato.exigir(&atual, &alvo, &zona)?;
-            let alcance = zona.achar(&posta, &self.regioes, plano.margem)?;
+            let espera: Vec<_> = [&plano.espera, &p.espera]
+                .into_iter()
+                .flatten()
+                .cloned()
+                .collect();
+            let achada = if r.medidas.is_empty() {
+                self.guia.achar(&zona, &espera, &posta)
+            } else {
+                self.guia.seguir(&zona, &espera, &posta)
+            };
+            let achada = achada.map_err(|e| format!("{op}: {e}"))?;
+            r.avisos.extend(achada.avisos);
+            let alcance = (achada.zona).achar(&posta, &self.guia.regioes, plano.margem)?;
             if let Err(e) = chamada.aplicar(&mut atual, &alvo) {
                 r.motivos.push(format!("{op}: {e}"));
                 break;
@@ -129,12 +141,13 @@ impl Contexto<'_> {
     fn propor(&self, cena: &Cena, p: &Proposta) -> Result<Resultado, String> {
         let inicio = Instant::now();
         let posta = cena.toda_no_lugar();
-        let alcance = p.zona.achar(&posta, &self.regioes, p.margem)?;
+        let zona = self.guia.achar(&p.zona, &[], &posta)?;
+        let alcance = (zona.zona).achar(&posta, &self.guia.regioes, p.margem)?;
         let mut r = Resultado {
             nome: p.nome.clone(),
             medidas: vec![],
             motivos: vec![],
-            avisos: vec![],
+            avisos: zona.avisos,
             cena: None,
             segundos: 0.0,
             tentativa: 0,
@@ -223,7 +236,7 @@ impl Sessao {
     fn contexto(&self) -> Result<Contexto<'_>, String> {
         Ok(Contexto {
             registro: &self.registro,
-            regioes: self.trabalho.regioes()?,
+            guia: self.trabalho.guia()?,
             travas: self.trabalho.travas()?,
             perfil: &self.trabalho.ficha.perfil,
         })

@@ -2,17 +2,21 @@
 //!
 //! Na pasta ficam `v00.mixer`, `v01.mixer`... (que nunca mudam), `trabalho.json`,
 //! `estado.json` (em que versão estamos), `historico.jsonl` (só cresce),
-//! `regioes.json`, `travas.json` e `medidas.json`.
+//! `regioes.json`, `mapa.json` (as partes e os nomes delas), `travas.json` e
+//! `medidas.json`.
 
 use crate::{
     Cena, arquivos,
     conferencia::{Conferencia, Trava},
     data::agora,
+    guia::Guia,
     impressao::Perfil,
+    mapa::Mapa,
     medida::{Medida, Medidas},
     plugin::{Alvo, Nota},
     regiao::{Regioes, ler_regioes},
     revisao::Criterio,
+    terreno::Terreno,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
@@ -26,6 +30,9 @@ use std::{
 /// Depois de tantas versões em fila, a próxima é guardada inteira. Assim abrir
 /// uma versão nunca exige ler muitas.
 const FILA: u32 = 8;
+
+/// Arquivo das partes e dos nomes, na pasta do trabalho.
+pub const MAPA: &str = "mapa.json";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Ficha {
@@ -245,6 +252,13 @@ impl Trabalho {
         };
         let descricao = format!("veio de {}", t.ficha.entrada);
         t.gravar(cena, None, "base", &descricao, vec![])?;
+        let posta = cena.toda_no_lugar();
+        match Mapa::novo(&Terreno::novo(&posta)) {
+            Ok(m) => gravar_json(&t.pasta.join(MAPA), &m)?,
+            Err(e) => t
+                .avisos
+                .push(format!("não deu para dividir em partes: {e}")),
+        }
         // Por último: sem este arquivo a pasta ainda não é um trabalho.
         gravar_json(&t.pasta.join("trabalho.json"), &t.ficha)?;
         Ok(t)
@@ -416,6 +430,18 @@ impl Trabalho {
 
     pub fn regioes(&self) -> Result<Regioes, String> {
         ler_regioes(&self.pasta.join("regioes.json"))
+    }
+
+    /// As partes da figura, com os nomes que valem para todas as versões.
+    pub fn mapa(&self) -> Result<Option<Mapa>, String> {
+        Mapa::ler(&self.pasta.join(MAPA))
+    }
+
+    pub fn guia(&self) -> Result<Guia, String> {
+        Ok(Guia {
+            regioes: self.regioes()?,
+            mapa: self.mapa()?,
+        })
     }
 
     pub fn travas(&self) -> Result<BTreeMap<String, Trava>, String> {
@@ -636,13 +662,18 @@ impl Trabalho {
 fn trancar(pasta: &Path) -> Result<File, String> {
     let a = pasta.join(".em_uso");
     let f = File::create(&a).map_err(erro(&a))?;
-    f.try_lock().map_err(|_| {
-        format!(
-            "{}: outro comando está mexendo neste trabalho",
-            pasta.display()
-        )
-    })?;
-    Ok(f)
+    // Um programa que está nascendo leva a trava junto por um instante; quem está
+    // mesmo mexendo no trabalho fica com ela por mais tempo.
+    for _ in 0..20 {
+        if f.try_lock().is_ok() {
+            return Ok(f);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    Err(format!(
+        "{}: outro comando está mexendo neste trabalho",
+        pasta.display()
+    ))
 }
 
 fn arquivos_de(pasta: &Path) -> Result<Vec<String>, String> {

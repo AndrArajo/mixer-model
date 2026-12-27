@@ -23,16 +23,20 @@ pub const PLUGINS: &str = "plugins";
 pub fn insumos(args: &[&str]) -> Result<String, String> {
     let o = Opcoes::ler(
         args,
-        &["zona", "regiao", "saida", "vistas", "lado", "partes"],
+        &[
+            "zona", "regiao", "area", "saida", "vistas", "lado", "partes",
+        ],
         &[],
     )?;
     let &[alvo] = &o.livres[..] else {
         return uso(
-            "insumos NOME[/vNN] --regiao R | --zona JSON [--saida PASTA] [--vistas frente,topo] [--lado PONTOS] [--partes recorte,textura,vistas,mapas]",
+            "insumos NOME[/vNN] --regiao R | --zona JSON | --area \"PEDIDO\" [--saida PASTA] [--vistas frente,topo] [--lado PONTOS] [--partes recorte,textura,vistas,mapas]",
         );
     };
-    let zona = zona(&o)?.ok_or("diga a área com --regiao ou --zona")?;
+    let zona = zona(&o)?.ok_or("diga a área com --regiao, --zona ou --area")?;
     let (t, versao) = olhar(alvo)?;
+    let (guia, cena) = (t.guia()?, t.cena(&versao)?);
+    let zona = guia.trocar(&zona, &cena)?;
     let partes: Vec<Insumo> = match o.valor("partes") {
         None => TODOS.to_vec(),
         Some(p) => p
@@ -57,12 +61,12 @@ pub fn insumos(args: &[&str]) -> Result<String, String> {
     let escolha = Escolha {
         versao: &versao,
         zona: &zona,
-        regioes: &t.regioes()?,
+        regioes: &guia.regioes,
         partes: &partes,
         vistas: &vistas,
         lado,
     };
-    let p = empacotar(&t.cena(&versao)?, &escolha, &pasta)?;
+    let p = empacotar(&cena, &escolha, &pasta)?;
     let m = &p.resumo["medidas"];
     let mm = |n: &str| {
         m[n].as_f64()
@@ -91,7 +95,7 @@ fn pasta_nova(raiz: &Path, nome: &str) -> Result<PathBuf, String> {
 
 const USO: &str = "plugin listar\n     \
      mixer plugin testar NOME [--autorizar fora,dinheiro]\n     \
-     mixer plugin rodar NOME TRABALHO --regiao R | --zona JSON [--parametros JSON] [--rotulo R] [--autorizar fora,dinheiro]\n     \
+     mixer plugin rodar NOME TRABALHO --regiao R | --zona JSON | --area \"PEDIDO\" [--parametros JSON] [--rotulo R] [--autorizar fora,dinheiro]\n     \
      mixer plugin rodar NOME ENTRADA SAIDA           (tipo arquivo)\n     \
      mixer plugin cancelar TRABALHO";
 
@@ -102,7 +106,14 @@ pub fn plugin(args: &[&str]) -> Result<String, String> {
 pub fn plugin_em(args: &[&str], raiz: &Path, trabalhos: &Path) -> Result<String, String> {
     let o = Opcoes::ler(
         args,
-        &["autorizar", "regiao", "zona", "parametros", "rotulo"],
+        &[
+            "autorizar",
+            "regiao",
+            "zona",
+            "area",
+            "parametros",
+            "rotulo",
+        ],
         &[],
     )?;
     let autorizado = autorizacao(o.valor("autorizar"))?;
@@ -127,7 +138,7 @@ pub fn plugin_em(args: &[&str], raiz: &Path, trabalhos: &Path) -> Result<String,
         }
         ["rodar", nome, alvo] => {
             let p = plugin::achar(raiz, nome)?;
-            let zona = zona(&o)?.ok_or("diga a área com --regiao ou --zona")?;
+            let zona = zona(&o)?.ok_or("diga a área com --regiao, --zona ou --area")?;
             let parametros = o.valor("parametros").map_or(Ok(json!({})), json_de)?;
             let c = Chamado {
                 plugin: &p,

@@ -6,7 +6,7 @@ use crate::{
     area::{
         cor::oklab,
         lado::Lado,
-        partes::{Retalhos, Tinta},
+        partes::{Retalho, Retalhos, Tinta},
         pele::{Faces, Pele},
     },
     defeitos::{Cascas, cruzamentos},
@@ -115,7 +115,15 @@ impl<'a> Terreno<'a> {
             let lisa = |p: &Pele| {
                 let tudo = vec![true; p.faces()];
                 let r = Retalhos::novos(p, &tudo, Tinta::default(), self.retalho() * 1.5);
-                let n = r.normais_lisas(6);
+                // Metade do lugar, metade da volta: a dobra miúda não engana, e a beirada
+                // de um vão continua olhando para onde olha.
+                let olha = |(n, r): (DVec3, &Retalho)| (n + r.normal).normalize_or_zero();
+                let n: Vec<DVec3> = r
+                    .normais_lisas(6)
+                    .into_iter()
+                    .zip(&r.lista)
+                    .map(olha)
+                    .collect();
                 r.da_face.iter().map(|&i| n[i as usize]).collect()
             };
             self.peles.iter().map(lisa).collect()
@@ -123,10 +131,8 @@ impl<'a> Terreno<'a> {
     }
 
     pub fn cascas(&self) -> &[Pedacos] {
-        self.cascas.get_or_init(|| {
-            let l = self.peles.iter();
-            l.map(|p| p.pedacos(&vec![true; p.faces()])).collect()
-        })
+        self.cascas
+            .get_or_init(|| self.peles.iter().map(Pele::cascas).collect())
     }
 
     pub fn nada(&self) -> Area {

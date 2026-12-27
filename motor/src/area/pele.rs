@@ -2,9 +2,13 @@
 //! Toda área cresce por aqui, e nunca pelo ar: assim ela não pega o dedo vizinho
 //! nem o outro lado da parede.
 
-use crate::{Malha, Vizinhanca, soldar};
+use crate::{Malha, Vizinhanca, defeitos::Grupos, soldar};
 use glam::DVec3;
-use std::{borrow::Cow, cmp::Reverse, collections::BinaryHeap};
+use std::{
+    borrow::Cow,
+    cmp::Reverse,
+    collections::{BinaryHeap, HashMap},
+};
 
 /// Um sim ou não por triângulo.
 pub type Faces = Vec<bool>;
@@ -13,6 +17,8 @@ pub struct Pele<'a> {
     /// Com os vértices do mesmo lugar juntos: a costura da textura não separa.
     malha: Cow<'a, Malha>,
     viz: Vizinhanca,
+    /// Os triângulos como vieram no arquivo.
+    do_arquivo: &'a [[u32; 3]],
 }
 
 /// Distância em ordem, para a fila andar sempre do mais perto para o mais longe.
@@ -35,6 +41,7 @@ impl Ord for Passo {
 
 impl<'a> Pele<'a> {
     pub fn nova(malha: &'a Malha) -> Self {
+        let do_arquivo = &malha.triangulos[..];
         let (posicoes, novo) = soldar(&malha.posicoes);
         let malha = if posicoes.len() == malha.posicoes.len() {
             Cow::Borrowed(malha)
@@ -47,7 +54,11 @@ impl<'a> Pele<'a> {
             })
         };
         let viz = Vizinhanca::nova(&malha);
-        Self { malha, viz }
+        Self {
+            malha,
+            viz,
+            do_arquivo,
+        }
     }
 
     pub fn faces(&self) -> usize {
@@ -114,8 +125,8 @@ impl<'a> Pele<'a> {
         DVec3::from(self.malha.posicoes[v as usize].map(f64::from))
     }
 
-    /// Distância de cada vértice até as origens, andando só pelas faces que
-    /// `pode` aceita. Infinita onde não chega em até `ate` mm.
+    /// Distância de cada vértice até as origens, andando só pelas faces que `pode`
+    /// aceita. Quem está a mais de `ate` mm não leva adiante, e depois dele é infinita.
     pub fn andar(&self, origens: &[(u32, f64)], ate: f64, pode: &dyn Fn(u32) -> bool) -> Vec<f64> {
         let mut d = vec![f64::INFINITY; self.malha.posicoes.len()];
         let mut pronto = vec![false; d.len()];
@@ -127,7 +138,7 @@ impl<'a> Pele<'a> {
             }
         }
         while let Some(Reverse(Passo(mm, v))) = fila.pop() {
-            if std::mem::replace(&mut pronto[v as usize], true) {
+            if std::mem::replace(&mut pronto[v as usize], true) || mm > ate {
                 continue;
             }
             for &f in self.viz.faces_do_vertice(v) {
@@ -146,7 +157,7 @@ impl<'a> Pele<'a> {
                         let p = [v, outro, alvo].map(|v| self.ponto(v));
                         novo = novo.min(por_dentro(p, mm, d[outro as usize]));
                     }
-                    if novo < d[alvo as usize] && novo <= ate {
+                    if novo < d[alvo as usize] {
                         d[alvo as usize] = novo;
                         fila.push(Reverse(Passo(novo, alvo)));
                     }
@@ -234,6 +245,41 @@ impl<'a> Pele<'a> {
             }
         }
         (de, tamanho)
+    }
+
+    /// As cascas soltas: a de cada face e o tamanho de cada uma em mm². Duas que só se
+    /// encostam continuam duas, mesmo com vértices no mesmo lugar.
+    pub fn cascas(&self) -> (Vec<u32>, Vec<f64>) {
+        let mut g = Grupos::novo(self.faces());
+        for (a, aresta) in self.viz.arestas().iter().enumerate() {
+            let l = self.viz.faces_da_aresta(a as u32);
+            for (k, &f) in l.iter().enumerate() {
+                for &h in &l[k + 1..] {
+                    if !aresta.e_ramificada() || self.mesma_aresta(f, h) {
+                        g.unir(f, h);
+                    }
+                }
+            }
+        }
+        let mut numero = HashMap::new();
+        let mut tamanho = Vec::new();
+        let de = (0..self.faces() as u32)
+            .map(|f| {
+                let n = *numero.entry(g.raiz(f)).or_insert_with(|| {
+                    tamanho.push(0.0);
+                    tamanho.len() - 1
+                });
+                tamanho[n] += self.area(f);
+                n as u32
+            })
+            .collect();
+        (de, tamanho)
+    }
+
+    /// Se as duas faces dividem dois vértices já no arquivo, sem juntar nada.
+    fn mesma_aresta(&self, f: u32, h: u32) -> bool {
+        let [f, h] = [f, h].map(|f| self.do_arquivo[f as usize]);
+        f.iter().filter(|v| h.contains(v)).count() >= 2
     }
 
     /// Dentro de `onde`, tira os farelos da área e tapa os buraquinhos dela, os

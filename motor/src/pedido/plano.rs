@@ -3,6 +3,7 @@
 use crate::{
     Cena,
     impressao::Perfil,
+    recibo::Expectativa,
     zona::{MARGEM, Zona},
 };
 use serde_json::{Map, Value, json};
@@ -25,6 +26,8 @@ pub struct Plano {
     pub descricao: String,
     pub zona: Option<Zona>,
     pub margem: f64,
+    /// O que se sabe da zona antes de começar: "um pedaço, até 15 mm".
+    pub espera: Option<Expectativa>,
     /// Nome em `perfis.json`. Sem ele, vale o do trabalho.
     pub perfil: Option<String>,
     /// O que a conferência recusaria e foi aceito por escrito, com o motivo.
@@ -43,6 +46,8 @@ pub struct Pedido {
     /// Peças em que mexe. Vazio: todas.
     pub objetos: Vec<String>,
     pub zona: Option<Zona>,
+    /// Vale junto com a do plano.
+    pub espera: Option<Expectativa>,
     pub parametros: Value,
 }
 
@@ -62,6 +67,7 @@ impl Plano {
             descricao: String::new(),
             zona: None,
             margem: MARGEM,
+            espera: None,
             perfil: None,
             aceitar: BTreeMap::new(),
             operacoes: Vec::new(),
@@ -77,6 +83,7 @@ impl Plano {
                     let m = v.as_f64().filter(|m| (0.0..=10.0).contains(m));
                     p.margem = m.ok_or("zona_margem_mm precisa ser um número de 0 a 10")?;
                 }
+                "espera" => p.espera = Some(Expectativa::ler(&texto(k, v)?)?),
                 "perfil" => {
                     let nome = texto(k, v)?;
                     Perfil::de(&nome)?;
@@ -142,6 +149,10 @@ impl Pedido {
             op: texto("op", &op)?,
             objetos,
             zona: o.remove("zona").map(|z| Zona::ler(&z)).transpose()?,
+            espera: o
+                .remove("espera")
+                .map(|e| Expectativa::ler(&texto("espera", &e)?))
+                .transpose()?,
             parametros: Value::Object(o),
         })
     }

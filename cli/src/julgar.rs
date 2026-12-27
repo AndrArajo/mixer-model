@@ -12,9 +12,9 @@ use motor::{
     Cena, arquivos,
     conferencia::{Conferencia, Origem, Regras, conferir},
     contrato::Dado,
+    guia::Guia,
     impressao::Perfil,
     plano::Plano,
-    regiao::Regioes,
     revisao::{Modo, Regra},
     trabalho::Trabalho,
     zona::{MARGEM, Zona},
@@ -27,12 +27,12 @@ fn contra(
     antes: &Cena,
     depois: &Cena,
     zona: &Zona,
-    regioes: &Regioes,
+    guia: &Guia,
     perfil: &str,
 ) -> Result<Conferencia, String> {
     let (a, b) = (antes.toda_no_lugar(), depois.toda_no_lugar());
     let regras = Regras {
-        zona: &zona.achar(&a, regioes, MARGEM)?,
+        zona: &(guia.seguir(zona, &[], &a)?.zona).achar(&a, &guia.regioes, MARGEM)?,
         travas: &BTreeMap::new(),
         altera: &[Dado::Forma, Dado::Triangulos, Dado::Cor, Dado::Pecas],
         mudanca_max_mm: f64::INFINITY,
@@ -81,9 +81,13 @@ fn julgamento(c: &Conferencia) -> String {
 }
 
 pub fn comparar(args: &[&str]) -> Result<String, String> {
-    let o = Opcoes::ler(args, &["zona", "regiao", "imagem", "perfil"], &["detalhe"])?;
+    let o = Opcoes::ler(
+        args,
+        &["zona", "regiao", "area", "imagem", "perfil"],
+        &["detalhe"],
+    )?;
     let perfil = o.valor("perfil");
-    let (antes, depois, z, regioes, perfil) = match o.livres[..] {
+    let (antes, depois, z, guia, perfil) = match o.livres[..] {
         // Uma versão só: contra a base dela, com a zona do plano.
         [alvo] => {
             let (t, v) = olhar(alvo)?;
@@ -91,19 +95,18 @@ pub fn comparar(args: &[&str]) -> Result<String, String> {
             let base = base.ok_or(format!("a {v} é a primeira: não há com o que comparar"))?;
             let z = zona(&o)?.or(zona_da_versao(&t, &v)?);
             let perfil = perfil.unwrap_or(&t.ficha.perfil).to_owned();
-            (t.cena(&base)?, t.cena(&v)?, z, t.regioes()?, perfil)
+            (t.cena(&base)?, t.cena(&v)?, z, t.guia()?, perfil)
         }
         [a, b] => {
-            let regioes =
-                Trabalho::olhar(&separar(a).0).map_or(Ok(Regioes::new()), |t| t.regioes())?;
+            let guia = Trabalho::olhar(&separar(a).0).map_or(Ok(Guia::default()), |t| t.guia())?;
             let perfil = perfil.unwrap_or("fdm").to_owned();
-            (figura(a)?, figura(b)?, zona(&o)?, regioes, perfil)
+            (figura(a)?, figura(b)?, zona(&o)?, guia, perfil)
         }
         _ => {
             return uso("comparar NOME/vNN | A B [--zona JSON] [--imagem ARQ.png] [--detalhe]");
         }
     };
-    let c = contra(&antes, &depois, &z.unwrap_or(Zona::Tudo), &regioes, &perfil)?;
+    let c = contra(&antes, &depois, &z.unwrap_or(Zona::Tudo), &guia, &perfil)?;
     let mut s = julgamento(&c);
     if let Some(destino) = o.valor("imagem") {
         let l = vec![("antes".into(), antes), ("depois".into(), depois)];
@@ -161,7 +164,7 @@ pub fn validar(args: &[&str]) -> Result<String, String> {
             &t.cena(base)?,
             &t.cena(&v)?,
             &z,
-            &t.regioes()?,
+            &t.guia()?,
             &t.ficha.perfil,
         )?;
         certo &= c.passou();

@@ -68,7 +68,7 @@ case "$cmd" in
       echo "== formatação";  cargo fmt --all --check
       echo "== avisos";      cargo clippy -q --workspace --all-targets --locked --offline -- -D warnings
       echo "== unitários";   sh testes/cobertura.sh
-      echo "== modelos reais"; cargo test -q -p motor --test casos_reais --test medidas_reais --test fio_real --locked --offline
+      echo "== modelos reais"; cargo test -q -p motor --test casos_reais --test medidas_reais --test fio_real --test lista_de_areas --locked --offline
       echo "== licenças";    cargo deny --offline --locked check licenses bans sources
       echo "== casos reais"; cargo run -q --release --locked --offline --bin mixer -- casos
       echo "== tudo passou"' ;;

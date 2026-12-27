@@ -304,8 +304,8 @@ impl Mapa {
         achadas: &mut Achadas,
         area: &Area,
     ) -> Result<BTreeSet<u32>, String> {
-        /// Menos do que isto da parte é sobra de borda, e não um pedaço.
-        const SOBRA: f64 = 0.02;
+        /// Menos do que isto da parte e da área é sobra de borda, e não um pedaço.
+        const SOBRA: f64 = 0.002;
         let mut mm: BTreeMap<u32, [f64; 2]> = BTreeMap::new();
         for (i, p) in t.peles.iter().enumerate() {
             for f in 0..area[i].len() {
@@ -313,13 +313,14 @@ impl Mapa {
                 c[usize::from(area[i][f])] += p.area(f as u32);
             }
         }
+        let pedida: f64 = mm.values().map(|m| m[1]).sum();
         let mut minhas = BTreeSet::new();
         let mut cortes = BTreeMap::new();
         for (c, [fora, dentro]) in mm {
-            let parte = dentro / (fora + dentro).max(1e-12);
-            if parte >= 1.0 - SOBRA {
+            let sobra = |mm2: f64| mm2 <= (fora + dentro).min(pedida) * SOBRA;
+            if sobra(fora) && dentro > 0.0 {
                 minhas.insert(c);
-            } else if parte > SOBRA {
+            } else if !sobra(dentro) {
                 let novas = [self.proximo, self.proximo + 1];
                 self.proximo += 2;
                 minhas.insert(novas[0]);

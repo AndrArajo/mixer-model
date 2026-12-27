@@ -1,0 +1,141 @@
+//! Troca a área que uma pessoa descreveu pela superfície dela na figura de agora, e
+//! confere o que se esperava. É o que um plano usa antes de começar.
+
+use crate::{
+    Cena,
+    area::{
+        busca::Busca,
+        frase::{No, Parada},
+        mapa::Mapa,
+        recibo::{Expectativa, Recibo},
+        terreno::{Area, Terreno},
+    },
+    regiao::{Forma, Regioes},
+    zona::Zona,
+};
+
+/// O que se sabe das áreas de um trabalho.
+#[derive(Clone, Debug, Default)]
+pub struct Guia {
+    pub regioes: Regioes,
+    /// As partes com nome. Sem ele, só se acha o que não precisa de parte.
+    pub mapa: Option<Mapa>,
+}
+
+/// Uma zona pronta para usar, sem palavras.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Achada {
+    pub zona: Zona,
+    /// Como a descrição foi entendida e o que nela é estranho.
+    pub avisos: Vec<String>,
+}
+
+impl Guia {
+    /// `posta` vem de [`Cena::toda_no_lugar`]. Pedido que serve para mais de uma área,
+    /// superfície que mudou demais e expectativa que não bate são erro: quem chama
+    /// ainda não mexeu em nada.
+    pub fn achar(
+        &self,
+        zona: &Zona,
+        espera: &[Expectativa],
+        posta: &Cena,
+    ) -> Result<Achada, String> {
+        self.procurar(zona, espera, posta, false)
+    }
+
+    /// Como [`Guia::achar`], para uma figura que se sabe que mudou, por um passo do
+    /// mesmo plano ou por ser outra versão: superfície diferente vira só aviso.
+    pub fn seguir(
+        &self,
+        zona: &Zona,
+        espera: &[Expectativa],
+        posta: &Cena,
+    ) -> Result<Achada, String> {
+        self.procurar(zona, espera, posta, true)
+    }
+
+    fn procurar(
+        &self,
+        zona: &Zona,
+        espera: &[Expectativa],
+        posta: &Cena,
+        mudar_pode: bool,
+    ) -> Result<Achada, String> {
+        // Uma região guardada vale mais do que uma parte com o mesmo nome.
+        let pedido = match zona {
+            Zona::Area(p) => Some(p),
+            Zona::Nome(n) if self.mapa.is_some() && !self.regioes.contains_key(n) => Some(n),
+            _ => None,
+        };
+        if pedido.is_none() && espera.is_empty() {
+            return Ok(Achada {
+                zona: zona.clone(),
+                avisos: vec![],
+            });
+        }
+        let t = Terreno::novo(posta);
+        let achadas = self.mapa.as_ref().map(|m| m.achar(&t));
+        let b = Busca {
+            t: &t,
+            mapa: self.mapa.as_ref().zip(achadas.as_ref()),
+            regioes: &self.regioes,
+        };
+        let (area, no) = match pedido {
+            Some(p) => b.pedir(p).map_err(|e| match (zona, e) {
+                // Quem deu um nome solto pode ter errado a região, e não a parte.
+                (Zona::Nome(n), Parada::Erro(e)) => format!("zona: não há região {n}, e {e}"),
+                (_, e) => format!("zona: {e}"),
+            })?,
+            None => (self.da_zona(zona, &t)?, No::Tudo),
+        };
+        // O recibo leva o mesmo aviso, para quem segue uma figura mudada.
+        if !mudar_pode
+            && let (Some(_), Some((m, a))) = (pedido, b.mapa)
+            && let Some(mudou) = m.mudou(&t, a, &area)
+        {
+            return Err(format!(
+                "zona: {mudou}. Confira com `mixer area` e aceite com `mixer partes NOME --confirmar`"
+            ));
+        }
+        let r = Recibo::novo(&b, &no, &area)?;
+        for e in espera {
+            let l = e.conferir(&b, &area, &r)?;
+            if !l.is_empty() {
+                return Err(format!(
+                    "a área não é a que se esperava, e nada começou: {}",
+                    l.join("; ")
+                ));
+            }
+        }
+        let Some(_) = pedido else {
+            return Ok(Achada {
+                zona: zona.clone(),
+                avisos: vec![],
+            });
+        };
+        let mut avisos = vec![format!("zona entendida como: {}", r.entendi)];
+        avisos.extend(r.alertas.iter().map(|a| format!("zona: {a}")));
+        Ok(Achada {
+            zona: Zona::Forma(Forma::da_area(&t, &area)),
+            avisos,
+        })
+    }
+
+    /// A mesma coisa para uma figura ainda fora do lugar e sem nada esperado.
+    pub fn trocar(&self, zona: &Zona, cena: &Cena) -> Result<Zona, String> {
+        if matches!(zona, Zona::Tudo | Zona::Forma(_)) {
+            return Ok(zona.clone());
+        }
+        Ok(self.achar(zona, &[], &cena.toda_no_lugar())?.zona)
+    }
+
+    /// As faces de uma zona que já não é descrição.
+    fn da_zona(&self, zona: &Zona, t: &Terreno) -> Result<Area, String> {
+        let s = zona.marcar(t.cena, &self.regioes)?;
+        let faces = |i: usize| &t.cena.objetos[i].malha.triangulos;
+        Ok(t.onde(|i, f| {
+            let l = &faces(i)[f as usize];
+            l.iter().all(|&v| s.vertices[i][v as usize])
+        }))
+    }
+}

@@ -84,14 +84,15 @@ pub fn json_de(texto: &str) -> Result<Value, String> {
     serde_json::from_slice(&b).map_err(|e| format!("{t}: {e}"))
 }
 
-/// `--zona JSON` ou `--regiao NOME`.
+/// `--zona JSON`, `--regiao NOME` ou `--area "PEDIDO"`.
 pub fn zona(o: &Opcoes) -> Result<Option<Zona>, String> {
-    match (o.valor("zona"), o.valor("regiao")) {
-        (Some("tudo"), None) => Ok(Some(Zona::Tudo)),
-        (Some(z), None) => Zona::ler(&json_de(z)?).map(Some),
-        (None, Some(n)) => Ok(Some(Zona::Nome(n.into()))),
-        (None, None) => Ok(None),
-        _ => Err("use --zona ou --regiao, não os dois".into()),
+    match (o.valor("zona"), o.valor("regiao"), o.valor("area")) {
+        (Some("tudo"), None, None) => Ok(Some(Zona::Tudo)),
+        (Some(z), None, None) => Zona::ler(&json_de(z)?).map(Some),
+        (None, Some(n), None) => Ok(Some(Zona::Nome(n.into()))),
+        (None, None, Some(p)) => Ok(Some(Zona::Area(p.into()))),
+        (None, None, None) => Ok(None),
+        _ => Err("use --zona, --regiao ou --area: um só, não os dois".into()),
     }
 }
 
@@ -272,11 +273,13 @@ pub fn veredito(r: &Resultado, texto: String) -> Result<String, String> {
 }
 
 pub fn corrigir(args: &[&str]) -> Result<String, String> {
-    const USO: &str = "corrigir NOME[/vNN] PLANO.json | --op JSON [--rotulo R] [--detalhe]\n     \
+    const USO: &str = "corrigir NOME[/vNN] PLANO.json | --op JSON [--area \"camisa - gola\"] [--espera \"um pedaço, até 15 mm\"] [--rotulo R] [--detalhe]\n     \
          mixer corrigir NOME --mao ARQUIVO --zona JSON --motivo TEXTO   (mudança feita fora)";
     let o = Opcoes::ler(
         args,
-        &["op", "rotulo", "mao", "zona", "regiao", "motivo"],
+        &[
+            "op", "rotulo", "mao", "zona", "regiao", "area", "espera", "motivo",
+        ],
         &["detalhe"],
     )?;
     if let (&[alvo], Some(arquivo)) = (&o.livres[..], o.valor("mao")) {
@@ -288,14 +291,17 @@ pub fn corrigir(args: &[&str]) -> Result<String, String> {
         _ => return uso(USO),
     };
     let mut valor = json_de(pedido)?;
-    // A zona da linha de comando vale quando o pedido não diz a dele.
-    if let Some(z) = zona(&o)? {
+    // O que vem na linha de comando vale quando o pedido não diz o dele.
+    let espera = o.valor("espera").map(|e| json!(e));
+    let zona = zona(&o)?.map(|z| z.em_json());
+    for (campo, v) in [("zona", zona), ("espera", espera)] {
+        let Some(v) = v else { continue };
         if valor.get("op").is_some() {
             valor = json!({ "operacoes": [valor] });
         }
         match valor.as_object_mut() {
-            Some(m) if !m.contains_key("zona") => m.insert("zona".into(), z.em_json()),
-            _ => return Err("o plano já diz a zona: tire --zona".into()),
+            Some(m) if !m.contains_key(campo) => m.insert(campo.into(), v),
+            _ => return Err(format!("o plano já diz a {campo}: tire --{campo}")),
         };
     }
     let plano = Plano::ler(&valor)?;
@@ -321,11 +327,12 @@ fn da_mao(alvo: &str, arquivo: &str, o: &Opcoes) -> Result<String, String> {
     if let ([nova], [antiga]) = (&mut cena.objetos[..], &s.cena().objetos[..]) {
         nova.nome.clone_from(&antiga.nome);
     }
-    let regioes = s.trabalho.regioes()?;
+    let guia = s.trabalho.guia()?;
+    let achada = guia.trocar(&zona, s.cena())?;
     let r = s.propor(Proposta {
         nome: "edição à mão".into(),
         cena,
-        zona: zona.clone(),
+        zona: achada.clone(),
         margem: MARGEM,
         altera: vec![Dado::Forma, Dado::Triangulos, Dado::Cor],
         mudanca_max_mm: 1000.0,
@@ -336,7 +343,7 @@ fn da_mao(alvo: &str, arquivo: &str, o: &Opcoes) -> Result<String, String> {
     if r.motivos.is_empty() {
         let versao = s.trabalho.estado.atual.clone();
         let nome = format!("mao_{versao}");
-        if let Some(area) = zona.area(&regioes)? {
+        if let Some(area) = achada.area(&guia.regioes)? {
             proteger(&mut s.trabalho, &nome, area, Origem::Mao, motivo)?;
             let _ = write!(texto, "\nárea travada: {nome}");
         }
@@ -365,13 +372,16 @@ pub fn proteger(
 }
 
 pub fn travar(args: &[&str]) -> Result<String, String> {
-    let o = Opcoes::ler(args, &["zona", "regiao"], &["mao"])?;
+    let o = Opcoes::ler(args, &["zona", "regiao", "area"], &["mao"])?;
     let &[alvo, nome, motivo] = &o.livres[..] else {
-        return uso("travar NOME AREA \"motivo\" --zona JSON | --regiao R [--mao]");
+        return uso(
+            "travar NOME AREA \"motivo\" --zona JSON | --regiao R | --area \"PEDIDO\" [--mao]",
+        );
     };
     let mut t = abrir(alvo)?;
-    let zona = zona(&o)?.ok_or("diga a área com --zona ou --regiao")?;
-    let area = zona.area(&t.regioes()?)?;
+    let zona = zona(&o)?.ok_or("diga a área com --zona, --regiao ou --area")?;
+    let (guia, cena) = (t.guia()?, t.cena(&t.estado.atual)?);
+    let area = guia.trocar(&zona, &cena)?.area(&guia.regioes)?;
     let area = area.ok_or("para travar uma peça inteira, use a caixa dela")?;
     let por = if o.tem("mao") {
         Origem::Mao

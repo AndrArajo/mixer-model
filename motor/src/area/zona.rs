@@ -1,7 +1,8 @@
 //! A área permitida: onde um plano pode mexer, e o que nele está travado.
 
 use crate::{
-    Cena,
+    Arvore, Cena, Malha,
+    area::{amostras::Amostras, pele::Pele},
     grade::Grade,
     regiao::{Forma, Regiao, Regioes, Selecao, medir},
 };
@@ -18,11 +19,17 @@ pub enum Zona {
     Tudo,
     /// Área guardada em `regioes.json`.
     Nome(String),
+    /// Uma área em palavras, como "camisa + costas - gola". Quem a entende é o
+    /// [`Guia`](crate::guia::Guia).
+    Area(String),
     Forma(Forma),
 }
 
+/// Ponto a menos disto da superfície, em mm, está em cima dela.
+const EM_CIMA: f64 = 0.01;
+
 const FORMATOS: &str = "\"tudo\", {\"centro\": [x,y,z], \"raio\": r}, \
-    {\"caixa\": [[x,y,z],[x,y,z]]}, {\"pontos\": [...], \"dist_mm\": d} ou {\"regiao\": \"nome\"}";
+    {\"caixa\": [[x,y,z],[x,y,z]]}, {\"pontos\": [...], \"dist_mm\": d} {\"regiao\": \"nome\"} ou {\"area\": \"camisa + costas - gola\"}";
 
 impl Zona {
     /// Aceita os formatos dos planos antigos e a forma das regiões.
@@ -41,6 +48,9 @@ impl Zona {
                     Ok(Self::Tudo)
                 } else if let Some(n) = o.get("regiao") {
                     Self::ler(n)
+                } else if let Some(p) = o.get("area") {
+                    let p = p.as_str().filter(|p| !p.trim().is_empty());
+                    p.map(|p| Self::Area(p.into())).ok_or_else(erro)
                 } else if o.contains_key("tipo") {
                     forma(v.clone())
                 } else if o.contains_key("raio") {
@@ -63,6 +73,7 @@ impl Zona {
         match self {
             Self::Tudo => json!("tudo"),
             Self::Nome(n) => json!({ "regiao": n }),
+            Self::Area(p) => json!({ "area": p }),
             Self::Forma(f) => json!(f),
         }
     }
@@ -72,6 +83,11 @@ impl Zona {
         Ok(match self {
             Self::Tudo => None,
             Self::Forma(f) => Some(Regiao::nova(f.clone())),
+            Self::Area(p) => {
+                return Err(format!(
+                    "a área \"{p}\" está em palavras e só se acha dentro de um trabalho"
+                ));
+            }
             Self::Nome(n) => {
                 let nomes: Vec<&str> = regioes.keys().map(String::as_str).collect();
                 let faltou = || format!("não há região {n}. Existem: {}", nomes.join(", "));
@@ -116,6 +132,8 @@ enum Contorno {
     Caixa(DVec3, DVec3, f64),
     /// Perto de algum destes pontos.
     Perto(Vec<DVec3>, f64),
+    /// Em cima desta superfície, por peça, ou no ar a até tantos mm dela.
+    Pele(Vec<(String, [Malha; 2])>, f64),
 }
 
 /// Uma área já achada na figura, que responde se um ponto está dentro.
@@ -148,6 +166,10 @@ impl Alcance {
             Forma::Caixa { min, max } => {
                 Contorno::Caixa(DVec3::from(*min), DVec3::from(*max), margem)
             }
+            Forma::Superficie { amostras } => Contorno::Pele(
+                pela_pele(amostras, cena, area.peca.as_deref(), margem),
+                margem.max(EM_CIMA),
+            ),
             // Cor, casca e pontos valem pelos vértices que pegaram.
             _ => {
                 let pontos = cena.objetos.iter().zip(&s.vertices).flat_map(|(o, v)| {
@@ -177,6 +199,44 @@ impl Alcance {
                 let g = Grade::nova(l, *r);
                 todos(&|p| g.perto(p, *r).next().is_some())
             }
+            Contorno::Pele(l, r) => {
+                let Some((_, malhas)) = l.iter().find(|x| x.0 == peca) else {
+                    return vec![false; pontos.len()];
+                };
+                let [dentro, fora] = malhas.each_ref().map(Arvore::nova);
+                todos(&|p| match dentro.mais_perto(p, *r) {
+                    None => false,
+                    // No ar vale a distância; em cima da superfície, só a de dentro. É o
+                    // que separa o dedo do vizinho e um lado da parede do outro.
+                    Some(d) => d.distancia <= EM_CIMA || fora.mais_perto(p, EM_CIMA).is_none(),
+                })
+            }
         }
     }
+}
+
+/// A superfície da área com a margem, medida andando por cima dela, e o resto da peça.
+fn pela_pele(
+    amostras: &Amostras,
+    cena: &Cena,
+    peca: Option<&str>,
+    margem: f64,
+) -> Vec<(String, [Malha; 2])> {
+    let peles: Vec<Pele> = cena.malhas().map(Pele::nova).collect();
+    let faces = amostras.dentro(cena, &peles);
+    let l = cena.objetos.iter().zip(&peles).zip(faces);
+    l.filter(|((o, _), a)| a.contains(&true) && peca.is_none_or(|p| p == o.nome))
+        .map(|((o, pele), a)| {
+            let a = pele.crescer(&a, margem, &|_| true);
+            let parte = |quer: bool| Malha {
+                posicoes: o.malha.posicoes.clone(),
+                triangulos: (o.malha.triangulos.iter().zip(&a))
+                    .filter(|x| *x.1 == quer)
+                    .map(|x| *x.0)
+                    .collect(),
+                ..Malha::default()
+            };
+            (o.nome.clone(), [parte(true), parte(false)])
+        })
+        .collect()
 }

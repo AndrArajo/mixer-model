@@ -264,7 +264,13 @@ pub fn juntar(r: &Retalhos, espessura: &[f64], a: Ajuste) -> Vec<u32> {
             // Entre duas partes grandes, uma emenda fraca já separa. Uma pequena só fica
             // sozinha quando a emenda é forte.
             let peso = (p.area.min(q.area) / a.total.max(1e-9)).sqrt();
-            Reverse(Par(forca(p, q, p.ligas[&y]) * peso, x, y, p.versao, q.versao))
+            Reverse(Par(
+                forca(p, q, p.ligas[&y]) * peso,
+                x,
+                y,
+                p.versao,
+                q.versao,
+            ))
         };
         let mut fila: BinaryHeap<_> = (0..g.len() as u32)
             .flat_map(|x| g[x as usize].ligas.keys().map(move |&y| (x, y)))
@@ -392,8 +398,9 @@ pub fn acertar_bordas(pele: &Pele, tinta: Tinta, partes: &mut [u32], faixa: f64)
                 0.0
             };
             let cor = tinta.cor(f).distance(tinta.cor(g));
-            // Andar no liso é barato; cruzar vinco ou cor custa caro.
-            let novo = c + passo * 0.2 + vira * 2.0 + cor * 20.0;
+            let outro = f64::from(u8::from(tinta.material(f) != tinta.material(g)));
+            // Andar no liso é barato; cruzar vinco, cor ou material custa caro.
+            let novo = c + passo * 0.2 + vira * 2.0 + cor * 20.0 + outro * 10.0;
             if novo < custo[g as usize] {
                 custo[g as usize] = novo;
                 partes[g as usize] = partes[f as usize];

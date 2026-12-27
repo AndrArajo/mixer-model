@@ -17,7 +17,7 @@ mod pedido;
 mod versoes;
 
 pub use area::{
-    amostras, busca, cor, frase, lado, mapa, partes, pele, recibo, regiao, terreno, zona,
+    amostras, busca, cor, frase, guia, lado, mapa, partes, pele, recibo, regiao, terreno, zona,
 };
 pub use arquivos::caso;
 pub use externo::{insumos, plugin};

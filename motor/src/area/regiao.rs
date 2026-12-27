@@ -11,12 +11,17 @@ use crate::{
     },
     defeitos::Cascas,
     grade::Grade,
+    ponto_no_triangulo,
     superficie::percentil,
     textura::{abrir_todas, cores_dos_vertices},
 };
 use glam::DVec3;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, io::ErrorKind, path::Path};
+
+/// Duas superfícies com menos do que isto de diferença até o ponto, em mm, empatam:
+/// o ponto não diz qual delas é.
+pub(crate) const JUNTAS: f64 = 0.15;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "tipo", rename_all = "snake_case")]
@@ -226,27 +231,41 @@ impl Forma {
             }
             Self::Casca { centro } => {
                 let c = DVec3::from(*centro);
-                let perto = (0..cena.objetos.len())
+                let mut perto: Vec<_> = (0..cena.objetos.len())
                     .filter(|&i| vale(i))
                     .filter_map(|i| {
                         let a = Arvore::nova(&cena.objetos[i].malha);
                         let p = a.mais_perto(c, f64::from(f32::MAX))?;
                         let cascas = Cascas::nova(&a);
                         let alvo = cascas.da_face[p.face as usize];
-                        Some((p.distancia, i, alvo, cascas.dos_vertices(a.malha())))
+                        let r = DVec3::splat(p.distancia + JUNTAS);
+                        let junto = a.na_caixa(c - r, c + r).into_iter().any(|f| {
+                            let d = ponto_no_triangulo(c, a.cantos(f)).distance(c);
+                            cascas.da_face[f as usize] != alvo && d <= p.distancia + JUNTAS
+                        });
+                        Some((p.distancia, i, alvo, cascas.dos_vertices(a.malha()), junto))
                     })
-                    .min_by(|a, b| a.0.total_cmp(&b.0));
-                let (_, peca, alvo, casca) = perto.ok_or("a figura não tem superfície")?;
+                    .collect();
+                perto.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let outra = perto.get(1).map_or(f64::INFINITY, |p| p.0);
+                let primeira = perto.into_iter().next();
+                let (d, peca, alvo, casca, junto) =
+                    primeira.ok_or("a figura não tem superfície")?;
+                if junto || outra <= d + JUNTAS {
+                    return Err(
+                        "duas cascas se encostam neste ponto: escolha outro, longe da emenda"
+                            .into(),
+                    );
+                }
                 let mut v = por_posicao(&|_| false);
                 v[peca] = casca.iter().map(|&c| c == alvo).collect();
                 v
             }
             Self::Superficie { amostras } => {
                 let peles: Vec<Pele> = cena.malhas().map(Pele::nova).collect();
-                let achadas = amostras.achar(cena, &peles);
-                let da_peca =
-                    |(i, r): (usize, &Vec<u32>)| r.iter().map(|&c| c == 1 && vale(i)).collect();
-                let faces: Area = achadas.rotulos.iter().enumerate().map(da_peca).collect();
+                let mut faces = amostras.dentro(cena, &peles);
+                let outras = faces.iter_mut().enumerate().filter(|x| !vale(x.0));
+                outras.for_each(|x| x.1.fill(false));
                 vertices_de(cena, &faces)
             }
             Self::Cor {

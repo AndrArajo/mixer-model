@@ -12,7 +12,7 @@ use crate::{
         terreno::{Area, Lugar, Terreno, misturar},
     },
     ponto_no_triangulo,
-    regiao::{Regioes, Tamanho},
+    regiao::{JUNTAS, Regioes, Tamanho},
 };
 use glam::DVec3;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -185,8 +185,6 @@ impl<'a, 'c> Busca<'a, 'c> {
 
     /// O ponto mais perto de `p` em cada casca que passa junto dele.
     fn por_casca(&self, p: DVec3, perto: Lugar) -> Vec<Lugar> {
-        /// Mais perto do que isto uma da outra, em mm, o ponto não separa.
-        const JUNTAS: f64 = 0.15;
         let alcance = perto.distancia + JUNTAS;
         let mut l: BTreeMap<(usize, u32), Lugar> = BTreeMap::new();
         for (peca, a) in self.t.arvores().iter().enumerate() {

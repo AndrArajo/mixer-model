@@ -19,6 +19,7 @@ use motor::{
     terreno::{Area, Terreno},
     trabalho::gravar_json,
 };
+use serde_json::Value;
 use std::{
     collections::BTreeSet,
     fmt::Write as _,
@@ -183,6 +184,24 @@ pub fn partes(args: &[&str]) -> Result<String, String> {
     Ok(l.join("\n"))
 }
 
+/// `{"nome": "pedido"}`, ou `[["nome", "pedido"]]` quando a ordem importa: um nome
+/// pode usar os que vêm antes dele.
+fn pares_da_lista(v: &Value) -> Result<Vec<(String, String)>, String> {
+    let texto = |v: &Value| v.as_str().map(str::to_owned);
+    let l: Option<Vec<_>> = match v {
+        Value::Object(o) => o
+            .iter()
+            .map(|(n, p)| Some((n.clone(), texto(p)?)))
+            .collect(),
+        Value::Array(l) => l
+            .iter()
+            .map(|p| Some((texto(p.get(0)?)?, texto(p.get(1)?)?)))
+            .collect(),
+        _ => None,
+    };
+    l.ok_or_else(|| "a lista é {\"nome\": \"pedido\"} ou [[\"nome\", \"pedido\"]]".into())
+}
+
 pub fn nomear(args: &[&str]) -> Result<String, String> {
     let o = Opcoes::ler(args, &["por", "lista"], &["trocar", "esquecer"])?;
     let (alvo, pares): (&str, Vec<(String, String)>) = match (&o.livres[..], o.valor("lista")) {
@@ -194,14 +213,7 @@ pub fn nomear(args: &[&str]) -> Result<String, String> {
             return Ok(format!("{nome} esquecido; as partes continuam"));
         }
         (&[alvo, nome, pedido], None) => (alvo, vec![(nome.into(), pedido.into())]),
-        (&[alvo], Some(lista)) => {
-            let v = json_de(lista)?;
-            let l = v.as_object().ok_or("a lista é {\"nome\": \"pedido\"}")?;
-            let par =
-                |(n, p): (&String, &serde_json::Value)| Some((n.clone(), p.as_str()?.to_owned()));
-            let l: Option<Vec<_>> = l.iter().map(par).collect();
-            (alvo, l.ok_or("a lista é {\"nome\": \"pedido\"}")?)
-        }
+        (&[alvo], Some(lista)) => (alvo, pares_da_lista(&json_de(lista)?)?),
         _ => {
             return uso(
                 "nomear ALVO \"cabeça > cabelo\" \"PEDIDO\" [--trocar] [--por QUEM]\n     \
