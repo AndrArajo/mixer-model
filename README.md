@@ -7,7 +7,7 @@ O motor não tem IA dentro: ele faz conta, confere e guarda versões. Foi pensad
 fácil de usar por uma pessoa, um script ou uma IA. O pedido é curto, a resposta tem até
 10 linhas de números e, na dúvida, ele pergunta ou recusa em vez de adivinhar.
 
-**Em construção.** Já dá para medir, desenhar, versionar e exportar. Das operações que
+**Em construção.** Já dá para medir, desenhar, achar áreas, versionar e exportar. Das operações que
 mudam a figura, só existe `escalar`; as outras chegam nas próximas etapas.
 
 ## O que já funciona
@@ -18,7 +18,7 @@ mudam a figura, só existe `escalar`; as outras chegam nas próximas etapas.
 | 1. Malha e arquivos | pronta |
 | 2. Medir e enxergar | pronta |
 | 3. Versões, conferência e plug-ins | pronta |
-| 4. Achar a área certa por nome e descrição | em andamento |
+| 4. Achar a área certa por nome e descrição | pronta |
 | 5 a 15. Edição, sólidos, peças, escultura, textura e uso no dia a dia | no [plano](PLANO.md) |
 
 - **Arquivos:** lê `.mixer`, `.stl`, `.obj`, `.glb` e `.ply`; grava esses e `.3mf`. O
@@ -29,6 +29,9 @@ mudam a figura, só existe `escalar`; as outras chegam nas próximas etapas.
 - **Medidas de superfície:** aspereza, degrau em emenda, frestas e seção de um corte.
 - **Imagens:** seis vistas ou close, em cinza ou com textura, corte para ver por dentro e
   mapas de espessura, problemas e diferença. Um ponto da imagem vira posição na figura.
+- **Áreas em palavras:** a figura é dividida em partes, que ganham nome uma vez e valem em
+  todas as versões. Depois é só pedir, como `camisa + costas - gola`. O motor responde o que
+  pegou, o lado e o tamanho, e devolve opções quando o pedido serve para mais de um lugar.
 - **Versões:** cada mudança vira `v01`, `v02`... Nenhuma é sobrescrita, e dá para desfazer,
   refazer e comparar.
 - **Conferência automática:** se a mudança quebra a malha, afina a parede ou sai da área
