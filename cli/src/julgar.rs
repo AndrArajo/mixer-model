@@ -1,7 +1,8 @@
 //! Comandos que julgam uma versão: `comparar`, `validar`, `revisar` e `criterio`.
 
 use crate::{
-    figura::analise_de,
+    config::{ativa, config_de, perfil_de},
+    figura::analise_com,
     medir::poucos,
     opcoes::Opcoes,
     saber::anotar_no_diario,
@@ -13,7 +14,6 @@ use motor::{
     conferencia::{Conferencia, Origem, Regras, conferir},
     contrato::Dado,
     guia::Guia,
-    impressao::Perfil,
     plano::Plano,
     revisao::{Modo, Regra},
     trabalho::Trabalho,
@@ -28,7 +28,7 @@ fn contra(
     depois: &Cena,
     zona: &Zona,
     guia: &Guia,
-    perfil: &str,
+    parede_min_mm: f64,
 ) -> Result<Conferencia, String> {
     let (a, b) = (antes.toda_no_lugar(), depois.toda_no_lugar());
     let regras = Regras {
@@ -36,7 +36,7 @@ fn contra(
         travas: &BTreeMap::new(),
         altera: &[Dado::Forma, Dado::Triangulos, Dado::Cor, Dado::Pecas],
         mudanca_max_mm: f64::INFINITY,
-        parede_min_mm: Some(Perfil::de(perfil)?.parede_min_mm),
+        parede_min_mm: Some(parede_min_mm),
     };
     Ok(conferir(&a, &b, &regras))
 }
@@ -49,7 +49,7 @@ fn zona_da_versao(t: &Trabalho, versao: &str) -> Result<Option<Zona>, String> {
     let pedido = t.tentativas().find(|x| x.numero == n).map(|x| &x.pedido);
     let zona = pedido.and_then(|p| p.get("zona")).map(Zona::ler);
     let do_plano = || {
-        let ops = Plano::ler(pedido?).ok()?.operacoes;
+        let ops = Plano::ler_com(pedido?, &t.config).ok()?.operacoes;
         let [op] = &ops[..] else { return None };
         let r = motor::contrato::Registro::default();
         let c = r.chamar(&op.op, &op.parametros).ok()?;
@@ -94,19 +94,27 @@ pub fn comparar(args: &[&str]) -> Result<String, String> {
             let base = t.versao(&v)?.base.clone();
             let base = base.ok_or(format!("a {v} é a primeira: não há com o que comparar"))?;
             let z = zona(&o)?.or(zona_da_versao(&t, &v)?);
-            let perfil = perfil.unwrap_or(&t.ficha.perfil).to_owned();
+            let perfil = t.config.perfil(perfil.unwrap_or(&t.ficha.perfil))?;
             (t.cena(&base)?, t.cena(&v)?, z, t.guia()?, perfil)
         }
         [a, b] => {
-            let guia = Trabalho::olhar(&separar(a).0).map_or(Ok(Guia::default()), |t| t.guia())?;
-            let perfil = perfil.unwrap_or("fdm").to_owned();
+            let guia = Trabalho::olhar_com(&separar(a).0, &ativa()?)
+                .map_or(Ok(Guia::default()), |t| t.guia())?;
+            let config = config_de(a)?;
+            let perfil = config.perfil(&perfil_de(a, perfil, &config))?;
             (figura(a)?, figura(b)?, zona(&o)?, guia, perfil)
         }
         _ => {
             return uso("comparar NOME/vNN | A B [--zona JSON] [--imagem ARQ.png] [--detalhe]");
         }
     };
-    let c = contra(&antes, &depois, &z.unwrap_or(Zona::Tudo), &guia, &perfil)?;
+    let c = contra(
+        &antes,
+        &depois,
+        &z.unwrap_or(Zona::Tudo),
+        &guia,
+        perfil.parede_min_mm,
+    )?;
     let mut s = julgamento(&c);
     if let Some(destino) = o.valor("imagem") {
         let l = vec![("antes".into(), antes), ("depois".into(), depois)];
@@ -126,7 +134,7 @@ fn regras_da(t: &Trabalho, versao: &str) -> Result<Vec<Regra>, String> {
     let perfil = &t.ficha.perfil;
     let analise = |v: &str| {
         let a = t.arquivo(v)?;
-        Ok::<_, String>(analise_de(&a.to_string_lossy(), perfil)?.relatorio)
+        Ok::<_, String>(analise_com(&a.to_string_lossy(), perfil, &t.config)?.relatorio)
     };
     let base = t.versao(versao)?.base.as_deref().map(analise).transpose()?;
     Ok(t.ficha.criterio.revisar(&analise(versao)?, base.as_ref()))
@@ -165,13 +173,13 @@ pub fn validar(args: &[&str]) -> Result<String, String> {
             &t.cena(&v)?,
             &z,
             &t.guia()?,
-            &t.ficha.perfil,
+            t.config.perfil(&t.ficha.perfil)?.parede_min_mm,
         )?;
         certo &= c.passou();
         l.push(format!("{v} contra {base}: {}", julgamento(&c)));
     }
     let a = t.arquivo(&v)?;
-    let r = analise_de(&a.to_string_lossy(), &t.ficha.perfil)?.relatorio;
+    let r = analise_com(&a.to_string_lossy(), &t.ficha.perfil, &t.config)?.relatorio;
     l.push(format!(
         "impede ({}): {}",
         r.impede.len(),
@@ -220,7 +228,7 @@ pub fn revisar(args: &[&str]) -> Result<String, String> {
         _ => return Err("diga --aprovar ou --reprovar, e o motivo da reprovação".into()),
     };
     drop(t);
-    let mut t = Trabalho::abrir(&separar(alvo).0)?;
+    let mut t = Trabalho::abrir_com(&separar(alvo).0, &ativa()?)?;
     t.julgar(&v, aprovada, motivo)?;
     if !aprovada {
         return Ok(format!("{v} reprovada: {motivo}"));

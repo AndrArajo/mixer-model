@@ -169,3 +169,33 @@ impl Tabelas {
             .map_err(|e| format!("{}, {}: {e}", self.arquivo, chaves[0]))
     }
 }
+
+/// Grava as tabelas num `.npz`, todas com números de 64 bits. Mesmas tabelas, mesmos bytes.
+pub fn gravar(arquivo: &Path, tabelas: &BTreeMap<String, Tabela>) -> Result<(), String> {
+    use std::io::Write;
+    let erro = |e: &dyn std::fmt::Display| format!("{}: {e}", arquivo.display());
+    let mut b = std::io::Cursor::new(Vec::new());
+    let mut z = zip::ZipWriter::new(&mut b);
+    for (nome, t) in tabelas {
+        let forma: Vec<String> = t.forma.iter().map(|n| format!("{n},")).collect();
+        let mut topo = format!(
+            "{{'descr': '<f8', 'fortran_order': False, 'shape': ({}), }}",
+            forma.join(" ")
+        );
+        // O cabeçalho inteiro termina num múltiplo de 64, como o NumPy faz.
+        while !(10 + topo.len() + 1).is_multiple_of(64) {
+            topo.push(' ');
+        }
+        topo.push('\n');
+        let mut dados = b"\x93NUMPY\x01\x00".to_vec();
+        dados.extend(u16::try_from(topo.len()).map_err(|e| erro(&e))?.to_le_bytes());
+        dados.extend(topo.as_bytes());
+        dados.extend(t.numeros.iter().flat_map(|n| n.to_le_bytes()));
+        let opcoes = zip::write::SimpleFileOptions::default()
+            .last_modified_time(zip::DateTime::default());
+        z.start_file(format!("{nome}.npy"), opcoes).map_err(|e| erro(&e))?;
+        z.write_all(&dados).map_err(|e| erro(&e))?;
+    }
+    z.finish().map_err(|e| erro(&e))?;
+    std::fs::write(arquivo, b.into_inner()).map_err(|e| erro(&e))
+}

@@ -1,6 +1,7 @@
 //! Comandos `insumos` e `plugin`.
 
 use crate::{
+    config::ativa,
     opcoes::Opcoes,
     trabalho::{
         TRABALHOS, abrir, curto, fechar, json_de, olhar, resposta, separar, uso, veredito, zona,
@@ -8,6 +9,7 @@ use crate::{
 };
 use motor::{
     arquivos,
+    camadas::Config,
     insumos::{Escolha, Insumo, TODOS, empacotar},
     plugin::{self, Autorizacao, Chamado, Plugin, Tipo},
     sessao::Sessao,
@@ -19,6 +21,12 @@ use std::{
 };
 
 pub const PLUGINS: &str = "plugins";
+
+/// Onde procurar plug-in, do mais forte para o mais fraco: o trabalho, o projeto e o motor.
+pub fn pastas(c: &Config, raiz: &Path) -> Vec<PathBuf> {
+    let l = c.plugins().map(Path::to_path_buf);
+    l.chain([raiz.to_path_buf()]).collect()
+}
 
 pub fn insumos(args: &[&str]) -> Result<String, String> {
     let o = Opcoes::ler(
@@ -117,10 +125,14 @@ pub fn plugin_em(args: &[&str], raiz: &Path, trabalhos: &Path) -> Result<String,
         &[],
     )?;
     let autorizado = autorizacao(o.valor("autorizar"))?;
+    let mut raizes = pastas(&ativa()?, raiz);
+    if let ["rodar", _, alvo] = o.livres[..] {
+        raizes = pastas(&olhar(alvo)?.0.config, raiz);
+    }
     match o.livres[..] {
-        ["listar"] => Ok(listar(raiz)),
+        ["listar"] => Ok(listar(&raizes)),
         ["testar", nome] => {
-            let p = plugin::achar(raiz, nome)?;
+            let p = plugin::achar_em(&raizes, nome)?;
             let pasta = trabalhos.join(format!(".teste-{nome}-{}", std::process::id()));
             let r = p.testar(&pasta, autorizado);
             // A pasta é só deste teste: o nome leva o número do processo.
@@ -132,12 +144,12 @@ pub fn plugin_em(args: &[&str], raiz: &Path, trabalhos: &Path) -> Result<String,
             n => Ok(format!("mandei parar {n}")),
         },
         ["rodar", nome, entrada, saida] => {
-            let p = plugin::achar(raiz, nome)?;
+            let p = plugin::achar_em(&raizes, nome)?;
             let pasta = pasta_nova(&trabalhos.join(".arquivos"), nome)?;
             converter(&p, Path::new(entrada), Path::new(saida), &pasta, autorizado)
         }
         ["rodar", nome, alvo] => {
-            let p = plugin::achar(raiz, nome)?;
+            let p = plugin::achar_em(&raizes, nome)?;
             let zona = zona(&o)?.ok_or("diga a área com --regiao, --zona ou --area")?;
             let parametros = o.valor("parametros").map_or(Ok(json!({})), json_de)?;
             let c = Chamado {
@@ -152,7 +164,7 @@ pub fn plugin_em(args: &[&str], raiz: &Path, trabalhos: &Path) -> Result<String,
     }
 }
 
-fn autorizacao(texto: Option<&str>) -> Result<Autorizacao, String> {
+pub fn autorizacao(texto: Option<&str>) -> Result<Autorizacao, String> {
     let mut a = Autorizacao::default();
     for t in texto.iter().flat_map(|t| t.split(',')) {
         match t {
@@ -164,9 +176,10 @@ fn autorizacao(texto: Option<&str>) -> Result<Autorizacao, String> {
     Ok(a)
 }
 
-fn listar(raiz: &Path) -> String {
-    let l: Vec<String> = plugin::listar(raiz)
-        .into_iter()
+fn listar(raizes: &[PathBuf]) -> String {
+    let l: Vec<String> = raizes
+        .iter()
+        .flat_map(|r| plugin::listar(r))
         .map(|(nome, p)| match p {
             Err(e) => format!("{nome}: com defeito: {}", curto(&e, 160)),
             Ok(Plugin { ficha: f, .. }) => {
@@ -192,7 +205,10 @@ fn listar(raiz: &Path) -> String {
         })
         .collect();
     if l.is_empty() {
-        format!("nenhum plug-in em {}", raiz.display())
+        {
+            let l: Vec<String> = raizes.iter().map(|r| r.display().to_string()).collect();
+            format!("nenhum plug-in em {}", l.join(", "))
+        }
     } else {
         l.join("\n")
     }

@@ -1,0 +1,25 @@
+{
+  "formato": 1,
+  "regras": {
+    "furos": { "medida": "furos", "forca": "impede", "limite": 0 },
+    "arestas_ruins": { "medida": "arestas_ruins", "forca": "impede", "limite": 0 },
+    "superficies_encostadas": { "medida": "superficies_encostadas", "forca": "impede", "limite": 0 },
+    "avesso": { "medida": "avesso", "forca": "impede", "limite": 0 },
+    "cascas_no_ar": { "medida": "cascas_no_ar", "forca": "impede", "limite": 0 },
+    "paredes_finas": { "medida": "paredes_finas", "forca": "impede", "limite": 0 },
+    "mesa_errada": { "medida": "mesa_errada", "forca": "impede", "limite": 0 },
+    "tomba": { "medida": "tomba", "forca": "impede", "limite": 0 },
+    "ponta_abaixo": { "medida": "ponta_abaixo_mm2", "forca": "impede", "limite": 0.5 },
+    "contato_pequeno": { "medida": "falta_contato_mm2", "forca": "avisa", "limite": 0 },
+    "faces_que_se_cruzam": { "medida": "faces_que_se_cruzam", "forca": "avisa", "limite": 0 },
+    "faces_sem_area": { "medida": "faces_sem_area", "forca": "avisa", "limite": 0 },
+    "farelos": { "medida": "farelos", "forca": "avisa", "limite": 0 },
+    "vertices_soltos": { "medida": "vertices_soltos", "forca": "avisa", "limite": 0 },
+    "fios_finos": { "medida": "fios_finos", "forca": "avisa", "limite": 0 },
+    "balanco_pct": { "medida": "balanco_pct", "forca": "avisa", "limite": 15 },
+    "pontinhos_finos": { "medida": "pontinhos_finos", "forca": "avisa", "limite": 0 },
+    "degraus": { "medida": "degraus", "forca": "avisa", "limite": 0 },
+    "rebaixo_tapado": { "medida": "rebaixo_tapado_pct", "forca": "avisa", "limite": 50 },
+    "pinos_fracos": { "medida": "pinos_fracos", "forca": "avisa", "limite": 0 }
+  }
+}

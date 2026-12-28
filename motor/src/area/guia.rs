@@ -10,9 +10,11 @@ use crate::{
         recibo::{Expectativa, Recibo},
         terreno::{Area, Terreno},
     },
+    livre::Livre,
     regiao::{Forma, Regioes},
     zona::Zona,
 };
+use std::collections::BTreeMap;
 
 /// O que se sabe das áreas de um trabalho.
 #[derive(Clone, Debug, Default)]
@@ -20,6 +22,8 @@ pub struct Guia {
     pub regioes: Regioes,
     /// As partes com nome. Sem ele, só se acha o que não precisa de parte.
     pub mapa: Option<Mapa>,
+    /// O que nenhuma operação pode invadir.
+    pub livres: BTreeMap<String, Livre>,
 }
 
 /// Uma zona pronta para usar, sem palavras.

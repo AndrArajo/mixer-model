@@ -296,3 +296,35 @@ fn virar_aresta_leva_a_textura() {
         assert_eq!(t.map(|v| em(m.posicoes[v as usize])), *uv);
     }
 }
+
+#[test]
+fn superficie_que_se_atravessa_tambem_ganha_tampa() {
+    // Uma casca só, em que uma volta do tubo passa por dentro da outra: visto no corte, o
+    // contorno se cruza.
+    let linha: Vec<glam::DVec3> = (0..=40)
+        .map(|i| {
+            let t = f64::from(i) / 40.0 * std::f64::consts::TAU;
+            [8.0 * t.sin(), 8.0 * (2.0 * t).sin() * 0.6, 0.4 * t].into()
+        })
+        .collect();
+    let tubo = prontas::tubo_na_linha(&linha, 2.0, 24, false).unwrap();
+    let c = Cena::de("Laço", tubo);
+    let meio = caixa(&c, 0);
+    let z = f64::midpoint(meio[0][2], meio[1][2]);
+    for tirar in ["cima", "baixo"] {
+        let d = fazer(
+            &c,
+            "cortar_plano",
+            &json!({"plano": plano(z), "tirar": tirar}),
+        )
+        .unwrap();
+        let m = &d.objetos[0].malha;
+        assert_eq!((abertos(m), ruins(m)), (0, 0), "{tirar}");
+        let [a, b] = caixa(&d, 0);
+        let k = usize::from(tirar == "cima");
+        assert!(
+            ([a[2], b[2]][k] - z).abs() < 1e-4,
+            "{tirar}: o corte ficou em {z}"
+        );
+    }
+}

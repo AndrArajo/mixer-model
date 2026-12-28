@@ -2,7 +2,7 @@
 
 use crate::{
     Cena,
-    impressao::Perfil,
+    camadas::Config,
     recibo::Expectativa,
     zona::{MARGEM, Zona},
 };
@@ -30,6 +30,8 @@ pub struct Plano {
     pub espera: Option<Expectativa>,
     /// Nome em `perfis.json`. Sem ele, vale o do trabalho.
     pub perfil: Option<String>,
+    /// A camada mais forte da configuração, só para este pedido.
+    pub config: Option<Value>,
     /// O que a conferência recusaria e foi aceito por escrito, com o motivo.
     pub aceitar: BTreeMap<String, String>,
     pub operacoes: Vec<Pedido>,
@@ -54,6 +56,11 @@ pub struct Pedido {
 impl Plano {
     /// Aceita o plano inteiro, uma lista de operações ou uma operação só.
     pub fn ler(v: &Value) -> Result<Self, String> {
+        Self::ler_com(v, &Config::padrao())
+    }
+
+    /// Como [`Plano::ler`], com os perfis de quem configurou.
+    pub fn ler_com(v: &Value, config: &Config) -> Result<Self, String> {
         let inteiro = match v {
             Value::Array(_) => json!({ "operacoes": v }),
             Value::Object(o) if o.contains_key("op") => json!({ "operacoes": [v] }),
@@ -69,6 +76,7 @@ impl Plano {
             margem: MARGEM,
             espera: None,
             perfil: None,
+            config: None,
             aceitar: BTreeMap::new(),
             operacoes: Vec::new(),
             avisos: Vec::new(),
@@ -84,11 +92,8 @@ impl Plano {
                     p.margem = m.ok_or("zona_margem_mm precisa ser um número de 0 a 10")?;
                 }
                 "espera" => p.espera = Some(Expectativa::ler(&texto(k, v)?)?),
-                "perfil" => {
-                    let nome = texto(k, v)?;
-                    Perfil::de(&nome)?;
-                    p.perfil = Some(nome);
-                }
+                "perfil" => p.perfil = Some(texto(k, v)?),
+                "config" => p.config = Some(v.clone()),
                 "aceitar" => p.aceitar = aceites(v)?,
                 "operacoes" => {
                     let l = v.as_array().ok_or("operacoes precisa ser uma lista")?;
@@ -98,10 +103,22 @@ impl Plano {
                 _ => p.avisos.push(format!("o plano tem {k}, que não uso")),
             }
         }
+        let config = p.configurar(config)?;
+        if let Some(n) = &p.perfil {
+            config.perfil(n)?;
+        }
         if p.operacoes.is_empty() {
             return Err("o plano não tem nenhuma operação".into());
         }
         Ok(p)
+    }
+
+    /// A configuração com o que o próprio pedido muda nela.
+    pub fn configurar(&self, config: &Config) -> Result<Config, String> {
+        match &self.config {
+            Some(v) => config.com("pedido", v),
+            None => Ok(config.clone()),
+        }
     }
 
     /// `escalar + engrossar`, para dar nome ao que não tem rótulo.

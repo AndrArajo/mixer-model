@@ -8,6 +8,7 @@ use crate::{
     obra::{Obra, baricentro, lacos, lados, par},
     onde::Onde,
     poligono::{eixos, normal_do_laco},
+    solidos,
 };
 use glam::DVec3;
 use schemars::JsonSchema;
@@ -198,7 +199,19 @@ operacao! {
             if so_cima || so_baixo {
                 continue;
             }
-            por_plano(&mut o, &area.faces, plano, self.tirar, self.tampar)?;
+            let antes = (self.tampar && self.tirar != Tirar::Nada).then(|| o.clone());
+            let feito = por_plano(&mut o, &area.faces, plano, self.tirar, self.tampar);
+            if let Err(e) = feito {
+                // Superfície que se atravessa deixa um contorno que se cruza: aí quem tampa
+                // é a conta de sólidos, que fecha cada pedaço por si.
+                let (c, n) = plano;
+                let lado = if self.tirar == Tirar::Cima { -n } else { n };
+                let r = antes.map(|a| solidos::cortar(&a, c, lado));
+                o = match r {
+                    Some(Ok(f)) => f.obra,
+                    _ => return Err(e),
+                };
+            }
             o.fechar(cena, i);
             cortou = true;
         }

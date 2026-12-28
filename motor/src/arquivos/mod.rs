@@ -7,7 +7,7 @@ pub mod npz;
 mod obj;
 mod ply;
 mod stl;
-mod tmf;
+pub mod tmf;
 
 pub use mixer::digital;
 
@@ -81,6 +81,14 @@ pub fn ler(caminho: &Path, cima: Option<Cima>) -> Result<Leitura, String> {
     Ok(Leitura { cena, avisos })
 }
 
+/// Grava `.3mf` com o que o perfil manda ir junto.
+pub fn gravar_3mf(cena: &Cena, caminho: &Path, x: &tmf::Extras) -> Result<(), String> {
+    let erro = |e: String| format!("{}: {e}", caminho.display());
+    cena.verificar().map_err(erro)?;
+    let pronta = crate::operacoes::com_modificadores(cena).map_err(erro)?;
+    salvar(caminho, |w| tmf::gravar(&pronta, w, x))
+}
+
 /// Grava `.mixer`, `.stl`, `.obj`, `.glb`, `.ply` ou `.3mf` e devolve a lista
 /// do que o formato não guarda. Nunca escreve por cima de um arquivo.
 pub fn gravar(cena: &Cena, caminho: &Path) -> Result<Vec<String>, String> {
@@ -123,7 +131,7 @@ pub fn gravar(cena: &Cena, caminho: &Path) -> Result<Vec<String>, String> {
         "stl" => salvar(caminho, |w| stl::gravar(cena, w)),
         "ply" => salvar(caminho, |w| ply::gravar(cena, w)),
         "glb" => salvar(caminho, |w| glb::gravar(cena, w)),
-        "3mf" => salvar(caminho, |w| tmf::gravar(cena, w)),
+        "3mf" => salvar(caminho, |w| tmf::gravar(cena, w, &tmf::Extras::default())),
         _ => obj::gravar(cena, caminho),
     }?;
     Ok(perdas(cena, guarda))

@@ -1,0 +1,20 @@
+{
+  "formato": 1,
+  "padrao": "pino",
+  "tipos": {
+    "pino": { "folga_mm": 0.3, "aceita_mm": [0.15, 0.45], "descricao": "pino e furo, até o cupom calibrar" },
+    "atrito": { "folga_mm": 0.05, "aceita_mm": [-0.05, 0.15], "descricao": "entra apertado e fica preso" },
+    "deslizante": { "folga_mm": 0.2, "aceita_mm": [0.1, 0.3], "descricao": "entra e sai com a mão" },
+    "livre": { "folga_mm": 0.4, "aceita_mm": [0.3, 1.0], "descricao": "só posiciona, com folga à vista" },
+    "colado": { "folga_mm": 0.0, "aceita_mm": [-0.02, 0.2], "descricao": "face encostada em face" }
+  },
+  "pino": {
+    "tipo": "pino", "modo": "solto",
+    "diametro_mm": 5.0, "entra_mm": 3.5, "fundo_mm": 0.5, "chanfro_mm": 0.6, "chato_mm": 0.5,
+    "reservas": 1, "parede_mm": 0.8, "raiz_mm": 2.0, "fixo_diametro_mm": 6.0, "fixo_comprimento_mm": 8.0, "em_pe_diametro_min_mm": 8.0
+  },
+  "conferir": {
+    "cruza_max_mm3": 0.5, "encosta_mm": 0.01, "alcance_mm": 1.5, "caminho_passo_mm": 0.25
+  },
+  "cupom": { "folgas_mm": [0.2, 0.3, 0.4], "margem_mm": 4.0, "altura_mm": 6.0, "numero_mm": 5.0, "relevo_mm": 0.6 }
+}

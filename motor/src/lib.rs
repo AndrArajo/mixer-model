@@ -8,10 +8,12 @@ compile_error!("os arquivos são lidos direto da memória, em little-endian");
 
 mod area;
 pub mod arquivos;
+mod configuracao;
 mod externo;
 mod geometria;
 mod imagem;
 mod medir;
+mod montagem;
 pub mod operacoes;
 mod pedido;
 mod versoes;
@@ -21,18 +23,20 @@ pub use area::{
     terreno, zona,
 };
 pub use arquivos::caso;
+pub use configuracao::{camadas, encaixe, perfil, regra};
 pub use externo::{insumos, plugin};
 pub use geometria::{
     alisamento, campo, cruzar, formas, lascas, obra, pintura, poligono, prontas, recorte, solidos,
     sombra,
 };
 pub use imagem::{desenho, etiquetas, mapas, olhar, tela};
-pub use medir::{analise, defeitos, impressao, superficie};
+pub use medir::{analise, camada, defeitos, impressao, primeira, regras, superficie};
+pub use montagem::{caminho, cortador, cupom, entre, livre, logo};
 pub use pedido::{conferencia, contrato, esquema, plano};
-pub use versoes::{biblioteca, data, exportar, medida, revisao, sessao, trabalho};
+pub use versoes::{biblioteca, cuidados, data, exportar, medida, revisao, sessao, trabalho};
 
 pub use geometria::arvore::{Arvore, Batida, Perto, ponto_no_triangulo};
-pub use geometria::cena::{Cena, Imagem, Material, Modificador, Objeto, Sombra};
+pub use geometria::cena::{Cena, Imagem, Material, Mesa, Modificador, Objeto, Sombra};
 pub use geometria::grade::Mancha;
 pub use geometria::malha::{Malha, Medidas, SEM_REGIAO};
 pub use geometria::solda::soldar;

@@ -8,7 +8,7 @@ pub fn conferir(valor: &Value, esquema: &Value) -> Result<(), String> {
     no(valor, esquema, esquema, "")
 }
 
-fn seguir<'a>(e: &'a Value, raiz: &'a Value) -> &'a Value {
+pub(crate) fn seguir<'a>(e: &'a Value, raiz: &'a Value) -> &'a Value {
     let alvo = e["$ref"].as_str().and_then(|r| r.strip_prefix('#'));
     alvo.and_then(|p| raiz.pointer(p)).unwrap_or(e)
 }
@@ -17,7 +17,8 @@ fn opcoes(e: &Value) -> Option<&Vec<Value>> {
     e["anyOf"].as_array().or_else(|| e["oneOf"].as_array())
 }
 
-fn no(v: &Value, e: &Value, raiz: &Value, onde: &str) -> Result<(), String> {
+/// Confere só um pedaço, dentro do esquema inteiro.
+pub(crate) fn no(v: &Value, e: &Value, raiz: &Value, onde: &str) -> Result<(), String> {
     let e = seguir(e, raiz);
     let nome = if onde.is_empty() { "o pedido" } else { onde };
     if let Some(l) = opcoes(e) {

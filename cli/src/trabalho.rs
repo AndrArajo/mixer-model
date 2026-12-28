@@ -1,17 +1,12 @@
 //! Comandos que criam, mudam e entregam versões.
 
-use crate::{
-    figura::{Figura, analise_de},
-    opcoes::Opcoes,
-    ver,
-};
+use crate::{config::ativa, figura::Figura, opcoes::Opcoes, ver};
 use motor::{
     Cena,
     arquivos::{self, Cima},
     conferencia::{Conferencia, Origem, Trava},
     contrato::Dado,
     data::agora,
-    exportar as entregar,
     medida::{Fonte, Medida, sem_confirmar},
     plano::Plano,
     regiao::Regiao,
@@ -54,7 +49,7 @@ pub fn separar(alvo: &str) -> (PathBuf, Option<String>) {
 /// O trabalho para olhar, e a versão pedida ou a atual.
 pub fn olhar(alvo: &str) -> Result<(Trabalho, String), String> {
     let (pasta, versao) = separar(alvo);
-    let t = Trabalho::olhar(&pasta)?;
+    let t = Trabalho::olhar_com(&pasta, &ativa()?)?;
     let v = versao.unwrap_or_else(|| t.estado.atual.clone());
     t.versao(&v)?;
     Ok((t, v))
@@ -63,7 +58,7 @@ pub fn olhar(alvo: &str) -> Result<(Trabalho, String), String> {
 /// O trabalho para mexer, já na versão pedida.
 pub fn abrir(alvo: &str) -> Result<Trabalho, String> {
     let (pasta, versao) = separar(alvo);
-    let mut t = Trabalho::abrir(&pasta)?;
+    let mut t = Trabalho::abrir_com(&pasta, &ativa()?)?;
     if let Some(v) = versao {
         t.ir(&v)?;
     }
@@ -198,15 +193,16 @@ pub fn novo(args: &[&str], cima: Option<Cima>) -> Result<String, String> {
         return Err(format!("{nome} não serve de nome"));
     }
     let lida = arquivos::ler(Path::new(entrada), cima)?;
+    let config = ativa()?;
     let ficha = Ficha {
         nome: curto.into(),
         entrada: entrada.into(),
-        perfil: o.valor("perfil").unwrap_or("fdm").into(),
+        perfil: (o.valor("perfil").map(str::to_owned)).unwrap_or_else(|| config.perfil_padrao()),
         estilo: o.valor("estilo").unwrap_or_default().into(),
         criterio: Default::default(),
         criado_em: String::new(),
     };
-    let t = Trabalho::criar(&pasta, ficha, &lida.cena)?;
+    let t = Trabalho::criar_com(&pasta, ficha, &lida.cena, &config)?;
     let mut s = format!(
         "trabalho {} criado, v00\n{}",
         t.ficha.nome,
@@ -304,8 +300,8 @@ pub fn corrigir(args: &[&str]) -> Result<String, String> {
             _ => return Err(format!("o plano já diz a {campo}: tire --{campo}")),
         };
     }
-    let plano = Plano::ler(&valor)?;
     let t = abrir(alvo)?;
+    let plano = Plano::ler_com(&valor, &t.config)?;
     avisar(&t);
     let (r, texto) = executar(Sessao::abrir(t)?, &plano, o.valor("rotulo"))?;
     let texto = if o.tem("detalhe") {
@@ -430,7 +426,7 @@ pub fn descartar(args: &[&str]) -> Result<String, String> {
     };
     let (pasta, versao) = separar(alvo);
     let versao = versao.ok_or("diga a versão, como NOME/v03")?;
-    let mut t = Trabalho::abrir(&pasta)?;
+    let mut t = Trabalho::abrir_com(&pasta, &ativa()?)?;
     t.descartar(&versao, &motivo.join(" "))?;
     Ok(format!(
         "{versao} descartada; a atual é a {}. O arquivo continua lá",
@@ -617,37 +613,6 @@ pub fn medida(args: &[&str]) -> Result<String, String> {
     Ok(s)
 }
 
-pub fn exportar(args: &[&str]) -> Result<String, String> {
-    let o = Opcoes::ler(args, &["formatos", "forcar"], &[])?;
-    let &[alvo] = &o.livres[..] else {
-        return uso("exportar NOME[/vNN] [--formatos stl,3mf,glb] [--forcar \"motivo\"]");
-    };
-    let (pasta, _) = separar(alvo);
-    let (t, versao) = olhar(alvo)?;
-    let formatos: Vec<&str> = o.valor("formatos").unwrap_or("stl").split(',').collect();
-    // Antes da análise, que demora: sem a medida confirmada não há o que fazer.
-    let impede = if sem_confirmar(&t.medidas()?).is_empty() {
-        let a = t.arquivo(&versao)?;
-        analise_de(&a.to_string_lossy(), &t.ficha.perfil)?
-            .relatorio
-            .impede
-    } else {
-        vec![]
-    };
-    let mut t = Trabalho::abrir(&pasta)?;
-    let feitos = entregar::exportar(&mut t, &versao, &formatos, &impede, o.valor("forcar"))?;
-    let l: Vec<String> = feitos.iter().map(|a| a.display().to_string()).collect();
-    let mut s = format!("{versao} exportada e conferida: {}", l.join(", "));
-    if !impede.is_empty() {
-        let _ = write!(
-            s,
-            "\nforçada, apesar de: {}",
-            curto(&impede.join("; "), 300)
-        );
-    }
-    Ok(s)
-}
-
 /// Troca um valor do plano pelo caminho `escalar.fator` ou `escalar.regiao.raio`.
 fn trocar(plano: &Value, caminho: &str, novo: &str) -> Result<Value, String> {
     let erro = || format!("--variar: não achei {caminho} no plano");
@@ -695,11 +660,11 @@ pub fn ensaiar(args: &[&str]) -> Result<String, String> {
             opcoes.len()
         ));
     }
+    let mut s = Sessao::abrir(abrir(alvo)?)?;
     let planos = opcoes
         .iter()
-        .map(|o| Plano::ler(&o.1))
+        .map(|o| Plano::ler_com(&o.1, &s.trabalho.config))
         .collect::<Result<Vec<_>, _>>()?;
-    let mut s = Sessao::abrir(abrir(alvo)?)?;
     let feitos = s.ensaiar(&planos)?;
     let raiz = s.trabalho.pasta.join("ensaios");
     let numero = fs::read_dir(&raiz).map_or(0, Iterator::count) + 1;
@@ -765,7 +730,7 @@ pub fn sessao(args: &[&str], entrada: impl BufRead, mut saida: impl Write) -> Re
             "onde" => Ok(s.lugar()),
             "info" => Ok(info(s.cena())),
             "corrigir" => json_de(resto)
-                .and_then(|v| Plano::ler(&v))
+                .and_then(|v| Plano::ler_com(&v, &s.trabalho.config))
                 .and_then(|p| s.corrigir(&p))
                 .map(|r| {
                     let t = resposta(&r, &s.lugar());

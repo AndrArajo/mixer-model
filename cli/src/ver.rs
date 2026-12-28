@@ -1,6 +1,7 @@
 //! Comandos de imagem: `render`, `montar`, `ponto` e `regua`.
 
 use crate::{
+    config::{config_de, perfil_de},
     figura::Figura,
     opcoes::{Opcoes, numeros},
 };
@@ -67,7 +68,8 @@ pub fn render(args: &[&str]) -> Result<String, String> {
         _ => return Err(USO_RENDER.into()),
     };
     let f = Figura::abrir(arquivo, o.valor("peca"))?;
-    let perfil = Perfil::de(o.valor("perfil").unwrap_or("fdm"))?;
+    let config = config_de(arquivo)?;
+    let perfil = config.perfil(&perfil_de(arquivo, o.valor("perfil"), &config))?;
     let cameras = cameras(&o, &f)?;
     let mut texto = Vec::new();
 

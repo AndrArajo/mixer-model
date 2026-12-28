@@ -1,9 +1,14 @@
 //! Abre a figura e guarda a análise dela ao lado do arquivo.
 
+#[cfg(test)]
+use crate::config::config_de;
 use motor::{
     Cena,
-    analise::{self, Detalhe, Relatorio, analisar},
+    analise::{self, Detalhe, Relatorio, analisar_com},
     arquivos,
+    camadas::Config,
+    guia::Guia,
+    mapa::Mapa,
     regiao::{Regiao, Regioes, Selecao, ler_regioes},
 };
 use std::{
@@ -128,6 +133,15 @@ fn impressao_digital(p: &Path) -> Result<u64, String> {
     Ok(h)
 }
 
+/// As áreas com nome que ficam ao lado da figura.
+fn guia_de(arquivo: &str) -> Result<Guia, String> {
+    let pasta = Path::new(arquivo).parent().unwrap_or(Path::new(""));
+    Ok(Guia {
+        regioes: ler_regioes(&arquivo_de_regioes(arquivo, None))?,
+        mapa: Mapa::ler(&pasta.join(motor::trabalho::MAPA))?,
+    })
+}
+
 pub struct Analise {
     pub relatorio: Relatorio,
     pub guardada_em: PathBuf,
@@ -135,10 +149,32 @@ pub struct Analise {
     pub nova: Option<(Figura, Vec<Detalhe>)>,
 }
 
-/// A análise guardada, se ainda valer; senão analisa e guarda.
+/// A análise com a configuração que vale para o arquivo.
+#[cfg(test)]
 pub fn analise_de(arquivo: &str, perfil: &str) -> Result<Analise, String> {
+    analise_com(arquivo, perfil, &config_de(arquivo)?)
+}
+
+/// A análise guardada, se ainda valer; senão analisa e guarda. Outra figura, outro número na
+/// configuração ou outra área com nome pedem conta nova.
+pub fn analise_com(arquivo: &str, perfil: &str, config: &Config) -> Result<Analise, String> {
     let onde = pasta_da_analise(arquivo).join(format!("analise_{perfil}.json"));
-    let chave = format!("{:016x}", impressao_digital(Path::new(arquivo))?);
+    let com_area = config.regras()?.iter().any(|r| r.1.area.is_some());
+    let guia = if com_area {
+        guia_de(arquivo)?
+    } else {
+        Guia::default()
+    };
+    let chave = format!(
+        "{:016x} {} {}",
+        impressao_digital(Path::new(arquivo))?,
+        config.digital(perfil)?,
+        if com_area {
+            arquivos::digital([format!("{guia:?}").as_bytes()])
+        } else {
+            String::new()
+        }
+    );
     if let Ok(b) = fs::read(&onde)
         && let Ok((c, r)) = serde_json::from_slice::<(String, Relatorio)>(&b)
         && c == chave
@@ -151,7 +187,7 @@ pub fn analise_de(arquivo: &str, perfil: &str) -> Result<Analise, String> {
         });
     }
     let f = Figura::abrir(arquivo, None)?;
-    let (r, detalhes) = analisar(&f.cena, perfil)?;
+    let (r, detalhes) = analisar_com(&f.cena, perfil, config, &guia)?;
     let erro = |e: std::io::Error| format!("{}: {e}", onde.display());
     if let Some(p) = onde.parent() {
         fs::create_dir_all(p).map_err(erro)?;

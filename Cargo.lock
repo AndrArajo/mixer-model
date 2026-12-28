@@ -794,6 +794,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "spade",
  "zip",
  "zstd",
 ]

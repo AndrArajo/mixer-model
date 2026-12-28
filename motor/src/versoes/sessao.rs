@@ -3,10 +3,11 @@
 
 use crate::{
     Cena, Objeto,
+    camadas::Config,
     conferencia::{Conferencia, Copias, Regras, Trava, conferir_arranjo, conferir_copias},
-    contrato::{Contrato, Dado, Registro},
+    contrato::{Contrato, Dado, Registro, Uso},
     guia::Guia,
-    impressao::Perfil,
+    livre::invadiu,
     operacoes::{com_modificadores, copias},
     plano::Plano,
     trabalho::{Evento, Fim, Passo, Rascunho, Tentativa, Trabalho},
@@ -60,14 +61,10 @@ struct Contexto<'a> {
     guia: Guia,
     travas: BTreeMap<String, Trava>,
     perfil: &'a str,
+    config: &'a Config,
 }
 
 impl Contexto<'_> {
-    fn parede(&self, perfil: Option<&str>, aceita: bool) -> Result<Option<f64>, String> {
-        let p = Perfil::de(perfil.unwrap_or(self.perfil))?;
-        Ok((!aceita).then_some(p.parede_min_mm))
-    }
-
     /// Aplica o plano numa cópia. `Err` é pedido errado, que nem começou.
     fn executar(&self, cena: &Cena, plano: &Plano) -> Result<Resultado, String> {
         let inicio = Instant::now();
@@ -80,15 +77,15 @@ impl Contexto<'_> {
             segundos: 0.0,
             tentativa: 0,
         };
-        let parede = self.parede(
-            plano.perfil.as_deref(),
-            plano.aceitar.contains_key("parede"),
-        )?;
+        let config = plano.configurar(self.config)?;
+        let uso = Uso::novo(&config, plano.perfil.as_deref().unwrap_or(self.perfil))?;
+        let aceita = plano.aceitar.contains_key("parede");
+        let parede = (!aceita).then_some(uso.perfil.parede_min_mm);
         // Conferir todos os pedidos antes de começar: um erro no fim não gasta o começo.
         let chamadas = plano
             .operacoes
             .iter()
-            .map(|p| self.registro.chamar(&p.op, &p.parametros))
+            .map(|p| self.registro.chamar_com(&p.op, &p.parametros, &uso))
             .collect::<Result<Vec<_>, _>>()?;
         let mut atual = cena.clone();
         let mut posta = atual.toda_no_lugar();
@@ -134,6 +131,10 @@ impl Contexto<'_> {
             let copias = copias_feitas(&chamada.copias(), &atual, &alvo)
                 .map_err(|e| format!("{op}: {e}"))?;
             let nova = julgar(&mut r, op, (&posta, &arranjo), (&atual, &copias), &regras);
+            if r.motivos.is_empty() {
+                let l = invadiu(&posta, &nova, &self.guia.livres, &self.guia)?;
+                r.motivos.extend(l.into_iter().map(|m| format!("{op}: {m}")));
+            }
             if !r.motivos.is_empty() {
                 break;
             }
@@ -180,17 +181,21 @@ impl Contexto<'_> {
             travas: &self.travas,
             altera: &p.altera,
             mudanca_max_mm: p.mudanca_max_mm,
-            parede_min_mm: self.parede(None, false)?,
+            parede_min_mm: Some(self.config.perfil(self.perfil)?.parede_min_mm),
         };
         let arranjo: Vec<_> = cena.objetos.iter().map(Objeto::sem_malha).collect();
         let copias = copias_feitas(&[], &p.cena, &[])?;
-        julgar(
+        let nova = julgar(
             &mut r,
             &p.nome,
             (&posta, &arranjo),
             (&p.cena, &copias),
             &regras,
         );
+        if r.motivos.is_empty() {
+            let l = invadiu(&posta, &nova, &self.guia.livres, &self.guia)?;
+            r.motivos.extend(l.into_iter().map(|m| format!("{}: {m}", p.nome)));
+        }
         if r.motivos.is_empty() {
             r.cena = Some(p.cena.clone());
         }
@@ -312,6 +317,7 @@ impl Sessao {
             guia: self.trabalho.guia()?,
             travas: self.trabalho.travas()?,
             perfil: &self.trabalho.ficha.perfil,
+            config: &self.trabalho.config,
         })
     }
 
@@ -320,14 +326,14 @@ impl Sessao {
     pub fn corrigir(&mut self, plano: &Plano) -> Result<Resultado, String> {
         let r = self.contexto()?.executar(&self.cena, plano);
         let r = self.registrar(r, &plano.nome(), &plano.original, None, false)?;
-        self.aceitar(r, &plano.descricao)
+        self.aceitar(r, &plano.descricao, plano.config.as_ref())
     }
 
     /// O mesmo caminho para o que veio de fora: ninguém escapa da conferência.
     pub fn propor(&mut self, p: Proposta) -> Result<Resultado, String> {
         let r = self.contexto()?.propor(&self.cena, &p);
         let r = self.registrar(r, &p.nome, &p.pedido, p.plugin, false)?;
-        self.aceitar(r, "")
+        self.aceitar(r, "", None)
     }
 
     /// Anota um pedido de fora que não chegou a virar proposta. Devolve o erro.
@@ -392,7 +398,12 @@ impl Sessao {
         })
     }
 
-    fn aceitar(&mut self, mut r: Resultado, descricao: &str) -> Result<Resultado, String> {
+    fn aceitar(
+        &mut self,
+        mut r: Resultado,
+        descricao: &str,
+        config: Option<&Value>,
+    ) -> Result<Resultado, String> {
         let Some(nova) = r.cena.take() else {
             return Ok(r);
         };
@@ -413,6 +424,7 @@ impl Sessao {
             nome: r.nome.clone(),
             descricao: descricao.into(),
             tentativa: r.tentativa,
+            config: config.cloned(),
         });
         rascunho.feitos = numero;
         self.trabalho.estado.rascunho = Some(rascunho);
@@ -479,8 +491,14 @@ impl Sessao {
         };
         let nomes = juntar(|p| &p.nome);
         let base = self.trabalho.estado.atual.clone();
+        // A versão guarda os números com que foi feita, até os que valeram só num pedido.
+        let mut config = self.trabalho.config.clone();
+        for c in passos.iter().filter_map(|p| p.config.as_ref()) {
+            config = config.com("pedido", c)?;
+        }
         let rascunho: Option<Rascunho> = self.trabalho.estado.rascunho.take();
-        let v = self.trabalho.gravar(
+        let v = self.trabalho.gravar_com(
+            &config,
             &self.cena,
             Some(&base),
             rotulo.unwrap_or(&nomes),

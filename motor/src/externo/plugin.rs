@@ -6,7 +6,8 @@
 //! que ele deixar lá.
 
 use crate::{
-    Arvore, Cena, arquivos,
+    Arvore, Cena, Objeto, arquivos,
+    camadas::Config,
     contrato::Dado,
     esquema,
     formas::esfera,
@@ -147,11 +148,17 @@ pub fn listar(raiz: &Path) -> Vec<(String, Result<Plugin, String>)> {
 }
 
 pub fn achar(raiz: &Path, nome: &str) -> Result<Plugin, String> {
-    let l = listar(raiz);
+    achar_em(&[raiz.into()], nome)
+}
+
+/// Na primeira das pastas que tiver um com esse nome.
+pub fn achar_em(raizes: &[PathBuf], nome: &str) -> Result<Plugin, String> {
+    let l: Vec<_> = raizes.iter().flat_map(|r| listar(r)).collect();
     let nomes: Vec<String> = l.iter().map(|p| p.0.clone()).collect();
+    let onde: Vec<String> = raizes.iter().map(|r| r.display().to_string()).collect();
     match l.into_iter().find(|p| p.0 == nome) {
         Some((_, p)) => p,
-        None if nomes.is_empty() => Err(format!("não há plug-in em {}", raiz.display())),
+        None if nomes.is_empty() => Err(format!("não há plug-in em {}", onde.join(", "))),
         None => Err(format!(
             "não há o plug-in {nome}. Existem: {}",
             nomes.join(", ")
@@ -369,7 +376,10 @@ impl Chamado<'_> {
             lado: 512,
         };
         let pacote = empacotar(s.cena(), &escolha, &pasta)?;
-        let r = p.rodar(&pasta, &self.pedido())?;
+        // O programa recebe também o perfil, com o bloco `extra` de quem configurou.
+        let mut pedido = self.pedido();
+        pedido["perfil"] = json!(s.trabalho.config.perfil(&s.trabalho.ficha.perfil)?);
+        let r = p.rodar(&pasta, &pedido)?;
         Ok((pasta, r, pacote))
     }
 
@@ -488,6 +498,18 @@ impl Plugin {
         pasta: &Path,
         a: Autorizacao,
     ) -> Result<(), String> {
+        self.gravar_com(cena, saida, pasta, a, &Value::Null)
+    }
+
+    /// Como [`Plugin::gravar`], levando o perfil de impressão com o que há em `extra`.
+    pub fn gravar_com(
+        &self,
+        cena: &Cena,
+        saida: &Path,
+        pasta: &Path,
+        a: Autorizacao,
+        perfil: &Value,
+    ) -> Result<(), String> {
         self.liberar(Tipo::Arquivo, &json!({}), a)?;
         let extensao = self.extensao(saida, &self.ficha.grava, "grava")?;
         let erro = |e: std::io::Error| format!("{}: {e}", saida.display());
@@ -499,9 +521,26 @@ impl Plugin {
         }
         fs::create_dir_all(pasta).map_err(erro)?;
         arquivos::gravar(cena, &pasta.join("cena.ply"))?;
+        // O PLY não separa as peças: cada uma vai também num arquivo só dela.
+        let mut pecas = Vec::new();
+        for (i, o) in cena.objetos.iter().enumerate() {
+            let arquivo = format!("peca_{i:02}.ply");
+            let so = Cena {
+                objetos: vec![Objeto {
+                    pai: None,
+                    ..o.clone()
+                }],
+                materiais: cena.materiais.clone(),
+                imagens: cena.imagens.clone(),
+            };
+            if cena.objetos.len() > 1 && !o.malha.triangulos.is_empty() {
+                arquivos::gravar(&so, &pasta.join(&arquivo))?;
+                pecas.push(json!({"nome": o.nome, "arquivo": arquivo}));
+            }
+        }
         let pedido = json!({
             "tipo": "arquivo", "acao": "gravar", "entrada": "cena.ply",
-            "saida": format!("saida.{extensao}"),
+            "saida": format!("saida.{extensao}"), "pecas": pecas, "perfil": perfil,
         });
         let r = self.rodar(pasta, &pedido)?;
         let feito = self.arquivo(pasta, r.arquivo.as_ref(), "arquivo")?;
@@ -549,7 +588,7 @@ impl Plugin {
         let ficha = trabalho::Ficha {
             nome: "teste".into(),
             entrada: "bola de teste".into(),
-            perfil: "fdm".into(),
+            perfil: Config::padrao().perfil_padrao(),
             estilo: String::new(),
             criterio: Default::default(),
             criado_em: String::new(),

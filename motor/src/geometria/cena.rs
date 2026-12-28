@@ -39,6 +39,32 @@ pub struct Objeto {
     /// A pilha de modificadores. A malha guardada é sempre a de antes deles.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub modificadores: Vec<Modificador>,
+    /// O lado que vai para a mesa. Sem dizer, o de baixo na figura.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mesa: Option<Mesa>,
+    /// Feita de partes soltas de propósito, como um jogo de pinos.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub soltas: bool,
+}
+
+/// O lado da peça que fica na mesa da impressora, nas medidas da própria peça.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Mesa {
+    /// Da peça para a mesa, com tamanho 1.
+    pub normal: [f64; 3],
+}
+
+impl Mesa {
+    /// O mesmo lado depois de a peça ir para onde `m` manda.
+    #[must_use]
+    pub fn levada(&self, m: &DAffine3) -> Self {
+        let n = DVec3::from_array(self.normal);
+        let normal = (m.matrix3.inverse().transpose() * n).normalize_or(n);
+        Self {
+            normal: normal.to_array(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -91,6 +117,8 @@ impl Objeto {
             sombra: None,
             arestas_vivas: vec![],
             modificadores: vec![],
+            mesa: None,
+            soltas: false,
         }
     }
 
@@ -324,6 +352,8 @@ impl Cena {
             pecas.push(Objeto {
                 sombra: self.objetos[i].sombra,
                 arestas_vivas: self.objetos[i].arestas_vivas.clone(),
+                mesa: self.objetos[i].mesa.map(|x| x.levada(&self.matriz(i))),
+                soltas: self.objetos[i].soltas,
                 ..Objeto::novo(self.objetos[i].nome.clone(), malha)
             });
         }
@@ -350,6 +380,8 @@ impl Cena {
         let posta = |i: usize| Objeto {
             visivel: self.objetos[i].visivel,
             travado: self.objetos[i].travado,
+            mesa: self.objetos[i].mesa.map(|x| x.levada(&self.matriz(i))),
+            soltas: self.objetos[i].soltas,
             ..Objeto::novo(self.objetos[i].nome.clone(), self.malha_no_lugar(i))
         };
         Self {

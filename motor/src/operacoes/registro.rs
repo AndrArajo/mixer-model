@@ -94,6 +94,18 @@ pub fn registrar(r: &mut Registro) {
     r.registrar::<super::solidos::Booleana>();
     r.registrar::<super::solidos::Dividir>();
     r.registrar::<super::solidos::FecharNpz>();
+    r.registrar::<super::repartir::SepararPecas>();
+    r.registrar::<super::repartir::SepararAcimaDeZ>();
+    r.registrar::<super::repartir::TransferirVolume>();
+    r.registrar::<super::repartir::EscolherMesa>();
+    r.registrar::<super::encaixar::Pinos>();
+    r.registrar::<super::encaixar::RefazerFaceNpz>();
+    r.registrar::<super::encaixar::AssentarSuperficieNpz>();
+    r.registrar::<super::trocas::AchatarBase>();
+    r.registrar::<super::trocas::GravarNpz>();
+    r.registrar::<super::trocas::TrocarBaseNpz>();
+    r.registrar::<super::trocas::TrocarTampaNpz>();
+    r.registrar::<super::trocas::TrocarPecaNpz>();
     r.registrar::<super::refazer::RemeshVoxel>();
     r.registrar::<super::refazer::Decimar>();
     r.registrar::<super::furos::RepararFuros>();

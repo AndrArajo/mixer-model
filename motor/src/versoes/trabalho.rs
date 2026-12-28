@@ -2,15 +2,17 @@
 //!
 //! Na pasta ficam `v00.mixer`, `v01.mixer`... (que nunca mudam), `trabalho.json`,
 //! `estado.json` (em que versão estamos), `historico.jsonl` (só cresce),
-//! `regioes.json`, `mapa.json` (as partes e os nomes delas), `travas.json` e
-//! `medidas.json`.
+//! `regioes.json`, `mapa.json` (as partes e os nomes delas), `travas.json`,
+//! `medidas.json`, `mixer/` (a configuração só deste trabalho) e `configs/` (os números
+//! com que cada versão foi feita).
 
 use crate::{
     Cena, arquivos,
+    camadas::{Config, PASTA},
     conferencia::{Conferencia, Trava},
     data::agora,
     guia::Guia,
-    impressao::Perfil,
+    livre::Livre,
     mapa::Mapa,
     medida::{Medida, Medidas},
     plugin::{Alvo, Nota},
@@ -70,6 +72,9 @@ pub struct Passo {
     pub nome: String,
     pub descricao: String,
     pub tentativa: usize,
+    /// O que o pedido mudou na configuração, só para ele.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config: Option<Value>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -80,6 +85,9 @@ pub struct Versao {
     pub descricao: String,
     /// Números das tentativas que deram nesta versão.
     pub tentativas: Vec<usize>,
+    /// Os números com que foi feita: o nome do arquivo em `configs/`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -136,6 +144,8 @@ pub enum Evento {
         versao: String,
         arquivos: Vec<String>,
         forcada: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        config: Option<String>,
     },
     Nota {
         versao: String,
@@ -198,6 +208,8 @@ pub struct Trabalho {
     pub historico: Vec<Linha>,
     /// O que foi consertado ou estranhado ao abrir.
     pub avisos: Vec<String>,
+    /// A do motor, a do projeto e a da pasta `mixer` deste trabalho.
+    pub config: Config,
     /// Enquanto existir, nenhum outro comando mexe no trabalho.
     trava: Option<File>,
 }
@@ -235,8 +247,19 @@ fn numero(versao: &str) -> Option<u32> {
 
 impl Trabalho {
     /// Começa um trabalho com a figura em `v00`. A pasta não pode ter outro.
-    pub fn criar(pasta: &Path, mut ficha: Ficha, cena: &Cena) -> Result<Self, String> {
-        Perfil::de(&ficha.perfil)?;
+    pub fn criar(pasta: &Path, ficha: Ficha, cena: &Cena) -> Result<Self, String> {
+        Self::criar_com(pasta, ficha, cena, &Config::padrao())
+    }
+
+    /// Com a configuração do projeto de quem usa.
+    pub fn criar_com(
+        pasta: &Path,
+        mut ficha: Ficha,
+        cena: &Cena,
+        config: &Config,
+    ) -> Result<Self, String> {
+        let config = config.com_pasta("trabalho", &pasta.join(PASTA))?;
+        config.perfil(&ficha.perfil)?;
         if pasta.join("trabalho.json").exists() {
             return Err(format!("{}: já existe um trabalho aqui", pasta.display()));
         }
@@ -247,6 +270,7 @@ impl Trabalho {
             estado: Estado::default(),
             historico: vec![],
             avisos: vec![],
+            config,
             trava: Some(trancar(pasta)?),
             ficha,
         };
@@ -266,6 +290,10 @@ impl Trabalho {
 
     /// Só para olhar. Não conserta nada e não impede outro comando.
     pub fn olhar(pasta: &Path) -> Result<Self, String> {
+        Self::olhar_com(pasta, &Config::padrao())
+    }
+
+    pub fn olhar_com(pasta: &Path, config: &Config) -> Result<Self, String> {
         let a = pasta.join("trabalho.json");
         let b = fs::read(&a).map_err(|e| match e.kind() {
             ErrorKind::NotFound => format!("{}: não há trabalho aqui", pasta.display()),
@@ -277,6 +305,7 @@ impl Trabalho {
             estado: Estado::default(),
             historico: vec![],
             avisos: vec![],
+            config: config.com_pasta("trabalho", &pasta.join(PASTA))?,
             trava: None,
         };
         t.ler_historico()?;
@@ -295,7 +324,11 @@ impl Trabalho {
 
     /// Para mexer. Conserta o que uma queda de luz deixou pela metade.
     pub fn abrir(pasta: &Path) -> Result<Self, String> {
-        Self::olhar(pasta)?;
+        Self::abrir_com(pasta, &Config::padrao())
+    }
+
+    pub fn abrir_com(pasta: &Path, config: &Config) -> Result<Self, String> {
+        Self::olhar_com(pasta, config)?;
         let trava = trancar(pasta)?;
         for a in arquivos_de(pasta)? {
             if a.ends_with(".parcial") {
@@ -304,7 +337,7 @@ impl Trabalho {
             }
         }
         // De novo, agora que ninguém mais mexe.
-        let mut t = Self::olhar(pasta)?;
+        let mut t = Self::olhar_com(pasta, config)?;
         t.trava = Some(trava);
         for a in arquivos_de(pasta)? {
             let Some(v) = a.strip_suffix(".mixer").filter(|v| numero(v).is_some()) else {
@@ -321,6 +354,7 @@ impl Trabalho {
                 rotulo: "recuperada".into(),
                 descricao: "o computador parou antes de anotar esta versão".into(),
                 tentativas: vec![],
+                config: None,
             }))?;
             t.avisos
                 .push(format!("recuperei a {v}, que não estava anotada"));
@@ -441,7 +475,29 @@ impl Trabalho {
         Ok(Guia {
             regioes: self.regioes()?,
             mapa: self.mapa()?,
+            livres: self.livres()?,
         })
+    }
+
+    /// O que nenhuma operação pode invadir.
+    pub fn livres(&self) -> Result<BTreeMap<String, Livre>, String> {
+        ler_json(&self.pasta.join("livres.json"))
+    }
+
+    /// Põe ou, com `None`, tira uma zona livre.
+    pub fn deixar_livre(&self, nome: &str, l: Option<Livre>) -> Result<(), String> {
+        let mut todas = self.livres()?;
+        match l {
+            Some(l) => {
+                l.verificar()?;
+                todas.insert(nome.into(), l);
+            }
+            None if todas.remove(nome).is_none() => {
+                return Err(format!("não há zona livre {nome}"));
+            }
+            None => {}
+        }
+        gravar_json(&self.pasta.join("livres.json"), &todas)
     }
 
     pub fn travas(&self) -> Result<BTreeMap<String, Trava>, String> {
@@ -484,9 +540,50 @@ impl Trabalho {
         arquivos::gravar(cena, &a).map(|_| ())
     }
 
+    /// Guarda os números da configuração, uma vez só cada conjunto, e diz o nome dele.
+    pub fn guardar_config(&self, config: &Config) -> Result<String, String> {
+        let nome = config.digital(&self.ficha.perfil)?;
+        let a = self.pasta.join("configs").join(format!("{nome}.json"));
+        if !a.exists() {
+            fs::create_dir_all(self.pasta.join("configs")).map_err(erro(&a))?;
+            gravar_json(&a, &config.guardada(&self.ficha.perfil)?)?;
+        }
+        Ok(nome)
+    }
+
+    /// Os números com que a versão foi entregue da última vez ou, sem entrega, com que foi
+    /// feita. `None` na versão de antes de isto existir.
+    pub fn config_da(&self, versao: &str) -> Result<Option<Config>, String> {
+        let entrega = self.historico.iter().rev().find_map(|l| match &l.evento {
+            Evento::Exportacao {
+                versao: v, config, ..
+            } if v == versao => config.clone(),
+            _ => None,
+        });
+        let Some(nome) = entrega.or_else(|| self.versao(versao).ok()?.config.clone()) else {
+            return Ok(None);
+        };
+        let v: Value = ler_json(&self.pasta.join("configs").join(format!("{nome}.json")))?;
+        self.config.de_guardada(&v).map(Some)
+    }
+
     /// Cria a próxima versão e passa a trabalhar nela. As outras não mudam.
     pub fn gravar(
         &mut self,
+        cena: &Cena,
+        base: Option<&str>,
+        rotulo: &str,
+        descricao: &str,
+        tentativas: Vec<usize>,
+    ) -> Result<String, String> {
+        let config = self.config.clone();
+        self.gravar_com(&config, cena, base, rotulo, descricao, tentativas)
+    }
+
+    /// Como [`Trabalho::gravar`], com os números que valeram nesta versão.
+    pub fn gravar_com(
+        &mut self,
+        config: &Config,
         cena: &Cena,
         base: Option<&str>,
         rotulo: &str,
@@ -511,12 +608,14 @@ impl Trabalho {
         let mut p = fs::metadata(&a).map_err(erro(&a))?.permissions();
         p.set_readonly(true);
         fs::set_permissions(&a, p).map_err(erro(&a))?;
+        let config = Some(self.guardar_config(config)?);
         self.anotar(Evento::Versao(Versao {
             versao: versao.clone(),
             base: base.map(str::to_owned),
             rotulo: rotulo.into(),
             descricao: descricao.into(),
             tentativas,
+            config,
         }))?;
         self.estado.atual.clone_from(&versao);
         self.estado.refazer.clear();

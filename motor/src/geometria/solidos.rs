@@ -208,6 +208,7 @@ fn dividem_area(n: DVec3, a: [DVec3; 3], b: [DVec3; 3]) -> bool {
 /// isto, o arredondamento decide sozinho entre emendar, abrir fenda e deixar película.
 fn encaixar(a: &Obra, b: &Obra, conta: Conta) -> Obra {
     let mut b = b.clone();
+    b.compactar();
     let folga = DVec3::splat(RENTE * 2.0);
     let (min, max) = caixa_de(b.p.iter().copied());
     let perto = na_caixa(a, (min - folga, max + folga));

@@ -415,6 +415,9 @@ operacao! {
         for &i in alvo {
             sem_levar_os_filhos(cena, i, |cena| {
                 let mut o = Obra::abrir(cena, i);
+                // O lado da mesa é guardado nas medidas da peça, e elas acabam de mudar.
+                let giro = cena.matriz(i);
+                cena.objetos[i].mesa = cena.objetos[i].mesa.map(|m| m.levada(&giro));
                 cena.por_na_cena(i, DAffine3::IDENTITY)?;
                 o.mexida();
                 o.fechar(cena, i);

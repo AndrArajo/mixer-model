@@ -8,7 +8,7 @@ use super::{
 use crate::{
     Arvore, Cena, Malha, Objeto, Vizinhanca, alisamento,
     arquivos::npz::Tabelas,
-    contrato::{Dado, Operacao},
+    contrato::{Dado, Operacao, Uso},
     cruzar, formas,
     obra::{Obra, em_f32, lados},
     poligono::eixos,
@@ -35,7 +35,7 @@ pub enum Solido {
 }
 
 /// Um sólido simples posto na cena.
-struct Posta {
+pub(super) struct Posta {
     solido: Solido,
     centro: DVec3,
     lados: DVec3,
@@ -43,7 +43,12 @@ struct Posta {
 }
 
 impl Posta {
-    fn nova(solido: Solido, centro: [f64; 3], dimensoes: [f64; 3], graus: [f64; 3]) -> Self {
+    pub(super) fn nova(
+        solido: Solido,
+        centro: [f64; 3],
+        dimensoes: [f64; 3],
+        graus: [f64; 3],
+    ) -> Self {
         let [x, y, z] = graus.map(f64::to_radians);
         Self {
             solido,
@@ -53,7 +58,7 @@ impl Posta {
         }
     }
 
-    fn obra(&self) -> Obra {
+    pub(super) fn obra(&self) -> Obra {
         let l = self.lados;
         let (m, meio, escala) = match self.solido {
             Solido::Elipsoide | Solido::Esfera => (prontas::esfera(0.5, 48, 24), 0.5, l),
@@ -112,7 +117,7 @@ fn a_tocada(cena: &Cena, alvo: &[usize], forma: &Obra) -> Result<usize, String> 
     }
 }
 
-fn com_nome<T>(cena: &Cena, i: usize, r: Result<T, String>) -> Result<T, String> {
+pub(super) fn com_nome<T>(cena: &Cena, i: usize, r: Result<T, String>) -> Result<T, String> {
     r.map_err(|e| format!("{}: {e}", cena.objetos[i].nome))
 }
 
@@ -389,7 +394,7 @@ operacao! {
     }
 }
 
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Dividir {
     /// Um ponto por onde o corte passa.
@@ -402,23 +407,23 @@ pub struct Dividir {
     pub nomes: [String; 2],
     /// Pino na segunda peça e furo na primeira, para encaixar depois de impresso.
     pub pino: Option<Pino>,
+    #[serde(skip)]
+    #[schemars(skip)]
+    medido: Option<Medido>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Pino {
-    /// A grossura do pino, em mm.
-    #[serde(default = "seis_mm")]
+    /// A grossura do pino, em mm. Sem dizer, a de `encaixes.json`.
     #[schemars(range(min = 0.8, max = 100.0))]
-    pub diametro: f64,
+    pub diametro: Option<f64>,
     /// Quanto o pino sai da peça que o segura e entra na outra, em mm.
-    #[serde(default = "oito_mm")]
     #[schemars(range(min = 0.8, max = 200.0))]
-    pub comprimento: f64,
-    /// Quanto o furo é maior que o pino, para cada lado.
-    #[serde(default = "dois_decimos")]
+    pub comprimento: Option<f64>,
+    /// Quanto o furo é maior que o pino, para cada lado. Sem dizer, a do tipo de encaixe.
     #[schemars(range(min = 0.0, max = 1.0))]
-    pub folga: f64,
+    pub folga: Option<f64>,
     /// Onde ele fica no corte. Sem dizer, no meio.
     pub centro: Option<[f64; 3]>,
 }
@@ -431,23 +436,18 @@ fn nomes() -> [String; 2] {
     ["superior".into(), "inferior".into()]
 }
 
-fn seis_mm() -> f64 {
-    6.0
+/// Um pino com todas as medidas, já com o que a configuração preencheu.
+struct Medido {
+    diametro: f64,
+    comprimento: f64,
+    folga: f64,
+    /// Quanto o pino entra na peça que o segura.
+    raiz: f64,
+    /// Material que precisa sobrar em volta do furo.
+    parede: f64,
 }
 
-fn oito_mm() -> f64 {
-    8.0
-}
-
-fn dois_decimos() -> f64 {
-    0.2
-}
-
-/// Quanto o pino entra na peça que o segura, e a parede que precisa sobrar em volta do furo.
-const RAIZ: f64 = 2.0;
-const PAREDE: f64 = 0.8;
-
-impl Pino {
+impl Medido {
     fn cilindro(&self, folga: f64, de: DVec3, n: DVec3, altura: f64) -> Obra {
         let r = self.diametro / 2.0 + folga;
         let [x, y] = eixos(n);
@@ -464,8 +464,8 @@ impl Pino {
         let [x, y] = eixos(n);
         let fundo = self.comprimento + self.folga;
         for (r, de, ate, parede) in [
-            (self.diametro / 2.0 + self.folga, 0.0, fundo, PAREDE),
-            (self.diametro / 2.0, 0.0, -RAIZ, 0.0),
+            (self.diametro / 2.0 + self.folga, 0.0, fundo, self.parede),
+            (self.diametro / 2.0, 0.0, -self.raiz, 0.0),
         ] {
             for i in 0..=8 {
                 let meio = c + n * (de + (ate - de) * f64::from(i) / 8.0);
@@ -476,9 +476,9 @@ impl Pino {
                     if !a.dentro(p) || perto {
                         return Err(format!(
                             "o pino de {} x {} mm não cabe: em {:.1}, {:.1}, {:.1} ele sai da \
-                             peça ou deixa menos de {PAREDE} mm de parede. Diminua o pino ou \
+                             peça ou deixa menos de {} mm de parede. Diminua o pino ou \
                              diga o centro",
-                            self.diametro, self.comprimento, p.x, p.y, p.z
+                            self.diametro, self.comprimento, p.x, p.y, p.z, self.parede
                         ));
                     }
                 }
@@ -509,6 +509,22 @@ operacao! {
     ["dividir", "cortar em duas", "partir", "pino", "encaixe", "separar em peças"],
     altera [Dado::Pecas, Dado::Forma, Dado::Triangulos], exige [], ate 500.0;
 
+    fn configurar(&mut self, uso: &Uso) -> Result<(), String> {
+        let c = &uso.encaixes.pino;
+        let Some(p) = &self.pino else { return Ok(()) };
+        self.medido = Some(Medido {
+            diametro: p.diametro.unwrap_or(c.fixo_diametro_mm),
+            comprimento: p.comprimento.unwrap_or(c.fixo_comprimento_mm),
+            folga: match p.folga {
+                Some(f) => f,
+                None => uso.encaixes.folga(&c.tipo, &uso.perfil)?,
+            },
+            raiz: c.raiz_mm,
+            parede: c.parede_mm,
+        });
+        Ok(())
+    }
+
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)
     }
@@ -526,15 +542,15 @@ operacao! {
         if [&cima, &baixo].iter().any(|o| o.mortas.iter().all(|m| *m)) {
             return Err(format!("o corte não passa em {}: um lado ficaria vazio", cena.objetos[i].nome));
         }
-        if let Some(p) = &self.pino {
+        if let (Some(q), Some(p)) = (&self.pino, &self.medido) {
             let m = antes.malha();
             let a = Arvore::nova(&m);
             let meio = meio_do_corte(&cima, c, n).unwrap_or(c);
-            let meio = p.centro.map_or(meio, DVec3::from);
+            let meio = q.centro.map_or(meio, DVec3::from);
             // O centro dito vale só ao longo do corte.
             let meio = meio - n * (meio - c).dot(n);
             p.cabe(&a, meio, n)?;
-            let macho = p.cilindro(0.0, meio - n * RAIZ, n, p.comprimento + RAIZ);
+            let macho = p.cilindro(0.0, meio - n * p.raiz, n, p.comprimento + p.raiz);
             baixo = combinar(&baixo, &macho, Conta::Unir)?.obra;
             // O furo começa um nada antes do corte, para não sobrar película.
             let furo = p.cilindro(p.folga, meio - n * 0.01, n, p.comprimento + p.folga + 0.01);

@@ -1,21 +1,24 @@
 //! A análise completa de uma figura, peça por peça.
 
 use crate::{
-    Arvore, Cena, Mancha, Vizinhanca,
+    Arvore, Cena, Malha, Mancha, Objeto, Vizinhanca,
+    camada::{Escada, PinoFraco, apoio_errado, escadas, levar, para_a_mesa, pinos_em_pe},
+    camadas::Config,
     defeitos::{Casca, Cascas, Defeitos, Grupos, Papel, cruzamentos},
     grade::manchas,
-    impressao::{Apoio, Balanco, Espessura, Parede, Perfil, balanco_e_apoio},
+    guia::Guia,
+    impressao::{Apoio, Balanco, Espessura, Parede, Perfil, balanco_e_apoio, menor_na_area},
+    primeira::Primeira,
+    regra::{Forca, Regra},
+    regras::{Avaliada, NaArea, avaliar, medida},
+    zona::{Alcance, MARGEM, Zona},
 };
 use glam::DVec3;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Muda quando a conta muda, para a análise guardada não valer mais.
-pub const VERSAO: u32 = 2;
-
-/// Casca solta com menos volume que isto, em mm³, não vira plástico: um cubinho de
-/// 0,2 mm tem 0,008.
-const FARELO: f64 = 0.01;
+pub const VERSAO: u32 = 3;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Relatorio {
@@ -25,6 +28,10 @@ pub struct Relatorio {
     /// O que impede de imprimir.
     pub impede: Vec<String>,
     pub avisos: Vec<String>,
+    /// As regras que valeram nesta conta.
+    pub regras: BTreeMap<String, Regra>,
+    /// Cada regra em cada peça.
+    pub avaliadas: Vec<Avaliada>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -48,6 +55,18 @@ pub struct Peca {
     pub parede: Parede,
     pub balanco: Balanco,
     pub apoio: Apoio,
+    /// Partes avulsas de propósito, como pinos soltos.
+    #[serde(default)]
+    pub soltas: bool,
+    /// Tamanho da peça deitada na mesa dela.
+    pub deitada_mm: [f64; 3],
+    /// Por que o lado da mesa guardado na peça não serve. Vazio quando serve.
+    pub mesa_errada: String,
+    /// Faces quase deitadas que saem em degraus.
+    pub degraus: Vec<Escada>,
+    pub pinos_fracos: Vec<PinoFraco>,
+    /// A camada que encosta na mesa.
+    pub primeira: Primeira,
 }
 
 /// O que a imagem de problemas precisa e o relatório não guarda, por peça.
@@ -73,30 +92,162 @@ impl Detalhe {
     }
 }
 
-/// `cena` precisa estar com as peças no lugar ([`Cena::no_lugar`]).
+/// Com a configuração de fábrica. `cena` precisa estar com as peças no lugar
+/// ([`Cena::no_lugar`]).
 pub fn analisar(cena: &Cena, perfil: &str) -> Result<(Relatorio, Vec<Detalhe>), String> {
-    let limites = Perfil::de(perfil)?;
+    analisar_com(cena, perfil, &Config::padrao(), &Guia::default())
+}
+
+/// Com as regras de quem configurou. O `guia` acha as áreas que elas pedem.
+pub fn analisar_com(
+    cena: &Cena,
+    perfil: &str,
+    config: &Config,
+    guia: &Guia,
+) -> Result<(Relatorio, Vec<Detalhe>), String> {
+    let limites = config.perfil(perfil)?;
+    let encaixes = config.encaixes()?;
     if cena.objetos.is_empty() {
         return Err("não há peça para analisar".into());
     }
+    let regras = config.regras()?;
     let mut r = Relatorio {
         versao: VERSAO,
         perfil: perfil.into(),
         pecas: Vec::new(),
         impede: Vec::new(),
         avisos: Vec::new(),
+        regras: regras.iter().cloned().collect(),
+        avaliadas: Vec::new(),
     };
+    let mut areas = BTreeMap::new();
+    for (nome, regra) in &regras {
+        if regra.forca != Forca::Desligada && medida(&regra.medida)?.por_area {
+            areas.insert(nome.as_str(), a_area(cena, regra, guia));
+        }
+    }
+    for (nome, a) in &mut areas {
+        // Regra que não se conseguiu medir não passa calada.
+        if let Err(e) = a {
+            let forca = r.regras[*nome].forca;
+            r.falar(forca, format!("{nome}: não deu para medir: {e}"));
+        }
+    }
     let mut detalhes = Vec::new();
     for o in &cena.objetos {
-        let (p, d) = peca(&o.nome, &o.malha, &limites);
+        let (p, d) = peca(o, &limites, encaixes.pino.em_pe_diametro_min_mm);
+        let varias = cena.objetos.len() > 1;
+        let nome = if varias {
+            format!("{}: ", p.nome)
+        } else {
+            String::new()
+        };
+        for (qual, regra) in em_ordem(&regras) {
+            if regra.forca == Forca::Desligada || !vale_para(regra, &p.nome) {
+                continue;
+            }
+            let na_area = match areas.get(qual.as_str()) {
+                None => None,
+                Some(Err(_)) => continue,
+                Some(Ok(a)) => match medir_na_area(o, &d, regra, a, &limites) {
+                    None => continue,
+                    x => x,
+                },
+            };
+            let a = avaliar(qual, regra, &p, &limites, na_area)?;
+            for t in &a.diz {
+                r.falar(a.forca, format!("{nome}{t}"));
+            }
+            r.avaliadas.push(a);
+        }
         detalhes.push(d);
-        julgar(&p, &limites, cena.objetos.len() > 1, &mut r);
         r.pecas.push(p);
     }
     Ok((r, detalhes))
 }
 
-fn peca(nome: &str, m: &crate::Malha, perfil: &Perfil) -> (Peca, Detalhe) {
+/// Na ordem em que o motor conhece as medidas, para o relatório sair sempre igual.
+fn em_ordem(regras: &[(String, Regra)]) -> Vec<&(String, Regra)> {
+    let lugar = |r: &Regra| {
+        let mut l = crate::regras::MEDIDAS.iter();
+        l.position(|m| m.nome == r.medida)
+    };
+    let mut l: Vec<_> = regras.iter().collect();
+    l.sort_by_key(|x| (lugar(&x.1), &x.0));
+    l
+}
+
+fn vale_para(r: &Regra, peca: &str) -> bool {
+    let serve = |n: &String| {
+        peca == n
+            || peca
+                .strip_suffix(n.as_str())
+                .is_some_and(|r| r.ends_with('.'))
+    };
+    r.pecas.is_empty() || r.pecas.iter().any(serve)
+}
+
+fn a_area(cena: &Cena, r: &Regra, guia: &Guia) -> Result<Alcance, String> {
+    let Some(a) = &r.area else {
+        return Ok(Alcance::tudo());
+    };
+    let achada = guia.seguir(&Zona::Area(a.clone()), &[], cena)?;
+    achada.zona.achar(cena, &guia.regioes, MARGEM)
+}
+
+/// `None` quando a área não pega nada desta peça.
+fn medir_na_area(
+    o: &Objeto,
+    d: &Detalhe,
+    r: &Regra,
+    a: &Alcance,
+    perfil: &Perfil,
+) -> Option<NaArea> {
+    let m = &o.malha;
+    let ponto = |p: &[f32; 3]| DVec3::from(p.map(f64::from));
+    let pontos: Vec<DVec3> = m.posicoes.iter().map(ponto).collect();
+    let dentro = a.dentro(&o.nome, &pontos);
+    if !dentro.contains(&true) {
+        return None;
+    }
+    if r.medida != "balanco_mm2" {
+        let fio = (r.medida == "fio_mm").then_some(r.limite);
+        return Some(menor_na_area(m, &d.espessura, &dentro, perfil, fio));
+    }
+    let t = para_a_mesa(m, o.mesa.as_ref());
+    let limite = -perfil.overhang_graus.to_radians().cos();
+    let (mut soma, mut pior) = (0.0, (0.0, None));
+    for (f, v) in m.triangulos.iter().enumerate() {
+        let [a, b, c] = m.cantos(f).map(DVec3::from);
+        let n = t.transform_vector3((b - a).cross(c - a));
+        let meio = (a + b + c) / 3.0;
+        let alto = t.transform_point3(meio).z > perfil.base_tolerancia_mm;
+        if v.iter().all(|&i| dentro[i as usize]) && alto && n.normalize_or_zero().z < limite {
+            let area = n.length() / 2.0;
+            soma += area;
+            if area > pior.0 {
+                pior = (area, Some(meio.to_array()));
+            }
+        }
+    }
+    Some(NaArea {
+        valor: soma,
+        onde: pior.1,
+    })
+}
+
+impl Relatorio {
+    fn falar(&mut self, forca: Forca, texto: String) {
+        match forca {
+            Forca::Impede => self.impede.push(texto),
+            Forca::Avisa => self.avisos.push(texto),
+            Forca::Desligada => {}
+        }
+    }
+}
+
+fn peca(o: &Objeto, perfil: &Perfil, em_pe: f64) -> (Peca, Detalhe) {
+    let m = &o.malha;
     let arvore = Arvore::nova(m);
     let vizinhanca = Vizinhanca::nova(m);
     let cascas = Cascas::nova(&arvore);
@@ -108,11 +259,44 @@ fn peca(nome: &str, m: &crate::Malha, perfil: &Perfil) -> (Peca, Detalhe) {
         .collect();
     let espessura = Espessura::nova(&arvore, &cascas);
     let em_todos = espessura.em_todos();
-    let (balanco, apoio) = balanco_e_apoio(m, &cascas, perfil);
     let medidas = m.medir();
-    let (cascas_no_ar, farelos) = no_ar(&arvore, &cascas, &pares);
+    // O apoio, o balanço e os degraus são da peça como ela vai para a mesa; os lugares
+    // voltam para a figura.
+    let t = para_a_mesa(m, o.mesa.as_ref());
+    let deitada: Malha = match &o.mesa {
+        Some(_) => levar(m, &t),
+        None => m.clone(),
+    };
+    let na_mesa = deitada.medir();
+    let volta = t.inverse();
+    let na_figura = |p: [f64; 3]| volta.transform_point3(DVec3::from(p)).to_array();
+    let (mut balanco, mut apoio) = balanco_e_apoio(&deitada, &cascas, perfil);
+    let outra;
+    let mut pinos_fracos = if o.mesa.is_some() {
+        outra = Arvore::nova(&deitada);
+        pinos_em_pe(&outra, &vizinhanca, em_pe)
+    } else {
+        pinos_em_pe(&arvore, &vizinhanca, em_pe)
+    };
+    if o.mesa.is_some() {
+        apoio.centro_de_massa = na_figura(apoio.centro_de_massa);
+        for r in &mut balanco.regioes {
+            r.centro = na_figura(r.centro);
+        }
+        for p in &mut pinos_fracos {
+            p.ponta = na_figura(p.ponta);
+        }
+    }
+    let encosta = |c: u32| {
+        // Parte solta de propósito precisa encostar na mesa por conta própria.
+        let chao = na_mesa.minimo[2] + perfil.base_tolerancia_mm;
+        let faces = cascas.da_face.iter().zip(&deitada.triangulos);
+        let mut faces = faces.filter(|x| *x.0 == c).flat_map(|x| x.1);
+        o.soltas && faces.any(|&v| f64::from(deitada.posicoes[v as usize][2]) <= chao)
+    };
+    let (cascas_no_ar, farelos) = no_ar(&arvore, &cascas, &pares, perfil.farelo_mm3, encosta);
     let peca = Peca {
-        nome: nome.into(),
+        nome: o.nome.clone(),
         vertices: m.posicoes.len(),
         triangulos: m.triangulos.len(),
         minimo: medidas.minimo,
@@ -128,6 +312,15 @@ fn peca(nome: &str, m: &crate::Malha, perfil: &Perfil) -> (Peca, Detalhe) {
         parede: Parede::medir(&espessura, &em_todos, &vizinhanca, perfil),
         balanco,
         apoio,
+        soltas: o.soltas,
+        deitada_mm: [0, 1, 2].map(|i| na_mesa.maximo[i] - na_mesa.minimo[i]),
+        mesa_errada: o
+            .mesa
+            .and_then(|_| apoio_errado(&deitada, perfil, o.soltas))
+            .unwrap_or_default(),
+        degraus: escadas(&deitada, &vizinhanca, perfil),
+        pinos_fracos,
+        primeira: Primeira::medir(&deitada, perfil),
     };
     let detalhe = Detalhe {
         espessura: em_todos,
@@ -138,7 +331,14 @@ fn peca(nome: &str, m: &crate::Malha, perfil: &Perfil) -> (Peca, Detalhe) {
 
 /// Cascas que ficam soltas: não se cruzam com o grupo da maior casca nem estão
 /// dentro de outra. O segundo número é o das que não têm volume para imprimir.
-fn no_ar(arvore: &Arvore, cascas: &Cascas, pares: &[[u32; 2]]) -> (usize, usize) {
+/// `encosta` diz quais ficam soltas de propósito.
+fn no_ar(
+    arvore: &Arvore,
+    cascas: &Cascas,
+    pares: &[[u32; 2]],
+    farelo: f64,
+    encosta: impl Fn(u32) -> bool,
+) -> (usize, usize) {
     let mut g = Grupos::novo(cascas.lista.len());
     for p in pares {
         let [a, b] = p.map(|f| cascas.da_face[f as usize]);
@@ -159,106 +359,18 @@ fn no_ar(arvore: &Arvore, cascas: &Cascas, pares: &[[u32; 2]]) -> (usize, usize)
         };
         let raiz = g.raiz(c);
         // Basta uma casca do grupo encostar para o grupo inteiro estar preso.
-        if raiz == principal || cascas.lista[c as usize].papel == Papel::Vazio || dentro() {
+        if raiz == principal
+            || cascas.lista[c as usize].papel == Papel::Vazio
+            || dentro()
+            || encosta(c)
+        {
             solto[raiz as usize] = false;
         }
     }
     let soltas = (0..cascas.lista.len() as u32).filter(|&c| solto[g.raiz(c) as usize]);
     let (farelos, no_ar): (Vec<_>, Vec<_>) =
-        soltas.partition(|&c| cascas.lista[c as usize].volume.abs() < FARELO);
+        soltas.partition(|&c| cascas.lista[c as usize].volume.abs() < farelo);
     (no_ar.len(), farelos.len())
-}
-
-fn julgar(p: &Peca, perfil: &Perfil, varias: bool, r: &mut Relatorio) {
-    let nome = if varias {
-        format!("{}: ", p.nome)
-    } else {
-        String::new()
-    };
-    let mut impede = |t: String| r.impede.push(format!("{nome}{t}"));
-    let mut avisa = |t: String| r.avisos.push(format!("{nome}{t}"));
-    let d = &p.defeitos;
-    if !d.furos.is_empty() {
-        impede(format!("{} furo(s) na malha", d.furos.len()));
-    }
-    if d.arestas_ramificadas > 0 {
-        impede(format!(
-            "{} aresta(s) com 3 ou mais faces",
-            d.arestas_ramificadas
-        ));
-    } else if d.ramificadas_apos_soldar > 0 {
-        impede(format!(
-            "superfícies encostadas: {} aresta(s) ruim(ns) no STL",
-            d.ramificadas_apos_soldar
-        ));
-    }
-    if d.arestas_viradas > 0 {
-        impede(format!(
-            "{} aresta(s) com faces viradas ao contrário",
-            d.arestas_viradas
-        ));
-    }
-    if p.apoio.volume_mm3 < 0.0 || p.maiores_cascas.iter().any(|c| c.papel == Papel::Avesso) {
-        impede("casca virada do avesso".into());
-    }
-    if p.cascas_no_ar > 0 {
-        impede(format!("{} casca(s) solta(s) no ar", p.cascas_no_ar));
-    }
-    let (finas, pontos): (Vec<_>, Vec<_>) =
-        p.parede.regioes_finas.iter().partition(|m| m.pontos >= 8);
-    if !finas.is_empty() {
-        impede(format!(
-            "{} região(ões) com parede abaixo de {} mm",
-            finas.len(),
-            perfil.parede_min_mm
-        ));
-    }
-    let a = &p.apoio;
-    if !a.estavel {
-        impede(format!(
-            "tomba: centro de massa {:.1} mm {} do apoio",
-            a.margem_mm.abs(),
-            if a.margem_mm < 0.0 {
-                "fora"
-            } else {
-                "dentro da borda"
-            }
-        ));
-    }
-    if a.ponta_abaixo_mm2 >= 0.5 {
-        impede(format!(
-            "ponta de {:.1} mm² abaixo do apoio",
-            a.ponta_abaixo_mm2
-        ));
-    }
-    if a.area_mm2 < perfil.area_contato_min_mm2 {
-        avisa(format!("só {:.1} mm² encostam na mesa", a.area_mm2));
-    }
-    if p.faces_que_se_cruzam > 0 {
-        avisa(format!("{} faces se cruzam", p.faces_que_se_cruzam));
-    }
-    if d.faces_sem_area > 0 {
-        avisa(format!("{} faces sem área", d.faces_sem_area));
-    }
-    if p.farelos > 0 {
-        avisa(format!("{} casca(s) solta(s) quase sem volume", p.farelos));
-    }
-    if d.vertices_soltos > 0 {
-        avisa(format!("{} vértices soltos", d.vertices_soltos));
-    }
-    if !p.parede.saliencias_finas.is_empty() {
-        avisa(format!(
-            "{} fio(s) ou ponta(s) com menos de {} mm",
-            p.parede.saliencias_finas.len(),
-            perfil.saliencia_min_diametro_mm
-        ));
-    }
-    if p.balanco.pct > 15.0 {
-        avisa(format!("{:.0}% da área em balanço", p.balanco.pct));
-    }
-    if !pontos.is_empty() {
-        avisa(format!("{} pontinho(s) fino(s)", pontos.len()));
-    }
 }
 
 /// Onde fica o ponto, em palavras. O lado é sempre o da figura.

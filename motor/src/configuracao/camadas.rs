@@ -1,0 +1,623 @@
+//! A configuração em camadas: motor, projeto, trabalho e pedido. Cada uma escreve só o que
+//! muda, a mais forte vale, e de cada valor se sabe de onde ele veio.
+
+use super::{
+    encaixe::Encaixes,
+    perfil::Perfil,
+    regra::{Forca, Regra},
+};
+use crate::{arquivos::digital, esquema, medir::regras};
+use serde::de::DeserializeOwned;
+use serde_json::{Map, Value, json};
+use std::{
+    collections::BTreeMap,
+    fs,
+    io::ErrorKind,
+    path::{Path, PathBuf},
+    sync::OnceLock,
+};
+
+/// Número do formato dos arquivos. Um motor novo abre todos os de antes.
+pub const FORMATO: u64 = 1;
+/// A pasta de configuração, no projeto de quem usa e dentro de cada trabalho.
+pub const PASTA: &str = "mixer";
+/// A camada mais forte.
+pub const PEDIDO: &str = "pedido";
+
+const DE_FABRICA: [(&str, &str); 3] = [
+    ("perfis", include_str!("../../padroes/perfis.json")),
+    ("encaixes", include_str!("../../padroes/encaixes.json")),
+    ("regras", include_str!("../../padroes/regras.json")),
+];
+
+/// Os valores que valem agora. Nada aqui muda sozinho: outra camada dá outra `Config`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Config {
+    /// `{padrao, perfis: {nome: campos}, encaixes, regras: {nome: campos}}`, já somado.
+    valores: Value,
+    /// Camada que escreveu cada valor, pelo caminho dele.
+    origens: BTreeMap<String, String>,
+    /// Pastas de plug-in, da mais fraca para a mais forte.
+    plugins: Vec<PathBuf>,
+    /// O que só este pedido muda: continua por cima de camada que entre depois.
+    pedido: Vec<Value>,
+}
+
+/// O que os arquivos aceitam, tirado das próprias estruturas.
+struct Aceita {
+    perfil: Value,
+    encaixes: Value,
+    regra: Value,
+}
+
+fn aceita() -> &'static Aceita {
+    static A: OnceLock<Aceita> = OnceLock::new();
+    A.get_or_init(|| {
+        let mut perfil = schemars::schema_for!(Perfil).to_value();
+        let texto = json!({"type": "string"});
+        perfil["properties"]["herda"] =
+            json!({"anyOf": [texto, {"type": "array", "items": texto}]});
+        Aceita {
+            perfil,
+            encaixes: schemars::schema_for!(Encaixes).to_value(),
+            regra: schemars::schema_for!(Regra).to_value(),
+        }
+    })
+}
+
+/// Quantas letras trocar, pôr ou tirar para uma palavra virar a outra.
+fn distancia(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut linha: Vec<usize> = (0..=b.len()).collect();
+    for (i, x) in a.chars().enumerate() {
+        let mut canto = linha[0];
+        linha[0] = i + 1;
+        for (j, y) in b.iter().enumerate() {
+            let troca = canto + usize::from(x != *y);
+            canto = linha[j + 1];
+            linha[j + 1] = troca.min(canto + 1).min(linha[j] + 1);
+        }
+    }
+    linha[b.len()]
+}
+
+/// "Quis dizer X?", quando há um nome parecido; senão, a lista.
+pub fn parecido<'a>(nome: &str, existem: impl Iterator<Item = &'a str>) -> String {
+    let l: Vec<&str> = existem.collect();
+    let perto = l.iter().map(|x| (distancia(nome, x), *x)).min();
+    match perto {
+        Some((d, x)) if d <= 2.max(nome.chars().count() / 3) => format!("Quis dizer {x}?"),
+        _ => format!("Existem: {}", l.join(", ")),
+    }
+}
+
+fn junto(onde: &str, campo: &str) -> String {
+    if onde.is_empty() {
+        campo.into()
+    } else {
+        format!("{onde}.{campo}")
+    }
+}
+
+/// Confere uma camada, que pode ter só uma parte dos campos. Anota todos os erros.
+fn parcial(v: &Value, e: &Value, raiz: &Value, onde: &str, ruins: &mut Vec<String>) {
+    let e = esquema::seguir(e, raiz);
+    let (Some(o), true) = (v.as_object(), e["type"] == "object") else {
+        ruins.extend(esquema::no(v, e, raiz, onde).err());
+        return;
+    };
+    let vazio = Map::new();
+    let campos = e["properties"].as_object().unwrap_or(&vazio);
+    for (k, v) in o {
+        let aqui = junto(onde, k);
+        match campos.get(k) {
+            Some(c) => parcial(v, c, raiz, &aqui, ruins),
+            None if e["additionalProperties"] == false => ruins.push(format!(
+                "{aqui}: não conheço este campo. {} O que é só do seu projeto vai em extra",
+                parecido(k, campos.keys().map(String::as_str))
+            )),
+            None if e["additionalProperties"].is_object() => {
+                parcial(v, &e["additionalProperties"], raiz, &aqui, ruins);
+            }
+            None => {}
+        }
+    }
+}
+
+/// Soma `de` em `para` e anota quem escreveu cada valor.
+fn somar(
+    para: &mut Value,
+    de: &Value,
+    onde: &str,
+    camada: &str,
+    origens: &mut BTreeMap<String, String>,
+) {
+    match (para, de) {
+        (Value::Object(p), Value::Object(d)) => {
+            for (k, v) in d {
+                let destino = p.entry(k.clone()).or_insert_with(|| match v {
+                    Value::Object(_) => json!({}),
+                    _ => Value::Null,
+                });
+                somar(destino, v, &junto(onde, k), camada, origens);
+            }
+        }
+        (p, d) => {
+            let dentro = format!("{onde}.");
+            origens.retain(|k, _| !k.starts_with(&dentro));
+            *p = d.clone();
+            origens.insert(onde.into(), camada.into());
+        }
+    }
+}
+
+/// O conteúdo de um dos três arquivos como pedaço da árvore, no formato de hoje.
+fn abrir_arquivo(nome: &str, v: Value) -> Result<Value, String> {
+    let mut o = match v {
+        Value::Object(o) => o,
+        _ => return Err("precisa ser um grupo de campos".into()),
+    };
+    // Campo que começa com _ é anotação de quem escreveu.
+    o.retain(|k, _| !k.starts_with('_'));
+    let formato = o.remove("formato");
+    let numero = formato.as_ref().map(Value::as_u64);
+    match numero {
+        Some(Some(n)) if n <= FORMATO => {}
+        None => {}
+        Some(Some(n)) => {
+            return Err(format!(
+                "é do formato {n}, e este motor lê até o {FORMATO}: use um motor mais novo"
+            ));
+        }
+        Some(None) => return Err("formato precisa ser um número inteiro".into()),
+    }
+    if nome == "encaixes" {
+        return Ok(json!({ "encaixes": o }));
+    }
+    let padrao = o.remove("padrao").map(|p| ("padrao".to_owned(), p));
+    let dentro = match o.remove(nome) {
+        Some(d) if o.is_empty() => d,
+        // O formato de antes do número: um perfil ao lado do outro, cada um completo.
+        None if nome == "perfis" && formato.is_none() => {
+            for (_, p) in o.iter_mut() {
+                if let Some(p) = p.as_object_mut() {
+                    p.entry("herda").or_insert_with(|| json!(de_fabrica()));
+                }
+            }
+            Value::Object(std::mem::take(&mut o))
+        }
+        _ => {
+            let l: Vec<&str> = o.keys().map(String::as_str).collect();
+            let sobra = if l.is_empty() {
+                format!("falta {nome}")
+            } else {
+                format!("não conheço {}", l.join(", "))
+            };
+            return Err(format!("{sobra}. O arquivo tem formato e {nome}"));
+        }
+    };
+    let mut fim = json!({ nome: dentro });
+    if let (Some((k, p)), "perfis") = (padrao, nome) {
+        fim[k] = p;
+    }
+    Ok(fim)
+}
+
+/// O perfil de quem não diz nenhum, no próprio motor.
+fn de_fabrica() -> &'static str {
+    static N: OnceLock<String> = OnceLock::new();
+    N.get_or_init(|| {
+        let v: Value = serde_json::from_str(DE_FABRICA[0].1).unwrap_or_default();
+        v["padrao"].as_str().unwrap_or_default().to_owned()
+    })
+}
+
+/// O que está errado numa camada, sozinha.
+fn problemas(v: &Value) -> Vec<String> {
+    let mut l = Vec::new();
+    let Some(o) = v.as_object() else {
+        return vec!["a configuração precisa ser um grupo de campos".into()];
+    };
+    let a = aceita();
+    for (k, v) in o {
+        let lista = |esquema: &Value, l: &mut Vec<String>| match v.as_object() {
+            None => l.push(format!("{k} precisa ser um grupo de campos")),
+            Some(o) => {
+                for (nome, v) in o {
+                    if nome.trim().is_empty() || nome.contains(['.', '/', '\\']) {
+                        l.push(format!("{k}: {nome:?} não serve de nome"));
+                    } else if v.is_object() {
+                        parcial(v, esquema, esquema, &junto(k, nome), l);
+                    } else {
+                        l.push(format!("{k}.{nome} precisa ser um grupo de campos"));
+                    }
+                }
+            }
+        };
+        match k.as_str() {
+            "padrao" if v.is_string() => {}
+            "padrao" => l.push("padrao precisa ser o nome de um perfil".into()),
+            "perfis" => lista(&a.perfil, &mut l),
+            "regras" => lista(&a.regra, &mut l),
+            "encaixes" => parcial(v, &a.encaixes, &a.encaixes, k, &mut l),
+            _ => l.push(format!(
+                "não conheço {k}. {}",
+                parecido(k, ["padrao", "perfis", "encaixes", "regras"].into_iter())
+            )),
+        }
+    }
+    l
+}
+
+/// Troca `{"arquivo": "x.ini"}` pelo conteúdo do arquivo: a configuração guardada com a versão
+/// não pode depender de um arquivo que alguém apague.
+fn trazer_arquivos(v: &mut Value, pasta: &Path) -> Result<(), String> {
+    let perfis = v.get_mut("perfis").and_then(Value::as_object_mut);
+    for (_, p) in perfis.into_iter().flatten() {
+        let l = p.get_mut("fatiador").and_then(Value::as_object_mut);
+        for (_, f) in l.into_iter().flatten() {
+            let nome = match f.as_object() {
+                Some(o) if o.len() == 1 => o.get("arquivo").and_then(Value::as_str),
+                _ => None,
+            };
+            if let Some(nome) = nome {
+                let a = pasta.join(nome);
+                let t = fs::read_to_string(&a).map_err(|e| format!("{}: {e}", a.display()))?;
+                *f = Value::String(t);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A camada escrita numa pasta e o que há de errado nela. Arquivo que falta não é erro.
+fn ler_pasta(pasta: &Path) -> (Value, Vec<String>) {
+    let (mut tudo, mut ruins) = (json!({}), Vec::new());
+    for (nome, _) in DE_FABRICA {
+        let a = pasta.join(format!("{nome}.json"));
+        let lido = match fs::read(&a) {
+            Err(e) if e.kind() == ErrorKind::NotFound => continue,
+            Err(e) => Err(e.to_string()),
+            Ok(b) => serde_json::from_slice::<Value>(&b).map_err(|e| format!("JSON errado: {e}")),
+        };
+        let lido = lido.and_then(|v| abrir_arquivo(nome, v)).and_then(|mut v| {
+            trazer_arquivos(&mut v, pasta)?;
+            Ok(v)
+        });
+        let aqui = |e: String| format!("{}: {e}", a.display());
+        match lido {
+            Err(e) => ruins.push(aqui(e)),
+            Ok(v) => {
+                ruins.extend(problemas(&v).into_iter().map(aqui));
+                somar(&mut tudo, &v, "", "", &mut BTreeMap::new());
+            }
+        }
+    }
+    (tudo, ruins)
+}
+
+impl Config {
+    /// Só os valores de fábrica.
+    pub fn padrao() -> Self {
+        static C: OnceLock<Config> = OnceLock::new();
+        C.get_or_init(|| {
+            let mut c = Self {
+                valores: json!({}),
+                origens: BTreeMap::new(),
+                plugins: vec![],
+                pedido: vec![],
+            };
+            for (nome, texto) in DE_FABRICA {
+                let v = serde_json::from_str(texto).map_err(|e| e.to_string());
+                // Estes três arquivos vão dentro do programa, e um teste os abre.
+                let v = v.and_then(|v| abrir_arquivo(nome, v)).unwrap_or_default();
+                somar(&mut c.valores, &v, "", "motor", &mut c.origens);
+            }
+            c
+        })
+        .clone()
+    }
+
+    /// Mais uma camada, mais forte que as de antes.
+    pub fn com(&self, camada: &str, v: &Value) -> Result<Self, String> {
+        let ruins = self.examinar(camada, v).1;
+        if ruins.is_empty() {
+            let mut c = self.clone();
+            somar(&mut c.valores, v, "", camada, &mut c.origens);
+            for p in &c.pedido {
+                somar(&mut c.valores, p, "", PEDIDO, &mut c.origens);
+            }
+            if camada == PEDIDO {
+                c.pedido.push(v.clone());
+            }
+            Ok(c)
+        } else {
+            Err(format!("configuração do {camada}: {}", ruins.join("; ")))
+        }
+    }
+
+    /// Os arquivos de uma pasta como a camada seguinte. Pasta que não existe não muda nada.
+    pub fn com_pasta(&self, camada: &str, pasta: &Path) -> Result<Self, String> {
+        let (v, ruins) = ler_pasta(pasta);
+        if !ruins.is_empty() {
+            return Err(ruins.join("; "));
+        }
+        let mut c = self.com(camada, &v)?;
+        let l = pasta.join("plugins");
+        if l.is_dir() {
+            c.plugins.push(l);
+        }
+        Ok(c)
+    }
+
+    /// Todos os erros de uma pasta de configuração, e o que é só para saber.
+    pub fn conferir_pasta(&self, camada: &str, pasta: &Path) -> (Vec<String>, Vec<String>) {
+        if !pasta.is_dir() {
+            return (
+                vec![format!("{}: a pasta não existe", pasta.display())],
+                vec![],
+            );
+        }
+        let (v, mut ruins) = ler_pasta(pasta);
+        if !ruins.is_empty() {
+            return (ruins, vec![]);
+        }
+        let (c, mais) = self.examinar(camada, &v);
+        ruins.extend(mais);
+        let mut notas = Vec::new();
+        for nome in c.nomes("perfis") {
+            if let Err(e) = c.perfil(&nome) {
+                notas.push(format!("{e} Sozinho ele não serve; outro pode herdar dele"));
+            }
+        }
+        (ruins, notas)
+    }
+
+    /// A soma com a camada nova e o que está errado nela.
+    fn examinar(&self, camada: &str, v: &Value) -> (Self, Vec<String>) {
+        let mut ruins = problemas(v);
+        let mut c = self.clone();
+        if !ruins.is_empty() {
+            return (c, ruins);
+        }
+        somar(&mut c.valores, v, "", camada, &mut c.origens);
+        let nomes = |grupo: &str| -> Vec<String> {
+            let o = v[grupo].as_object().into_iter().flatten();
+            o.map(|x| x.0.clone()).collect()
+        };
+        for n in nomes("perfis") {
+            // Faltar campo não é erro: o perfil pode ser só um pedaço para outro herdar.
+            ruins.extend(c.herdado(&n, &mut vec![]).err());
+        }
+        if v.get("padrao").is_some() {
+            ruins.extend(c.perfil(&c.perfil_padrao()).err());
+        }
+        if v.get("encaixes").is_some() {
+            ruins.extend(c.encaixes().err());
+        }
+        for n in nomes("regras") {
+            let r = c.regra(&n).and_then(|r| {
+                let antiga = self.valores["regras"][&n]["medida"].as_str();
+                if antiga.is_some_and(|m| m != r.medida) {
+                    return Err(format!(
+                        "regras.{n}: a medida de uma regra que já existe não muda"
+                    ));
+                }
+                Ok(())
+            });
+            ruins.extend(r.err());
+        }
+        (c, ruins)
+    }
+
+    fn nomes(&self, grupo: &str) -> Vec<String> {
+        let o = self.valores[grupo].as_object().into_iter().flatten();
+        o.map(|x| x.0.clone()).collect()
+    }
+
+    pub fn perfis(&self) -> Vec<String> {
+        self.nomes("perfis")
+    }
+
+    /// O perfil de quem não diz nenhum.
+    pub fn perfil_padrao(&self) -> String {
+        self.valores["padrao"].as_str().unwrap_or_default().into()
+    }
+
+    /// Os campos de um perfil somados com os de quem ele herda, e de onde veio cada um.
+    fn herdado(
+        &self,
+        nome: &str,
+        caminho: &mut Vec<String>,
+    ) -> Result<(Value, BTreeMap<String, String>), String> {
+        let Some(proprio) = self.valores["perfis"].get(nome) else {
+            let l = self.perfis();
+            return Err(format!(
+                "não conheço o perfil {nome}. Existem: {}",
+                l.join(", ")
+            ));
+        };
+        if caminho.iter().any(|n| n == nome) {
+            return Err(format!(
+                "perfis.{nome}: herda dele mesmo ({} → {nome})",
+                caminho.join(" → ")
+            ));
+        }
+        caminho.push(nome.into());
+        let pais: Vec<&str> = match &proprio["herda"] {
+            Value::String(p) => vec![p],
+            Value::Array(l) => l.iter().filter_map(Value::as_str).collect(),
+            _ => vec![],
+        };
+        let (mut v, mut origens) = (json!({}), BTreeMap::new());
+        for pai in pais {
+            let (p, o) = self.herdado(pai, caminho)?;
+            for (campo, o) in o {
+                let o = if o.contains(", perfil ") {
+                    o
+                } else {
+                    format!("{o}, perfil {pai}")
+                };
+                origens.insert(campo, o);
+            }
+            somar(&mut v, &p, "", "", &mut BTreeMap::new());
+        }
+        caminho.pop();
+        let mut proprio = proprio.clone();
+        if let Some(o) = proprio.as_object_mut() {
+            o.remove("herda");
+        }
+        somar(&mut v, &proprio, "", "", &mut BTreeMap::new());
+        let dele = format!("perfis.{nome}.");
+        for (campo, o) in &self.origens {
+            if let Some(campo) = campo.strip_prefix(&dele).filter(|c| *c != "herda") {
+                origens.insert(campo.into(), o.clone());
+            }
+        }
+        Ok((v, origens))
+    }
+
+    pub fn perfil(&self, nome: &str) -> Result<Perfil, String> {
+        let (mut v, _) = self.herdado(nome, &mut vec![])?;
+        // Estes quatro nascem vazios: grupo vazio não tem valor para guardar.
+        for campo in ["folgas", "fatiador", "extra"] {
+            let o = v.as_object_mut().ok_or("perfil vazio")?;
+            o.entry(campo).or_insert_with(|| json!({}));
+        }
+        abrir(&v, &aceita().perfil).map_err(|e| {
+            format!("perfis.{nome}: {e}. Para partir de um pronto, use \"herda\": \"fdm\".")
+        })
+    }
+
+    pub fn encaixes(&self) -> Result<Encaixes, String> {
+        let e: Encaixes = abrir(&self.valores["encaixes"], &aceita().encaixes)
+            .map_err(|e| format!("encaixes: {e}"))?;
+        e.tipo(&e.padrao)?;
+        e.tipo(&e.pino.tipo)?;
+        for (nome, t) in &e.tipos {
+            let [a, b] = t.aceita_mm;
+            if !(a <= t.folga_mm && t.folga_mm <= b) {
+                return Err(format!(
+                    "encaixes.tipos.{nome}: a folga {} está fora do que ele mesmo aceita, de {a} \
+                     a {b}",
+                    t.folga_mm
+                ));
+            }
+        }
+        if e.cupom.folgas_mm.is_empty() || e.cupom.folgas_mm.len() > 9 {
+            return Err("encaixes.cupom.folgas_mm: cabem de 1 a 9 folgas".into());
+        }
+        Ok(e)
+    }
+
+    fn regra(&self, nome: &str) -> Result<Regra, String> {
+        let erro = |e: String| format!("regras.{nome}: {e}");
+        let r: Regra = abrir(&self.valores["regras"][nome], &aceita().regra).map_err(erro)?;
+        let m = regras::medida(&r.medida).map_err(erro)?;
+        let fraca = match m.no_minimo {
+            Some(Forca::Impede) => r.forca != Forca::Impede || r.limite > 0.0,
+            Some(_) => r.forca == Forca::Desligada,
+            None => false,
+        };
+        if fraca && nome == r.medida {
+            return Err(erro(
+                "protege a malha e não se afrouxa por configuração. Para uma entrega só, use \
+                 --forcar com o motivo"
+                    .into(),
+            ));
+        }
+        if r.area.is_some() && !m.por_area {
+            return Err(erro(format!("{} não se mede numa área", r.medida)));
+        }
+        Ok(r)
+    }
+
+    /// As regras que valem, com o nome de cada uma. As desligadas vêm junto.
+    pub fn regras(&self) -> Result<Vec<(String, Regra)>, String> {
+        let l = self.nomes("regras").into_iter();
+        l.map(|n| Ok((n.clone(), self.regra(&n)?))).collect()
+    }
+
+    /// As pastas de plug-in de quem configurou, da mais forte para a mais fraca.
+    pub fn plugins(&self) -> impl Iterator<Item = &Path> {
+        self.plugins.iter().rev().map(PathBuf::as_path)
+    }
+
+    /// Cada valor, com o caminho e a camada de onde veio. Os perfis já vêm com o que herdam.
+    pub fn linhas(&self) -> Vec<(String, Value, String)> {
+        let mut l = Vec::new();
+        let achar = |v: &Value, campo: &str| {
+            let p = format!("/{}", campo.replace('.', "/"));
+            v.pointer(&p).cloned().unwrap_or_default()
+        };
+        for (campo, o) in &self.origens {
+            if !campo.starts_with("perfis.") {
+                l.push((campo.clone(), achar(&self.valores, campo), o.clone()));
+            }
+        }
+        for n in self.perfis() {
+            if let Ok((v, o)) = self.herdado(&n, &mut vec![]) {
+                let dele = |(c, o): (String, String)| (format!("perfis.{n}.{c}"), achar(&v, &c), o);
+                l.extend(o.into_iter().map(dele));
+            }
+        }
+        l
+    }
+
+    /// Os valores que uma versão usa, prontos para guardar com ela: um perfil só, inteiro.
+    pub fn guardada(&self, perfil: &str) -> Result<Value, String> {
+        Ok(json!({
+            "formato": FORMATO,
+            "motor": env!("CARGO_PKG_VERSION"),
+            "padrao": perfil,
+            "perfis": { perfil: self.perfil(perfil)? },
+            "encaixes": self.encaixes()?,
+            "regras": self.regras()?.into_iter().collect::<BTreeMap<_, _>>(),
+        }))
+    }
+
+    /// Volta os valores que [`Config::guardada`] deu. Campo que o motor ganhou depois vem de
+    /// fábrica; regra que não havia não passa a valer.
+    pub fn de_guardada(&self, v: &Value) -> Result<Self, String> {
+        let mut v = v.clone();
+        let o = v
+            .as_object_mut()
+            .ok_or("a configuração guardada está vazia")?;
+        o.remove("motor");
+        if o.remove("formato")
+            .and_then(|f| f.as_u64())
+            .is_none_or(|f| f > FORMATO)
+        {
+            return Err("a configuração guardada é de um motor mais novo".into());
+        }
+        let mut c = Self::padrao();
+        c.plugins.clone_from(&self.plugins);
+        c.valores["regras"] = json!({});
+        c.origens.retain(|k, _| !k.starts_with("regras."));
+        for (_, p) in o
+            .get_mut("perfis")
+            .and_then(Value::as_object_mut)
+            .into_iter()
+            .flatten()
+        {
+            p["herda"] = json!([]);
+        }
+        let mut c = c.com("versão", &v)?;
+        // O perfil guardado pode ser de antes de um campo novo.
+        let nome = c.perfil_padrao();
+        if c.perfil(&nome).is_err() {
+            c.valores["perfis"][&nome]["herda"] = json!(de_fabrica());
+        }
+        Ok(c)
+    }
+
+    /// Muda quando qualquer valor que a análise usa muda.
+    pub fn digital(&self, perfil: &str) -> Result<String, String> {
+        Ok(digital([self.guardada(perfil)?.to_string().as_bytes()]))
+    }
+}
+
+fn abrir<T: DeserializeOwned>(v: &Value, e: &Value) -> Result<T, String> {
+    esquema::conferir(v, e)?;
+    serde_json::from_value(v.clone()).map_err(|e| e.to_string())
+}

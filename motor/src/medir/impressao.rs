@@ -4,38 +4,14 @@ use crate::{
     Arvore, Malha, Mancha, Vizinhanca,
     defeitos::{Cascas, Papel},
     grade::{Grade, manchas},
+    regras::NaArea,
 };
 use glam::DVec3;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// Limites de uma impressora, em mm.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Perfil {
-    pub descricao: String,
-    pub parede_min_mm: f64,
-    pub parede_recomendada_mm: f64,
-    pub saliencia_min_diametro_mm: f64,
-    pub overhang_graus: f64,
-    pub base_tolerancia_mm: f64,
-    pub area_contato_min_mm2: f64,
-    pub densidade_g_cm3: f64,
-    pub parede_fatiador_mm: f64,
-    pub infill: f64,
-}
-
-impl Perfil {
-    /// Um dos perfis de `perfis.json`.
-    pub fn de(nome: &str) -> Result<Self, String> {
-        let mut todos: BTreeMap<String, Self> =
-            serde_json::from_str(include_str!("../../perfis.json")).map_err(|e| e.to_string())?;
-        todos.remove(nome).ok_or_else(|| {
-            let nomes: Vec<_> = todos.into_keys().collect();
-            format!("não conheço o perfil {nome}. Existem: {}", nomes.join(", "))
-        })
-    }
-}
+pub use crate::perfil::Perfil;
 
 /// O raio de espessura começa um pouco para dentro da superfície.
 const RECUO: f64 = 1e-3;
@@ -213,6 +189,50 @@ impl Parede {
     }
 }
 
+/// O ponto mais fino dos vértices de `dentro`: a parede, sem contar quina viva, ou, com
+/// `fio`, o diâmetro de fio e ponta até esse limite. O que não se acha vale
+/// [`ESPESSURA_MAXIMA`].
+pub fn menor_na_area(
+    m: &Malha,
+    espessura: &[f32],
+    dentro: &[bool],
+    perfil: &Perfil,
+    fio: Option<f64>,
+) -> NaArea {
+    let ponto = |v: u32| DVec3::from(m.posicoes[v as usize].map(f64::from));
+    let l = (0..espessura.len() as u32).filter(|&v| dentro[v as usize]);
+    let l = l.map(|v| (v, f64::from(espessura[v as usize])));
+    let valores: Vec<(u32, f64)> = if let Some(limite) = fio {
+        let arvore = Arvore::nova(m);
+        let cascas = Cascas::nova(&arvore);
+        let e = Espessura::nova(&arvore, &cascas);
+        let l: Vec<_> = l.filter(|x| x.1 < limite).collect();
+        l.into_par_iter()
+            .filter_map(|(v, t)| Some((v, e.diametro(v, t, limite)?)))
+            .collect()
+    } else {
+        let perto = perfil.parede_min_mm * 1.5;
+        let vivas = quinas_vivas(m, &Vizinhanca::nova(m)).into_iter().map(ponto);
+        let vivas: Vec<_> = vivas.collect();
+        let grade = Grade::nova(&vivas, perto.max(0.01));
+        l.filter(|x| x.1.is_finite() && grade.perto(ponto(x.0), perto).next().is_none())
+            .collect()
+    };
+    let menor = valores
+        .into_iter()
+        .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
+    menor.map_or(
+        NaArea {
+            valor: ESPESSURA_MAXIMA,
+            onde: None,
+        },
+        |(v, valor)| NaArea {
+            valor,
+            onde: Some(ponto(v).to_array()),
+        },
+    )
+}
+
 /// Vértices de arestas em que as duas faces formam uma ponta de menos de 70°.
 fn quinas_vivas(m: &Malha, v: &Vizinhanca) -> Vec<u32> {
     let n = m.normais_das_faces();
@@ -378,7 +398,7 @@ pub fn balanco_e_apoio(m: &Malha, cascas: &Cascas, perfil: &Perfil) -> (Balanco,
         volume_mm3: volume,
         centro_de_massa: centro.to_array(),
         margem_mm: margem,
-        estavel: margem > 0.5,
+        estavel: margem > perfil.tombo_margem_mm,
         ponta_abaixo_mm2: ponta,
         massa_g: (parede + (cheio - parede) * perfil.infill) * perfil.densidade_g_cm3,
     };

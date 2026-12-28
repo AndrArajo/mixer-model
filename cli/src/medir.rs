@@ -1,7 +1,8 @@
 //! Comandos que respondem com números.
 
 use crate::{
-    figura::{Figura, analise_de, arquivo_de_regioes, nao_existe, pasta_da_analise},
+    config::{config_de, perfil_de},
+    figura::{Figura, analise_com, arquivo_de_regioes, nao_existe, pasta_da_analise},
     opcoes::{Opcoes, numeros},
     ver,
 };
@@ -9,13 +10,10 @@ use motor::{
     Arvore,
     analise::{Detalhe, Peca, Relatorio, lugar},
     defeitos::Cascas,
-    impressao::Perfil,
     regiao::{Forma, Regiao, borda, cor_em, gravar_regioes, ler_regioes},
     superficie::{CORTE_ABERTO, Degrau, degrau, frestas, rugosidade, secao},
 };
 use std::{fmt::Write as _, fs, path::Path, time::Instant};
-
-const PERFIL: &str = "fdm";
 
 fn curto(nome: &str) -> &str {
     nome.strip_prefix("Figura.").unwrap_or(nome)
@@ -32,8 +30,9 @@ pub fn pre_analisar(args: &[&str]) -> Result<String, String> {
     let o = Opcoes::ler(args, &["perfil"], &[])?;
     let arquivo = uma(&o, "pre-analisar ARQUIVO [--perfil NOME]")?;
     let t = Instant::now();
-    let perfil = o.valor("perfil").unwrap_or(PERFIL);
-    let a = analise_de(arquivo, perfil)?;
+    let config = config_de(arquivo)?;
+    let perfil = &perfil_de(arquivo, o.valor("perfil"), &config);
+    let a = analise_com(arquivo, perfil, &config)?;
     let r = &a.relatorio;
     Ok(format!(
         "{} em {:.1} s: {} impedimento(s), {} aviso(s)\n{}",
@@ -56,8 +55,9 @@ pub fn analisar(args: &[&str]) -> Result<String, String> {
         "analisar ARQUIVO [--perfil NOME] [--imagem ARQ.png] [--sem-imagem]",
     )?;
     let t = Instant::now();
-    let perfil = o.valor("perfil").unwrap_or(PERFIL);
-    let a = analise_de(arquivo, perfil)?;
+    let config = config_de(arquivo)?;
+    let perfil = &perfil_de(arquivo, o.valor("perfil"), &config);
+    let a = analise_com(arquivo, perfil, &config)?;
     let (r, pronta) = (&a.relatorio, a.nova.is_none());
     // Imagem só quando pedida ou quando algo passa do limite.
     let pedida = o.valor("imagem");
@@ -77,7 +77,7 @@ pub fn analisar(args: &[&str]) -> Result<String, String> {
                     (f, d)
                 }
             };
-            ver::painel_de_problemas(&f, &detalhes, &Perfil::de(perfil)?, &destino)?;
+            ver::painel_de_problemas(&f, &detalhes, &config.perfil(perfil)?, &destino)?;
         }
         Some(destino)
     } else {
@@ -282,7 +282,9 @@ pub fn medir_secao(args: &[&str]) -> Result<String, String> {
     };
     let ponto = numeros(ponto)?;
     let f = Figura::abrir(arquivo, o.valor("peca"))?;
-    let minimo = Perfil::de(o.valor("perfil").unwrap_or(PERFIL))?.saliencia_min_diametro_mm;
+    let config = config_de(arquivo)?;
+    let perfil = perfil_de(arquivo, o.valor("perfil"), &config);
+    let minimo = config.perfil(&perfil)?.saliencia_min_diametro_mm;
     let mut erro = String::new();
     for p in &f.cena.objetos {
         match secao(&p.malha, ponto.into(), eixo.into()) {

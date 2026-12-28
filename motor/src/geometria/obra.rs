@@ -91,6 +91,18 @@ pub fn baricentro(p: DVec3, [a, b, c]: [DVec3; 3]) -> [f64; 3] {
 }
 
 impl Obra {
+    /// Uma malha nova, com os pontos na conta inteira, sem passar por `f32`.
+    pub fn feita(p: Vec<DVec3>, t: Vec<[u32; 3]>) -> Self {
+        Self {
+            mortas: vec![false; t.len()],
+            antes: vec![None; p.len()],
+            soltos: vec![false; p.len()],
+            p,
+            t,
+            ..Self::default()
+        }
+    }
+
     pub fn de(m: &Malha) -> Self {
         let p: Vec<DVec3> = (m.posicoes.iter())
             .map(|p| DVec3::from(p.map(f64::from)))

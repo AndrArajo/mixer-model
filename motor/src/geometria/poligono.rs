@@ -1,6 +1,11 @@
 //! Corta em triângulos um polígono quase plano, com furos ou não.
 
 use glam::{DVec2, DVec3};
+use spade::{ConstrainedDelaunayTriangulation, Point2, Triangulation, handles::FixedVertexHandle};
+use std::collections::{HashMap, VecDeque};
+
+/// Com mais pontos do que isto, tirar uma ponta de cada vez leva tempo demais.
+const POUCOS: usize = 120;
 
 /// Dois eixos do plano de normal `n`.
 pub fn eixos(n: DVec3) -> [DVec3; 2] {
@@ -59,6 +64,14 @@ pub fn triangular(fora: &[DVec3], furos: &[Vec<DVec3>], normal: DVec3) -> Option
     let todos: Vec<DVec2> = (fora.iter().chain(furos.iter().flatten()))
         .map(|p| DVec2::new(p.dot(x), p.dot(y)))
         .collect();
+    if todos.len() > POUCOS {
+        let mut lacos = vec![(0, fora.len())];
+        for f in furos {
+            let inicio = lacos.last().map_or(0, |l| l.1);
+            lacos.push((inicio, inicio + f.len()));
+        }
+        return por_dentro(&todos, &lacos);
+    }
     let mut l: Vec<usize> = (0..fora.len()).collect();
     // Cada furo entra no contorno por uma ponte até o vértice mais perto que ele vê.
     let mut inicio = fora.len();
@@ -101,6 +114,61 @@ pub fn triangular(fora: &[DVec3], furos: &[Vec<DVec3>], normal: DVec3) -> Option
         l.splice(i + 1..i + 1, volta.into_iter().chain([fim]));
     }
     orelhas(&todos, l)
+}
+
+/// A triangulação dos pontos todos, com os lados presos, e só o que fica dentro deles.
+/// `None` se um lado cruza outro ou passa por cima de um ponto.
+fn por_dentro(p: &[DVec2], lacos: &[(usize, usize)]) -> Option<Vec<[usize; 3]>> {
+    let mut d: ConstrainedDelaunayTriangulation<Point2<f64>> = Default::default();
+    // Número pequeno demais a biblioteca recusa; aqui ele é zero.
+    let certo = |x: f64| if x.abs() < 1e-30 { 0.0 } else { x };
+    let mut v: Vec<FixedVertexHandle> = Vec::with_capacity(p.len());
+    let mut numero = HashMap::with_capacity(p.len());
+    for (i, q) in p.iter().enumerate() {
+        let h = d.insert(Point2::new(certo(q.x), certo(q.y))).ok()?;
+        if numero.insert(h, i).is_some() {
+            return None;
+        }
+        v.push(h);
+    }
+    for &(a, b) in lacos {
+        for i in a..b {
+            let (x, y) = (v[i], v[if i + 1 == b { a } else { i + 1 }]);
+            if !d.can_add_constraint(x, y) {
+                return None;
+            }
+            d.add_constraint(x, y);
+            // Passou por cima de outro ponto: o lado virou dois, e a tampa não casaria.
+            if !d.exists_constraint(x, y) {
+                return None;
+            }
+        }
+    }
+    // De fora para dentro: cada lado preso que se atravessa troca de vez.
+    let mut dentro = vec![None; d.num_all_faces()];
+    let mut fila = VecDeque::from([d.outer_face().fix()]);
+    dentro[d.outer_face().fix().index()] = Some(false);
+    let mut vistas: Vec<Vec<usize>> = vec![vec![]; dentro.len()];
+    let mut presas: Vec<Vec<bool>> = vec![vec![]; dentro.len()];
+    for e in d.directed_edges() {
+        let (f, g) = (e.face().fix().index(), e.rev().face().fix());
+        vistas[f].push(g.index());
+        presas[f].push(e.is_constraint_edge());
+    }
+    let outras: HashMap<usize, _> = d.all_faces().map(|f| (f.fix().index(), f.fix())).collect();
+    while let Some(f) = fila.pop_front() {
+        let eu = dentro[f.index()]?;
+        for (&g, &presa) in vistas[f.index()].iter().zip(&presas[f.index()]) {
+            if dentro[g].is_none() {
+                dentro[g] = Some(eu != presa);
+                fila.push_back(*outras.get(&g)?);
+            }
+        }
+    }
+    let l = d
+        .inner_faces()
+        .filter(|f| dentro[f.fix().index()] == Some(true));
+    Some(l.map(|f| f.vertices().map(|v| numero[&v.fix()])).collect())
 }
 
 /// Se a reta de `b` até `p` sai para dentro do canto `a`-`b`-`c`.

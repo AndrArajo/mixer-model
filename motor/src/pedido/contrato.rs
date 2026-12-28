@@ -1,7 +1,10 @@
 //! O contrato: cada operação declara nome, parâmetros, limites, o que altera e o
 //! que exige. O manual e a conferência saem daqui, nunca de um texto à parte.
 
-use crate::{Cena, Vizinhanca, esquema, onde::Onde, zona::Zona};
+use crate::{
+    Cena, Vizinhanca, camadas::Config, encaixe::Encaixes, esquema, onde::Onde, perfil::Perfil,
+    zona::Zona,
+};
 use glam::DAffine3;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -99,6 +102,28 @@ impl Contrato {
     }
 }
 
+/// Os números de impressão que valem para um pedido. Vêm da configuração, nunca da operação.
+#[derive(Clone, Debug)]
+pub struct Uso {
+    pub perfil: Perfil,
+    pub encaixes: Encaixes,
+}
+
+impl Uso {
+    pub fn novo(config: &Config, perfil: &str) -> Result<Self, String> {
+        Ok(Self {
+            perfil: config.perfil(perfil)?,
+            encaixes: config.encaixes()?,
+        })
+    }
+
+    /// Os de fábrica.
+    pub fn padrao() -> Result<Self, String> {
+        let c = Config::padrao();
+        Self::novo(&c, &c.perfil_padrao())
+    }
+}
+
 /// Uma operação do motor. Os campos dela são os parâmetros do plano.
 pub trait Operacao: DeserializeOwned + JsonSchema + 'static {
     const NOME: &'static str;
@@ -107,6 +132,11 @@ pub trait Operacao: DeserializeOwned + JsonSchema + 'static {
     const ALTERA: &'static [Dado];
     const EXIGE: &'static [Exigencia];
     const MUDANCA_MAX_MM: f64;
+
+    /// Preenche com a configuração o que o pedido não disse.
+    fn configurar(&mut self, _uso: &Uso) -> Result<(), String> {
+        Ok(())
+    }
 
     /// A área que os próprios parâmetros já dizem, se disserem.
     fn zona(&self) -> Option<Zona> {
@@ -163,7 +193,7 @@ impl<O: Operacao> Pronta for O {
     }
 }
 
-type Montar = fn(&Value) -> Result<Box<dyn Pronta>, String>;
+type Montar = fn(&Value, &Uso) -> Result<Box<dyn Pronta>, String>;
 
 /// As operações que um plano pode usar, na ordem em que foram registradas.
 pub struct Registro(Vec<(Contrato, Montar)>);
@@ -219,9 +249,10 @@ impl Registro {
             mudanca_max_mm: O::MUDANCA_MAX_MM,
             parametros,
         };
-        let montar: Montar = |v| match serde_json::from_value::<O>(v.clone()) {
-            Ok(o) => Ok(Box::new(o)),
-            Err(e) => Err(e.to_string()),
+        let montar: Montar = |v, uso| {
+            let mut o: O = serde_json::from_value(v.clone()).map_err(|e| e.to_string())?;
+            o.configurar(uso)?;
+            Ok(Box::new(o))
         };
         self.0.retain(|o| o.0.nome != O::NOME);
         self.0.push((contrato, montar));
@@ -242,12 +273,22 @@ impl Registro {
         self.achar(nome).map(|o| &o.0)
     }
 
-    /// Confere os parâmetros contra o contrato.
+    /// Confere os parâmetros contra o contrato, com os números de fábrica.
     pub fn chamar(&self, nome: &str, parametros: &Value) -> Result<Chamada<'_>, String> {
+        self.chamar_com(nome, parametros, &Uso::padrao()?)
+    }
+
+    /// Confere os parâmetros contra o contrato, com os números de quem configurou.
+    pub fn chamar_com(
+        &self,
+        nome: &str,
+        parametros: &Value,
+        uso: &Uso,
+    ) -> Result<Chamada<'_>, String> {
         let (contrato, montar) = self.achar(nome)?;
         let erro = |e: String| format!("{nome}: {e}");
         esquema::conferir(parametros, &contrato.parametros).map_err(erro)?;
-        let operacao = montar(parametros).map_err(erro)?;
+        let operacao = montar(parametros, uso).map_err(erro)?;
         Ok(Chamada { contrato, operacao })
     }
 }

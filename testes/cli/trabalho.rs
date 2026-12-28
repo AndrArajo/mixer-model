@@ -3,9 +3,10 @@
 use super::{
     agulha, bola, boneco, boneco_de, comum::Pasta, crescer, curta, diz, gravar, mover, recusa,
 };
+use crate::entrega::exportar;
 use crate::trabalho::{
-    aceitar_zona, corrigir, curto, descartar, desfazer, ensaiar, estado, exportar, json_de, medida,
-    novo, olhar, refazer, separar, sessao, travar, versoes,
+    aceitar_zona, corrigir, curto, descartar, desfazer, ensaiar, estado, json_de, medida, novo,
+    olhar, refazer, separar, sessao, travar, versoes,
 };
 use motor::{Cena, arquivos, formas};
 use serde_json::json;

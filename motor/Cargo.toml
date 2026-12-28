@@ -22,6 +22,7 @@ zip.workspace = true
 manifold3d.workspace = true
 meshopt.workspace = true
 faer.workspace = true
+spade.workspace = true
 
 [dev-dependencies]
 lib3mf.workspace = true

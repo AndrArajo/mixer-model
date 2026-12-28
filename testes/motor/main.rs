@@ -9,6 +9,7 @@ mod biblioteca_externa;
 mod blender;
 mod boneco;
 mod busca;
+mod camadas;
 mod caso;
 #[path = "../comum.rs"]
 mod comum;
@@ -43,10 +44,14 @@ mod pele;
 mod pilha;
 mod pintura;
 mod plano;
+
 mod plugin;
+mod poligono;
 mod recibo;
 mod recorte;
 mod refazer;
+mod regras;
+mod repartir;
 mod selecao;
 mod sessao;
 mod solidos;

@@ -2,6 +2,8 @@
 
 mod area;
 mod biblioteca;
+mod config;
+mod entrega;
 mod fechar;
 mod figura;
 mod julgar;
@@ -76,7 +78,7 @@ pub const COMANDOS: &[Comando] = comandos! {
         "versoes NOME", "lista as versões", |a, _| trabalho::versoes(a);
         "estado NOME", "onde o trabalho está e o que falta", |a, _| trabalho::estado(a);
         "descartar NOME/vNN \"motivo\"", "tira uma versão do caminho, sem apagar", |a, _| trabalho::descartar(a);
-        "exportar NOME [--formatos stl,3mf]", "grava os arquivos de impressão", |a, _| trabalho::exportar(a);
+        "exportar NOME [--formatos stl,3mf]", "grava os arquivos de impressão", |a, _| entrega::exportar(a);
     }
     "julgar" {
         "comparar NOME/vNN | A B [--imagem ARQ.png]", "o que mudou de uma para a outra", |a, _| julgar::comparar(a);
@@ -86,6 +88,9 @@ pub const COMANDOS: &[Comando] = comandos! {
         "travar NOME AREA MOTIVO --regiao R", "a área não muda mais sem ordem", |a, _| trabalho::travar(a);
         "aceitar-zona NOME AREA MOTIVO", "libera uma área travada", |a, _| trabalho::aceitar_zona(a);
         "medida NOME [MEDIDA VALOR --fonte F]", "medidas, de onde vieram e se foram confirmadas", |a, _| trabalho::medida(a);
+    }
+    "configurar" {
+        "config [TRECHO] [--trabalho NOME] | conferir", "cada número de impressão que vale e de onde veio", |a, _| config::config(a);
     }
     "saber" {
         "ref [OPERAÇÃO]", "manual das operações", |a, _| saber::referencia(a);
@@ -151,7 +156,9 @@ fn ajuda() -> String {
         }
         let _ = writeln!(t, "  mixer {}\n      {}", c.uso, c.para);
     }
-    t + "mixer --version\n\
+    t + "Em qualquer comando: --config PASTA (perfis.json, encaixes.json, regras.json e plugins/)\n\
+         e --ajustar perfis.fdm.parede_min_mm=1.5. Sem isso vale a pasta mixer/ de onde se roda.\n\
+         mixer --version\n\
          Os arquivos precisam estar dentro da pasta do projeto. Comando sem argumentos mostra o uso dele."
 }
 
@@ -161,6 +168,13 @@ const PECAS_NA_TELA: usize = 7;
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let args = match config::separar(&args) {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("erro: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
     let (args, cima) = match args[..] {
         [ref antes @ .., "--cima", "y"] => (antes, Some(Cima::Y)),
         [ref antes @ .., "--cima", "z"] => (antes, Some(Cima::Z)),

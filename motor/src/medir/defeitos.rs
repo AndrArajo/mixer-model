@@ -351,7 +351,52 @@ impl SomaDeProdutos for DVec3 {
     }
 }
 
+/// Vizinhas de uma face plana inclinada: o arredondamento do arquivo tira cada vértice um
+/// nada do plano, e as duas parecem se cruzar. Só cruzam se dividem área de verdade.
+fn so_arredondamento(a: [DVec3; 3], b: [DVec3; 3]) -> bool {
+    let maior = (a.iter().chain(&b)).fold(0.0_f64, |m, p| m.max(p.abs().max_element()));
+    // O erro de um número de 32 bits, nas três medidas e nas duas pontas.
+    let erro = maior * f64::from(f32::EPSILON) * 3.0;
+    let rente = |t: [DVec3; 3], l: [DVec3; 3]| {
+        let n = (t[1] - t[0]).cross(t[2] - t[0]).normalize_or_zero();
+        n != DVec3::ZERO && l.iter().all(|p| (*p - t[0]).dot(n).abs() <= erro)
+    };
+    if !rente(a, b) || !rente(b, a) {
+        return false;
+    }
+    let n = (a[1] - a[0]).cross(a[2] - a[0]).normalize_or_zero();
+    let sentido = (b[1] - b[0]).cross(b[2] - b[0]).dot(n);
+    // O que sobra de `a` depois de aparar pelos três lados de `b`.
+    let mut sobra = a.to_vec();
+    for k in 0..3 {
+        let (p, q) = (b[k], b[(k + 1) % 3]);
+        let dentro = |x: DVec3| (q - p).cross(x - p).dot(n) * sentido.signum();
+        let mut novo = Vec::with_capacity(sobra.len() + 1);
+        for (i, &x) in sobra.iter().enumerate() {
+            let y = sobra[(i + 1) % sobra.len()];
+            let (dx, dy) = (dentro(x), dentro(y));
+            if dx >= 0.0 {
+                novo.push(x);
+            }
+            if dx * dy < 0.0 {
+                novo.push(x + (y - x) * (dx / (dx - dy)));
+            }
+        }
+        sobra = novo;
+    }
+    let Some(&o) = sobra.first() else { return true };
+    let l = sobra.windows(2).map(|l| (l[0] - o).cross(l[1] - o));
+    let comum = l.sum::<DVec3>().length() / 2.0;
+    let volta = |t: [DVec3; 3]| (0..3).map(|k| t[k].distance(t[(k + 1) % 3])).sum::<f64>();
+    comum <= erro * volta(a).min(volta(b))
+}
+
 fn atravessa(a: [DVec3; 3], ia: [u32; 3], b: [DVec3; 3], ib: [u32; 3]) -> bool {
+    let iguais = ia.iter().filter(|v| ib.contains(v)).count();
+    cruzam(a, ia, b, ib) && (iguais > 1 || !so_arredondamento(a, b))
+}
+
+fn cruzam(a: [DVec3; 3], ia: [u32; 3], b: [DVec3; 3], ib: [u32; 3]) -> bool {
     let em_b = ia.map(|v| ib.contains(&v));
     let em_a = ib.map(|v| ia.contains(&v));
     let iguais = em_b.iter().filter(|x| **x).count();
