@@ -1,6 +1,6 @@
 """A referência do Blender guardada nos testes é a que o script faz hoje.
 
-Quem compara o motor com ela é testes/motor/blender.rs.
+Quem compara o motor com ela é testes/motor/operacoes/blender.rs.
 """
 
 import json
@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[2]
-GUARDADA = RAIZ / "testes/motor/blender.json"
+GUARDADA = RAIZ / "testes/motor/operacoes/blender.json"
 
 
 def diferencas(a, b, onde=""):

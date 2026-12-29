@@ -203,7 +203,7 @@ A lista completa, com os nomes do Blender, está em "Base do Blender" no fim.
 
 **Pronto quando:** cada função bate com o Blender nas formas de teste (até 0,001 mm nas exatas) e os casos reais desta etapa passam.
 
-**Resultado:** 100 formas de teste batem com o Blender, até 0,001 mm nas exatas e 0,05 mm em `seguir_curva`. Nove operações não têm par lá e são conferidas pela própria conta; a lista e o motivo estão em `testes/motor/blender.rs`. Nos casos reais, v01, v05 e v06 da eudes47 e v206, v80 e v156 da sololeving saem iguais às versões antigas (menos de 0,001 mm). Exceções: a v80 e a v156 só passam aceitando parede fina, que o motor antigo não via; a v05 pede o limite contado em triângulos; a v114 é recusada, porque a limpeza dela abria a malha. O texto pronto usa a letra do próprio motor, sem fonte de fora.
+**Resultado:** 100 formas de teste batem com o Blender, até 0,001 mm nas exatas e 0,05 mm em `seguir_curva`. Nove operações não têm par lá e são conferidas pela própria conta; a lista e o motivo estão em `testes/motor/operacoes/blender.rs`. Nos casos reais, v01, v05 e v06 da eudes47 e v206, v80 e v156 da sololeving saem iguais às versões antigas (menos de 0,001 mm). Exceções: a v80 e a v156 só passam aceitando parede fina, que o motor antigo não via; a v05 pede o limite contado em triângulos; a v114 é recusada, porque a limpeza dela abria a malha. O texto pronto usa a letra do próprio motor, sem fonte de fora.
 
 ## Etapa 6: sólidos e conserto (G)
 
@@ -220,7 +220,7 @@ A lista completa, com os nomes do Blender, está em "Base do Blender" no fim.
 
 **Pronto quando:** nenhum caso sai com furo novo, a booleana na eudes47 leva até os 2,1 s medidos com Manifold e a v07 da eudes47, defeituosa, é recusada.
 
-**Resultado:** a booleana na eudes47 leva de 0,4 a 1,3 s, e a v07 é recusada em unir, subtrair e dividir. Dezessete formas de teste batem com o Blender; oito operações não têm par lá, e o motivo está em `testes/motor/blender.rs`. Nenhum caso real sai com furo novo nem com cruzamento novo feito por nós. Contra as versões antigas da sololeving: v52, v69, v183, v208 e v212 a menos de 0,1 mm, v114 a 0,27 e v152 a 0,41 (90 pontos); a v04 da eudes47 a 0,12.
+**Resultado:** a booleana na eudes47 leva de 0,4 a 1,3 s, e a v07 é recusada em unir, subtrair e dividir. Dezessete formas de teste batem com o Blender; oito operações não têm par lá, e o motivo está em `testes/motor/operacoes/blender.rs`. Nenhum caso real sai com furo novo nem com cruzamento novo feito por nós. Contra as versões antigas da sololeving: v52, v69, v183, v208 e v212 a menos de 0,1 mm, v114 a 0,27 e v152 a 0,41 (90 pontos); a v04 da eudes47 a 0,12.
 
 - **Engrossar, sololeving:** na capa (v148) sobram 765 pontos finos, contra 3185 na época; no conserto local (v172), 544 contra 732. Nas pontas (v149) sobram mais, 5986 contra 3710, porque a antiga criou 15 mil cruzamentos para chegar lá.
 - **v114:** continua recusada com a limpeza de 0,005 mm, que abre a malha. Sem essa limpeza, passa e fecha todos os furos.
@@ -377,28 +377,12 @@ Pedido do André de 29/12/2026, depois de usar a `v0.7.0` em 27 versões, 46 pe�
 
 Pedido do André. Só muda de lugar e divide: nada muda no que o motor faz. Começa depois que a parte 1 passar na conferência, e vai num commit só dela.
 
-- [ ] 8.35 Testes em pastas, iguais às do código: `testes/motor/area/`, `testes/motor/operacoes/`, `testes/motor/medir/` e as outras. Hoje são 81 arquivos soltos em `testes/motor`. O que todos usam (boneco, amostras, oficina) vai para `testes/motor/apoio/`, e os scripts do `./dev`, para `testes/scripts/`.
-- [ ] 8.36 O mesmo na `cli`, no código e nos testes, com os comandos separados por assunto.
-- [ ] 8.37 No motor, dividir arquivo que trata de mais de um assunto (olhar primeiro os com mais de 800 linhas) e a pasta `operacoes`, a maior. Só onde ajudar a achar; tamanho sozinho não é motivo. Os nomes públicos do `lib.rs` não mudam.
-- [ ] 8.38 Acertar o que aponta para os lugares antigos: `./dev rapido NOME`, a lista de testes que rodam sozinhos, `testes/mapa.py`, cobertura, `MAPA.md`, `README.md` e `CLAUDE.md` (que também não cita `montagem`, `configuracao` e `fatiador`).
+- [x] 8.35 Testes em pastas, iguais às do código: `testes/motor/area/`, `testes/motor/operacoes/`, `testes/motor/medir/` e as outras. Hoje são 81 arquivos soltos em `testes/motor`. O que todos usam (boneco, amostras, oficina) vai para `testes/motor/apoio/`, e os scripts do `./dev`, para `testes/scripts/`.
+- [x] 8.36 O mesmo na `cli`, no código e nos testes, com os comandos separados por assunto.
+- [x] 8.37 No motor, dividir arquivo que trata de mais de um assunto (olhar primeiro os com mais de 800 linhas) e a pasta `operacoes`, a maior. Só onde ajudar a achar; tamanho sozinho não é motivo. Os nomes públicos do `lib.rs` não mudam.
+- [x] 8.38 Acertar o que aponta para os lugares antigos: `./dev rapido NOME`, a lista de testes que rodam sozinhos, `testes/mapa.py`, cobertura, `MAPA.md`, `README.md` e `CLAUDE.md` (que também não cita `montagem`, `configuracao` e `fatiador`).
 
 **Pronto quando:** a quantidade de testes e de verificações é a mesma de antes, nenhum teste foi afrouxado, o `./dev teste` inteiro passa com a mesma cobertura, o Git mostra os arquivos como movidos, para não perder o histórico, e a saída do `mixer` é igual à de antes nos dois modelos.
-
-### Conferência mais dinâmica, pedida pelo projeto de geometria (B)
-
-Mesmo pedido, depois da arrumação e nesta ordem. Só acrescenta: comando e campo de JSON de hoje não mudam. Se algum precisar mudar, avisar o André antes.
-
-- [ ] 8.46 `mixer conferir-projeto ARQ.json --json SAIDA.json`: peças (STL, material, orientação em graus ou lado da mesa), contrapartes, zonas livres e encaixes (peça, contraparte, tipo, eixo, passo e, opcionais, faixa, alcance e força). Uma saída e um veredito. Cada malha carregada uma vez, contas em paralelo, com limite de memória.
-- [ ] 8.47 Regra por encaixe, sem `--ajustar` com JSON na linha de comando: faixa, alcance e se "frouxo" impede ou avisa (em `livre` e `apoio`, avisa).
-- [ ] 8.48 Motivo com código estável, valor, limite, lugar e texto. Vale também para `impede` e `avisos`, e é o mesmo formato da lista de problemas (8.7).
-- [ ] 8.49 Rosca completa: com eixo e passo, achar a fase do macho ao longo de um passo (centro da maior faixa sem interferência), medir nela e devolver a fase e os fios engajados. Conferir com a M52: fase 0,075 e 4 fios.
-- [ ] 8.50 `montagem` com giro: rosca (gira e avança pelo passo) e baioneta (entra reto e gira).
-- [ ] 8.51 Massa maciça e massa impressa em campos separados. `massa_g` fica como está, e a resposta diz que ela já desconta o preenchimento.
-- [ ] 8.52 Camada por peça: com rosca, usar a camada de rosca do perfil na análise e no arquivo de cuidados.
-- [ ] 8.53 `analisar` e `exportar` direto de um STL, com `--perfil`, `--lado` e `--saida`, sem criar trabalho.
-- [ ] 8.54 `mixer vitrine`, no lugar do Blender: peça de cima, de baixo e meio-corte montado com a contraparte. No corte, cada peça mantém a sua cor. Aceitar vários STL com cor e nome, sem GLB, e poder desligar o rótulo "DIREÇÃO LIVRE".
-
-**Pronto quando (B):** as 27 versões do projeto de geometria são conferidas com `conferir-projeto` e dão o mesmo veredito do validador de lá, ou a diferença está explicada; uma rosca e uma baioneta montam girando, e uma que não encaixa é recusada; as imagens saem sem o Blender; e há versão nova, com notas, pacote linux-x86_64 e soma.
 
 ### Parte 2: escrita curta e arquivo da figura
 
@@ -406,6 +390,8 @@ Mesmo pedido, depois da arrumação e nesta ordem. Só acrescenta: comando e cam
 
 Uma linha diz onde e o quê: `em "braço direito": decimar 50%`. Serve para gente, para o Claude e para a tela. Por baixo é o mesmo plano em JSON: um vira o outro sem perda. Não é linguagem de programação: sem laço nem condição. Quem precisar disso usa um script que gera o plano.
 
+- [ ] 8.69 **Primeiro de todos.** Área em palavras numa figura que teve peças removidas responde "a superfície mudou demais desde que ganhou nome" (visto na arrumação das pastas, 29/12/2026). Reproduzir, virar teste que falha e corrigir: a linguagem depende disso.
+- [ ] 8.70 Teste próprio para o conserto de furo comum, hoje pouco testado (o trecho sozinho ficava com 87% das linhas).
 - [ ] 8.19 Mexer: `em ÁREA onde CONDIÇÃO: VERBO valores`, como `em partes onde parede < 0.8: engrossar ate=1.2`. Aceita vários verbos em ordem, e ou passa tudo ou nada muda.
 - [ ] 8.20 Perguntar: `mostrar nome, parede de partes onde parede < 1.2 até 5`. Responde só as colunas e linhas pedidas e nunca cria versão. Candidata para a resposta: tabela no formato TOON, com os nomes das colunas escritos uma vez só. Na lista de partes das duas figuras deu 30% menos tokens (conta aproximada) que o texto de hoje e 55% menos que o JSON enxuto. Só para o motor responder: para escrever pedido, continua JSON ou linha curta. Decide na 8.25.
 - [ ] 8.21 Travas: a área é obrigatória, e mexer na figura inteira só escrevendo `em tudo`. Área vazia é recusada; se a condição pegar mais do que o esperado, mostra o recibo e pergunta.
@@ -555,6 +541,31 @@ Ponto de partida, na medida de 22 min e 33 s:
 - [ ] 8C.9 Operação lenta é defeito do motor, não do teste: anotar cada uma, como o `cortar_plano` em contorno grande, e acertar as que também atrasam quem usa.
 
 **Pronto quando:** o `./dev teste` inteiro leva até 15 min nesta máquina, ou está escrito o que impede, com número; `./dev rapido NOME` leva até 30 s; nenhum teste ou verificação sumiu; defeitos postos de propósito, um por assunto, continuam sendo pegos; a cobertura não caiu; e a memória de pico não passa de 3 GB.
+
+## Etapa 8D: conferência mais dinâmica, pedida pelo projeto de geometria (B)
+
+Mesmo pedido, nesta ordem. Mudou de lugar a pedido do André (29/12/2026): faz-se depois da linguagem declarativa e antes da etapa 9. Só acrescenta: comando e campo de JSON de hoje não mudam. Se algum precisar mudar, avisar o André antes.
+
+- [ ] 8.46 `mixer conferir-projeto ARQ.json --json SAIDA.json`: peças (STL, material, orientação em graus ou lado da mesa), contrapartes, zonas livres e encaixes (peça, contraparte, tipo, eixo, passo e, opcionais, faixa, alcance e força). Uma saída e um veredito. Cada malha carregada uma vez, contas em paralelo, com limite de memória.
+- [ ] 8.47 Regra por encaixe, sem `--ajustar` com JSON na linha de comando: faixa, alcance e se "frouxo" impede ou avisa (em `livre` e `apoio`, avisa).
+- [ ] 8.48 Motivo com código estável, valor, limite, lugar e texto. Vale também para `impede` e `avisos`, e é o mesmo formato da lista de problemas (8.7).
+- [ ] 8.49 Rosca completa: com eixo e passo, achar a fase do macho ao longo de um passo (centro da maior faixa sem interferência), medir nela e devolver a fase e os fios engajados. Conferir com a M52: fase 0,075 e 4 fios.
+- [ ] 8.50 `montagem` com giro: rosca (gira e avança pelo passo) e baioneta (entra reto e gira).
+- [ ] 8.51 Massa maciça e massa impressa em campos separados. `massa_g` fica como está, e a resposta diz que ela já desconta o preenchimento.
+- [ ] 8.52 Camada por peça: com rosca, usar a camada de rosca do perfil na análise e no arquivo de cuidados.
+- [ ] 8.53 `analisar` e `exportar` direto de um STL, com `--perfil`, `--lado` e `--saida`, sem criar trabalho.
+- [ ] 8.54 `mixer vitrine`, no lugar do Blender: peça de cima, de baixo e meio-corte montado com a contraparte. No corte, cada peça mantém a sua cor. Aceitar vários STL com cor e nome, sem GLB, e poder desligar o rótulo "DIREÇÃO LIVRE".
+
+**Pronto quando (B):** as 27 versões do projeto de geometria são conferidas com `conferir-projeto` e dão o mesmo veredito do validador de lá, ou a diferença está explicada; uma rosca e uma baioneta montam girando, e uma que não encaixa é recusada; as imagens saem sem o Blender; e há versão nova, com notas, pacote linux-x86_64 e soma.
+
+### Ajustes pedidos depois da 0.8.0 (André, 29/12/2026)
+A 0.8.0 passou na conferência do projeto de geometria: 33 versões, 67 peças, 120 encaixes e 203 zonas livres, sem nenhum veredito mudado. Faltam três ajustes. Reproduzir cada caso antes de mudar e transformá-lo em teste que falha; se algum não se reproduzir, parar e mostrar ao André.
+
+- [ ] 8.66 **Defeito: com contato muito pequeno, `analisar` mede o apoio em outra face.** Peça: pé cilíndrico de 5 mm de altura, unido a um cilindro de raio 8 e altura 10 em cima (z de 4,9 a 14,9); lado guardado com `{"op":"mesa","lado":[0,0,-1]}`, perfil PETG. Pé de 2 mm²: apoio de 200,98 mm² (o disco de cima) e impede com "ponta de 26.6 mm² abaixo do apoio". Pé de 5 mm²: 200,98 e "ponta de 43.8 mm²". Pé de 8 mm²: 8,0 e só o aviso de brim, que é o certo. A 0.7.0 já fazia isso. Esperado: o apoio é sempre o plano mais baixo do lado guardado, com a área real e o aviso de brim, que não pode sumir justamente quando o contato é menor.
+- [ ] 8.67 **Lado que não assenta sai como resultado, não como erro.** Esfera de raio 10 (`icosphere`, 3 subdivisões): `corrigir --op mesa` recusa com "só 3.7 mm² planos encostam na mesa guardada" e, sem versão gravada, o resto da análise não roda. Esperado: um jeito de analisar a peça nessa orientação e receber parede, balanço e massa, com `mesa_errada` em `impede`. A recusa do `corrigir` pode continuar sendo o padrão.
+- [ ] 8.68 **Mensagem no limite da faixa.** Hoje sai "folga menor -0.00 mm, mínimo 0" e "folga menor 0.07 mm, mínimo 0.08" (o valor é 0,075). Esperado: casas suficientes para mostrar a diferença, até 4. O veredito não muda: abaixo do mínimo continua recusado.
+
+**Pronto quando (ajustes):** um teste por item, com os números acima; `mixer casos` antes e depois, com o que mudou; nenhum comando nem campo de JSON quebrado (só acrescentar; se precisar mudar, avisar o André antes); versão nova com notas, pacote linux-x86_64 e soma sha256. Ele pediu 0.8.1; se outra versão já tiver saído até lá, usar o número seguinte e dizer a ele.
 
 ## Etapa 9: escultura (G)
 

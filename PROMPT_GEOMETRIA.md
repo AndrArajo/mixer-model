@@ -2,7 +2,7 @@
 
 Copie tudo o que está abaixo da linha e cole numa conversa aberta na pasta do projeto de geometria. Ele troca as contas de malha de lá pelas do Mixer, sem mexer no desenho das peças.
 
-O passo 1 baixa a `v0.8.0`, publicada no GitHub. Quem já instalou a `v0.7.0` só repete o passo 1 e lê as "Mudanças da 0.8.0", no fim.
+O passo 1 baixa a `v0.8.0`. Quem já instalou a `v0.7.0` usa o `PROMPT_GEOMETRIA_0.8.0.md` no lugar deste.
 
 ---
 

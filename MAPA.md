@@ -5,25 +5,39 @@ Gerado por `./dev mapa`; não edite à mão. Ache aqui o arquivo, procure o nome
 
 ## Comandos (`cli/src`)
 
-- `area.rs`: Comandos de área: as partes da figura, os nomes delas e o pedido por descrição. Comandos: `partes`, `etiquetas`, `nomear`, `area`, `dividir`, `juntar`.
-- `biblioteca.rs`: Comando `biblioteca`: guardar uma peça para usar em outros trabalhos. Comandos: `biblioteca`.
-- `config.rs`: Comando `config` e a configuração que vale para todos os outros: a do motor, a da pasta de quem usa, a do trabalho e o que veio na linha de comando. Comandos: `config`.
-- `entrega.rs`: Comando `exportar`: a versão conferida vira arquivo de impressão. Comandos: `exportar`.
-- `fechar.rs`: Comando `fechar-local`: enche o vão ou o furo em volta de um ponto e grava a versão. Comandos: `fechar-local`.
-- `figura.rs`: Abre a figura e guarda a análise dela ao lado do arquivo.
-- `julgar.rs`: Comandos que julgam uma versão: `comparar`, `validar`, `revisar` e `criterio`. Comandos: `comparar`, `validar`, `revisar`, `criterio`.
+- `apoio/config.rs`: Comando `config` e a configuração que vale para todos os outros: a do motor, a da pasta de quem usa, a do trabalho e o que veio na linha de comando. Comandos: `config`.
+- `apoio/figura.rs`: Abre a figura e guarda a análise dela ao lado do arquivo.
+- `apoio/mod.rs`: O que os comandos dividem: a figura aberta, as opções, a configuração e a saída.
+- `apoio/opcoes.rs`: Separa o que veio na linha de comando.
+- `apoio/saida.rs`: Como um comando termina: o que ele diz e o código de saída.
+- `areas/area.rs`: Comandos de área: as partes da figura, os nomes delas e o pedido por descrição. Comandos: `partes`, `etiquetas`, `nomear`, `area`, `dividir`, `juntar`.
+- `areas/mod.rs`: Comandos de área: achar, dar nome e escolher à mão.
+- `areas/regiao.rs`: Comando `regiao`: criar, listar e apagar áreas com nome. Comandos: `regiao`.
+- `areas/selecionar.rs`: Comando `selecionar`: escolher vértices, arestas ou faces à mão e guardar o grupo. Comandos: `selecionar`.
+- `fora/insumos.rs`: Comando `insumos`: o pacote de uma área para um programa de fora. Comandos: `insumos`.
+- `fora/mod.rs`: Comandos para os programas de fora.
+- `fora/plugin.rs`: Comando `plugin`: listar, testar, rodar e cancelar programas de fora. Comandos: `plugin`.
+- `impressao/entrega.rs`: Comando `exportar`: a versão conferida vira arquivo de impressão. Comandos: `exportar`.
+- `impressao/imprimir.rs`: Comandos do que atrapalha a impressão: o diagnóstico, o logo e a primeira camada. Comandos: `imprimir`, `logo`, `primeira`.
+- `impressao/mod.rs`: Comandos de peças e impressão: encaixes, o que atrapalha imprimir e a entrega.
+- `impressao/pecas.rs`: Comandos das peças que se encaixam: a folga entre elas, a montagem, os cortadores, o cupom de teste e a zona livre. Comandos: `pecas-conferir`, `montagem`, `pecas-campo`, `cupom`, `livre`.
 - `main.rs`: Comando `mixer`. Comandos: `info`, `importar`, `casos`.
-- `medir.rs`: Comandos que respondem com números. Comandos: `analisar`, `pre-analisar`, `regiao`, `rugosidade`, `frestas`, `secao`, `degrau`.
-- `opcoes.rs`: Separa o que veio na linha de comando.
-- `pecas.rs`: Comandos das peças que se encaixam: a folga entre elas, a montagem, os cortadores, o cupom de teste, a zona livre, o logo, a primeira camada e o diagnóstico de impressão. Comandos: `pecas-conferir`, `montagem`, `pecas-campo`, `cupom`, `livre`, `imprimir`, `logo`, `primeira`.
-- `pedir.rs`: Comando `pedir`: o nível de cima, com um verbo, a área e os números. Comandos: `pedir`.
-- `plugin.rs`: Comandos `insumos` e `plugin`. Comandos: `insumos`, `plugin`.
-- `problemas.rs`: Comandos `problemas` e `consertar`: a lista do que está errado, com um código para cada coisa, e o conserto que mede de novo e repete. Comandos: `problemas`, `consertar`.
-- `saber.rs`: Comandos que só respondem ou anotam: `ver`, `diario`, `historico`, `decidir`, `ref` e `mapa`. Comandos: `ref`, `decidir`, `mapa`, `ver`, `diario`, `historico`.
-- `saida.rs`: Como um comando termina: o que ele diz e o código de saída.
-- `selecionar.rs`: Comando `selecionar`: escolher vértices, arestas ou faces à mão e guardar o grupo. Comandos: `selecionar`.
-- `trabalho.rs`: Comandos que criam, mudam e entregam versões. Comandos: `novo`, `corrigir`, `ensaiar`, `sessao`, `desfazer`, `refazer`, `versoes`, `estado`, `descartar`, `travar`, `aceitar-zona`, `medida`.
-- `ver.rs`: Comandos de imagem: `render`, `montar`, `ponto` e `regua`. Comandos: `ponto`, `regua`, `render`, `montar`.
+- `olhar/medir.rs`: Comandos que respondem com números. Comandos: `analisar`, `pre-analisar`, `rugosidade`, `frestas`, `secao`, `degrau`.
+- `olhar/mod.rs`: Comandos que medem e mostram a figura, sem mudar nada.
+- `olhar/ver.rs`: Comandos de imagem: `render`, `montar`, `ponto` e `regua`. Comandos: `ponto`, `regua`, `render`, `montar`.
+- `pedidos/fechar.rs`: Comando `fechar-local`: enche o vão ou o furo em volta de um ponto e grava a versão. Comandos: `fechar-local`.
+- `pedidos/mod.rs`: Comandos do nível de cima: pedir, consertar e fechar um vão.
+- `pedidos/pedir.rs`: Comando `pedir`: o nível de cima, com um verbo, a área e os números. Comandos: `pedir`.
+- `pedidos/problemas.rs`: Comandos `problemas` e `consertar`: a lista do que está errado, com um código para cada coisa, e o conserto que mede de novo e repete. Comandos: `problemas`, `consertar`.
+- `saber/diario.rs`: Comandos do que ficou anotado: `diario`, `historico` e `ver`, que mostra um pedaço de um JSON. Comandos: `ver`, `diario`, `historico`.
+- `saber/manual.rs`: Comandos que contam o que o motor sabe fazer: `ref`, `decidir` e `mapa`. Comandos: `ref`, `decidir`, `mapa`.
+- `saber/mod.rs`: Comandos que só respondem ou anotam.
+- `versoes/biblioteca.rs`: Comando `biblioteca`: guardar uma peça para usar em outros trabalhos. Comandos: `biblioteca`.
+- `versoes/combinado.rs`: O que fica combinado num trabalho: área travada, área liberada e medida com origem. Comandos: `travar`, `aceitar-zona`, `medida`.
+- `versoes/julgar.rs`: Comandos que julgam uma versão: `comparar`, `validar`, `revisar` e `criterio`. Comandos: `comparar`, `validar`, `revisar`, `criterio`.
+- `versoes/mod.rs`: Comandos do trabalho: criar, mudar, julgar e combinar o que não muda.
+- `versoes/sessao.rs`: Comandos que mantêm a figura na memória: `sessao`, com vários pedidos seguidos, e `ensaiar`, que compara opções sem criar versão. Comandos: `ensaiar`, `sessao`.
+- `versoes/trabalho.rs`: Comandos que criam, mudam e entregam versões. Comandos: `novo`, `corrigir`, `desfazer`, `refazer`, `versoes`, `estado`, `descartar`.
 
 ## `motor/src/area`
 
@@ -33,15 +47,18 @@ Onde mexer: áreas com nome e o que um pedido pode mudar.
 - `busca.rs`: Acha na figura a área que o pedido descreve.
 - `cor.rs`: Cor como o olho vê, e o nome dela em português.
 - `frase.rs`: O pedido escrito por gente, como `camisa + costas - gola`, vira uma conta de áreas.
+- `grupo.rs`: O grupo guardado de uma seleção: o lugar e o peso de cada canto, compactos no arquivo, e como achá-los de novo na malha.
 - `guia.rs`: Troca a área que uma pessoa descreveu pela superfície dela na figura de agora, e confere o que se esperava.
 - `lado.rs`: Lado é sempre o da figura, que olha para -Y e tem a direita em -X.
+- `leitor.rs`: Lê o pedido escrito, como `camisa + costas - gola`: separa as palavras, conhece os nomes e monta a conta de `frase.rs`.
 - `mapa.rs`: O mapa da figura: as partes em que ela se divide e o nome que alguém deu a elas.
 - `onde.rs`: Onde uma operação age: as faces da área pedida e quanto cada vértice dela acompanha a mudança.
 - `partes.rs`: Divide a superfície em partes, só com conta: casca solta, vinco, afinamento, cor e material.
+- `passo.rs`: A seleção em texto: `caixa:10,10,80,60`, `-borda` ou `crescer:2` viram um passo dela.
 - `pele.rs`: A pele de uma peça: quem encosta em quem e quanto se anda por cima dela.
 - `recibo.rs`: O recibo de uma área: o que ela pegou, em palavras e em números, e se é isso que se esperava.
 - `regiao.rs`: Área com nome.
-- `selecao.rs`: Selecionar à mão: vértices, arestas ou faces, por gesto na imagem ou por critério, e guardar a escolha com nome.
+- `selecao.rs`: Selecionar à mão: vértices, arestas ou faces, por gesto na imagem ou por critério.
 - `terreno.rs`: A figura pronta para se achar área nela.
 - `zona.rs`: A área permitida: onde um plano pode mexer, e o que nele está travado.
 
@@ -144,33 +161,42 @@ Peças que se encaixam: a folga entre elas, o caminho da montagem, o que nada po
 
 As operações do motor, cada uma com o seu contrato.
 
-- `alisar.rs`: Alisar com o sistema de equações: vinco, faixa áspera e a emenda de um tubo no corpo. Operações: `fairing_local`, `emenda_tubo_smin`.
 - `apoio.rs`: Os apoios de quem edita: ponto de referência, direção, eixo da peça, da vista ou da normal, ímã e o desenho da queda.
-- `arrumar.rs`: Arrumar a malha: juntar vértices, colapsar, dissolver, apagar, normais, sobras e furos. Operações: `unir_por_distancia`, `limpar`, `colapsar`, `dissolver`, `apagar`, `normais`, `apagar_cascas_pequenas`, `remover_fragmentos`, `preencher_buracos`.
-- `corte.rs`: Cortar e dividir: plano, faca por linha, subdividir, virar aresta, ligar vértices, rasgar e simetrizar. Operações: `cortar_plano`, `cortar_linha`, `ligar_vertices`, `subdividir`, `virar_aresta`, `rasgar`, `simetrizar`.
-- `criar.rs`: Peça nova a partir de uma forma pronta. Operações: `criar`.
-- `deformar.rs`: Os modificadores de forma: espelho, repetição, subdivisão lisa, imagem em relevo, projeção, gaiola, dobrar, torcer, afunilar e seguir curva. Operações: `espelho`, `repetir`, `subdividir_liso`, `deslocar_por_imagem`, `projetar`, `gaiola`, `torcer`, `afunilar`, `dobrar`, `seguir_curva`.
-- `desencostar.rs`: Superfícies que se tocam na mesma aresta. Operações: `desencostar`.
-- `destacar.rs`: Tirar uma área da figura e fazer dela outra peça, com tampa dos dois lados. Operações: `destacar`.
-- `encaixar.rs`: O encaixe entre peças: pinos soltos ou fixos com o furo deles, face de contato refeita e superfície assentada depois do corte. Operações: `pinos`, `refazer_face_npz`, `assentar_superficie_npz`.
-- `entrada.rs`: O que vem calculado de fora: posições novas, malha nova, casca nova, a escultura feita no Blender e peça de outro arquivo. Operações: `aplicar_posicoes`, `mover_vertices_npz`, `transferir_posicoes_escala`, `substituir_malha_npz`, `inserir_casca_npz`, `apagar_faces_pontos`, `aplicar_escultura`, `trazer`.
-- `escalar.rs`: Aumenta ou diminui a figura, uma peça ou uma área. Operações: `escalar`.
-- `espelhar.rs`: Espelhar uma peça inteira ou copiar o outro lado da figura para uma área. Operações: `espelhar`, `espelhar_regiao`.
-- `furos.rs`: Consertar onde a malha está quebrada: arestas ruins, furos difíceis, tampas ásperas e faces que se atravessam. Operações: `reparar_furos`, `refinar_tampa`, `costurar_npz`, `remendar_local`, `limpar_intersecoes`.
-- `logo.rs`: A imagem do logo gravada direto na peça, com o traço que o bico consegue. Operações: `gravar_logo`.
-- `mover.rs`: Mover, girar, puxar e inflar, na figura, numa peça ou numa área. Operações: `girar`, `puxar`, `inflar`, `transformar`.
-- `parede.rs`: A espessura da peça: engrossar só onde ela é fina e deixar oco com parede certa. Operações: `engrossar`, `casca`.
-- `pecas.rs`: As peças como objetos: duplicar, juntar, separar, arrumar na cena e esconder. Operações: `duplicar`, `juntar`, `separar`, `apagar_peca`, `renomear`, `parentear`, `agrupar`, `mudar_origem`, `aplicar_transformacao`, `alinhar`, `apoiar_no_chao`, `esconder`, `travar_peca`.
+- `de_fora/entrada.rs`: O que vem calculado de fora: posições novas, malha nova, casca nova, a escultura feita no Blender e peça de outro arquivo. Operações: `aplicar_posicoes`, `mover_vertices_npz`, `transferir_posicoes_escala`, `substituir_malha_npz`, `inserir_casca_npz`, `apagar_faces_pontos`, `aplicar_escultura`, `trazer`.
+- `de_fora/logo.rs`: A imagem do logo gravada direto na peça, com o traço que o bico consegue. Operações: `gravar_logo`.
+- `de_fora/mod.rs`: O que vem calculado de fora: malha, escultura, peça de outro arquivo, sólido e imagem de logo.
+- `de_fora/trocas.rs`: A base da figura: fundo plano, logo gravado, e tampa, disco ou peça inteira trocados por um sólido calculado fora. Operações: `achatar_base`, `gravar_npz`, `trocar_base_npz`, `trocar_tampa_npz`, `trocar_peca_npz`.
+- `entre_pecas/destacar.rs`: Tirar uma área da figura e fazer dela outra peça, com tampa dos dois lados. Operações: `destacar`.
+- `entre_pecas/encaixar.rs`: O encaixe entre peças: pinos soltos ou fixos com o furo deles, face de contato refeita e superfície assentada depois do corte. Operações: `pinos`, `refazer_face_npz`, `assentar_superficie_npz`.
+- `entre_pecas/mod.rs`: As peças como objetos: criar outra a partir de uma área, dividir, encaixar e arrumar na cena.
+- `entre_pecas/pecas.rs`: As peças como objetos: duplicar, juntar, separar, arrumar na cena e esconder. Operações: `duplicar`, `juntar`, `separar`, `apagar_peca`, `renomear`, `parentear`, `agrupar`, `mudar_origem`, `aplicar_transformacao`, `alinhar`, `apoiar_no_chao`, `esconder`, `travar_peca`.
+- `entre_pecas/repartir.rs`: Dividir a figura em peças que se encostam: por cortadores, por altura ou passando um pedaço de uma para a outra. Operações: `separar_pecas`, `separar_acima_de_z`, `transferir_volume`, `mesa`.
+- `forma/deformar.rs`: Os modificadores de forma: imagem em relevo, projeção, gaiola, dobrar, torcer, afunilar e seguir curva. Operações: `deslocar_por_imagem`, `projetar`, `gaiola`, `torcer`, `afunilar`, `dobrar`, `seguir_curva`.
+- `forma/escalar.rs`: Aumenta ou diminui a figura, uma peça ou uma área. Operações: `escalar`.
+- `forma/espelhar.rs`: Espelhar uma peça inteira ou copiar o outro lado da figura para uma área. Operações: `espelhar`, `espelhar_regiao`.
+- `forma/mod.rs`: Muda o lugar dos vértices ou repete a peça, sem refazer a malha.
+- `forma/mover.rs`: Mover, girar, puxar e inflar, na figura, numa peça ou numa área. Operações: `girar`, `puxar`, `inflar`, `transformar`.
+- `forma/repetir.rs`: Copiar a peça inteira nela mesma: espelho com costura no meio, fila e roda. Operações: `espelho`, `repetir`.
+- `malha/alisar.rs`: Alisar com o sistema de equações: vinco, faixa áspera e a emenda de um tubo no corpo. Operações: `fairing_local`, `emenda_tubo_smin`.
+- `malha/arrumar.rs`: Arrumar a malha: juntar vértices, tirar o que não presta, colapsar, dissolver, apagar e fechar um furo comum. Operações: `unir_por_distancia`, `limpar`, `colapsar`, `dissolver`, `apagar`, `preencher_buracos`.
+- `malha/corte.rs`: Cortar e dividir: plano, faca por linha, subdividir, virar aresta, ligar vértices, rasgar e simetrizar. Operações: `cortar_plano`, `cortar_linha`, `ligar_vertices`, `subdividir`, `virar_aresta`, `rasgar`, `simetrizar`.
+- `malha/desencostar.rs`: Superfícies que se tocam na mesma aresta. Operações: `desencostar`.
+- `malha/furos.rs`: Consertar onde a malha está quebrada: arestas ruins, furos difíceis, tampas ásperas e faces que se atravessam. Operações: `reparar_furos`, `refinar_tampa`, `costurar_npz`, `remendar_local`, `limpar_intersecoes`.
+- `malha/mod.rs`: Mexe nos triângulos: arrumar, consertar, cortar, alisar e refazer.
+- `malha/normais.rs`: Para onde as faces olham: consertar o lado de cada casca ou inverter a área. Operações: `normais`.
+- `malha/refazer.rs`: Trocar os triângulos sem trocar a forma: refazer a malha por volume e reduzir a conta. Operações: `remesh_voxel`, `decimar`.
+- `malha/sobras.rs`: O que ficou solto na figura: cascas pequenas e fragmentos. Operações: `apagar_cascas_pequenas`, `remover_fragmentos`.
+- `malha/subdividir_liso.rs`: Subdivisão lisa, de Catmull e Clark: mais triângulos e a forma arredondada. Operações: `subdividir_liso`.
+- `malha/superficie.rs`: A pele da peça: suavizar, achatar, sombreado e aresta viva. Operações: `suavizar`, `achatar`, `sombrear`, `aresta_viva`.
 - `pilha.rs`: A pilha de modificadores: operações que valem enquanto estão ligadas, sem mexer na malha guardada. Operações: `modificar`.
-- `refazer.rs`: Trocar os triângulos sem trocar a forma: refazer a malha por volume e reduzir a conta. Operações: `remesh_voxel`, `decimar`.
 - `registro.rs`: A lista das operações do motor, na ordem em que o manual as mostra.
-- `repartir.rs`: Dividir a figura em peças que se encostam: por cortadores, por altura ou passando um pedaço de uma para a outra. Operações: `separar_pecas`, `separar_acima_de_z`, `transferir_volume`, `mesa`.
 - `selecao.rs`: O que as operações de malha escolhem dentro da área: faces planas juntas, arestas com quina e a prova de que nenhuma face virou.
-- `solidos.rs`: As operações de sólido: somar e tirar formas, juntar e descontar peças inteiras, cortar a figura em duas com pino de encaixe e fundir um sólido calculado fora. Operações: `adicionar_forma`, `remover_forma`, `booleana`, `dividir`, `fechar_npz`.
-- `superficie.rs`: A pele da peça: suavizar, achatar, sombreado e aresta viva. Operações: `suavizar`, `achatar`, `sombrear`, `aresta_viva`.
-- `trocas.rs`: A base da figura: fundo plano, logo gravado, e tampa, disco ou peça inteira trocados por um sólido calculado fora. Operações: `achatar_base`, `gravar_npz`, `trocar_base_npz`, `trocar_tampa_npz`, `trocar_peca_npz`.
-- `vao.rs`: Fechar vão estreito e tirar o que é fino demais, pelo volume, e abrir uma fresta. Operações: `fechar_sdf`, `fresta`.
-- `volume.rs`: Criar volume a partir da superfície: extrudar, inserir, chanfrar, dar espessura, ligar bordas, preencher e envoltória. Operações: `extrudar`, `inserir_face`, `chanfrar`, `dar_espessura`, `ligar_bordas`, `preencher`, `envoltoria`.
+- `solido/criar.rs`: Peça nova a partir de uma forma pronta. Operações: `criar`.
+- `solido/mod.rs`: Cria, soma e tira volume: formas prontas, sólidos, parede e vão.
+- `solido/parede.rs`: A espessura da peça: engrossar só onde ela é fina e deixar oco com parede certa. Operações: `engrossar`, `casca`.
+- `solido/solidos.rs`: As operações de sólido: somar e tirar formas, juntar e descontar peças inteiras, cortar a figura em duas com pino de encaixe e fundir um sólido calculado fora. Operações: `adicionar_forma`, `remover_forma`, `booleana`, `dividir`, `fechar_npz`.
+- `solido/vao.rs`: Fechar vão estreito e tirar o que é fino demais, pelo volume, e abrir uma fresta. Operações: `fechar_sdf`, `fresta`.
+- `solido/volume.rs`: Criar volume a partir da superfície: extrudar, inserir, chanfrar, dar espessura, ligar bordas, preencher e envoltória. Operações: `extrudar`, `inserir_face`, `chanfrar`, `dar_espessura`, `ligar_bordas`, `preencher`, `envoltoria`.
 
 ## `motor/src/pedido`
 
@@ -178,8 +204,10 @@ O pedido, do JSON à conferência do que mudou.
 
 - `conferencia.rs`: A conferência que roda depois de cada operação.
 - `contrato.rs`: O contrato: cada operação declara nome, parâmetros, limites, o que altera e o que exige.
+- `diferenca.rs`: O que mudou de uma malha para outra: que pontos saíram do lugar, quanto, e que face de antes é igual a cada uma de depois.
 - `esquema.rs`: Confere um JSON contra o esquema publicado pelo contrato e explica o esquema em português.
 - `plano.rs`: O plano: um pedido em JSON, no mesmo formato do projeto antigo.
+- `simples.rs`: Os oito pedidos simples do motor: consertar, separar, unir, engrossar, alisar, mover, encaixar e preparar.
 - `verbos.rs`: Os pedidos simples, o nível de cima: "engrossar o indicador até 1,6 mm".
 
 ## `motor/src/versoes`
@@ -202,9 +230,36 @@ O trabalho de uma figura: sessão, versões, critério, medidas e entrega.
 
 ## Testes
 
-- `testes`: cobertura, comum, empacotar, entregas, fases, mapa, rapido, teste_mapa, tudo, um_por_processo
-- `testes/motor`: alisar, amostras, arquivos, arrumar, biblioteca_externa, blender, boneco, busca, camada, camadas, caminho, caso, conferencia, consertar, contrato, cor, cortador, corte, criar, cruzar, cuidados, cupom, defeitos, deformar, desencostar, destacar, entrada, entre, entrega, esforco, etiquetas, examinador, ficha, fisica, formas, frase, furos, guia, imagem, impressao, imprimir, insumos, lado, livre, logo, main, malha, mapa, medidas, mover, na_sessao, obra, oficina, parede, partes, pecas, pedir, pele, pilha, pintura, plano, plugin, poligono, presos, primeira, problemas, recibo, recorte, refazer, regras, repartir, selecao, sessao, solidos, superficie, tamanho, terreno, vao, verbos, versoes, volume
-- `testes/cli`: area, comando, config, entrega, fechar, figura, julgar, medir, mod, opcoes, pecas, pedir, plugin, principal, problemas, saber, saida, selecionar, trabalho, ver
+- `testes`: comum
+- `testes/cli`: comando, principal
+- `testes/cli/apoio`: config, figura, opcoes, saida
+- `testes/cli/areas`: area, regiao, selecionar
+- `testes/cli/fora`: insumos, plugin
+- `testes/cli/impressao`: entrega, imprimir, pecas
+- `testes/cli/olhar`: medir, ver
+- `testes/cli/pedidos`: fechar, pedir, problemas
+- `testes/cli/saber`: diario, manual
+- `testes/cli/versoes`: combinado, julgar, sessao, trabalho
 - `testes/conversor`: teste_converter, teste_referencia
+- `testes/fatiador`: teste_fatiar
+- `testes/motor`: main
+- `testes/motor/apoio`: boneco, oficina
+- `testes/motor/area`: amostras, busca, cor, frase, guia, lado, mapa, partes, pele, recibo, selecao, terreno
+- `testes/motor/arquivos`: caso, formatos
+- `testes/motor/configuracao`: camadas, presos
+- `testes/motor/externo`: esforco, examinador, ficha, insumos, plugin
+- `testes/motor/geometria`: biblioteca_externa, cruzar, formas, malha, obra, pintura, poligono, recorte
+- `testes/motor/imagem`: etiquetas, vistas
+- `testes/motor/medir`: camada, defeitos, fisica, impressao, medidas, primeira, regras
+- `testes/motor/montagem`: caminho, cortador, cupom, entre, livre, logo
+- `testes/motor/operacoes`: blender, na_sessao, pilha
+- `testes/motor/operacoes/de_fora`: entrada
+- `testes/motor/operacoes/entre_pecas`: destacar, pecas, repartir
+- `testes/motor/operacoes/forma`: deformar, mover, tamanho
+- `testes/motor/operacoes/malha`: alisar, arrumar, corte, desencostar, furos, refazer, superficie
+- `testes/motor/operacoes/solido`: criar, parede, solidos, vao, volume
+- `testes/motor/pedido`: conferencia, contrato, plano, verbos
+- `testes/motor/versoes`: consertar, cuidados, entrega, imprimir, pedir, problemas, sessao, trabalho
 - `testes/plugins`: teste_inflar, teste_tombar
+- `testes/scripts`: cobertura, empacotar, entregas, fases, mapa, rapido, teste_mapa, tudo, um_por_processo
 - `motor/tests`: casos_reais, edicao_real, fio_real, lista_de_areas, medidas_reais, pecas_reais, pedidos_reais, solidos_reais

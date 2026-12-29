@@ -1,8 +1,13 @@
-//! Selecionar à mão: vértices, arestas ou faces, por gesto na imagem ou por critério, e
-//! guardar a escolha com nome.
+//! Selecionar à mão: vértices, arestas ou faces, por gesto na imagem ou por critério. O passo
+//! escrito está em `passo.rs`, e o grupo guardado, em `grupo.rs`.
+
+pub use super::{
+    grupo::Grupo,
+    passo::{Fora, PASSOS, PorPalavras},
+};
 
 use crate::{
-    Arvore, Camera, Cena, Malha, Vizinhanca,
+    Arvore, Camera, Cena, Vizinhanca,
     area::{onde::Pedaco, regiao::Forma},
     defeitos::Grupos,
     grade::Grade,
@@ -14,7 +19,7 @@ use glam::DVec3;
 use rayon::prelude::*;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::BTreeSet;
 
 /// O que se escolhe.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -37,7 +42,7 @@ impl Modo {
         }
     }
 
-    fn cantos(self) -> usize {
+    pub(super) fn cantos(self) -> usize {
         match self {
             Self::Vertice => 1,
             Self::Aresta => 2,
@@ -63,7 +68,7 @@ pub enum Gesto {
 impl Gesto {
     /// O mesmo gesto, dado em pontos da imagem, nos pontos da câmera da vista em que ele
     /// está.
-    fn na_janela<'t>(&self, t: &'t Tela) -> Result<(&'t Janela, Self), String> {
+    pub(super) fn na_janela<'t>(&self, t: &'t Tela) -> Result<(&'t Janela, Self), String> {
         let mut janela: Option<&Janela> = None;
         let mut leva = |[x, y]: [f64; 2]| -> Result<[f64; 2], String> {
             let fora = format!("{x},{y} não está em nenhuma vista da imagem");
@@ -180,7 +185,7 @@ impl<'a> Mesa<'a> {
     }
 
     /// Escolhe quem passa em `serve(peça, elemento)`.
-    fn quem(&self, serve: impl Fn(usize, usize) -> bool + Sync) -> Escolha {
+    pub(super) fn quem(&self, serve: impl Fn(usize, usize) -> bool + Sync) -> Escolha {
         let l = (0..self.cena.objetos.len()).map(|i| {
             let l = (0..self.quantos(i)).into_par_iter();
             l.map(|e| serve(i, e)).collect()
@@ -703,307 +708,4 @@ pub fn tirar(a: &Escolha, b: &Escolha) -> Escolha {
 
 pub fn cruzar(a: &Escolha, b: &Escolha) -> Escolha {
     juntos(a, b, |a, b| a && b)
-}
-
-/// Um grupo guardado: o lugar e o peso de cada canto de cada elemento. Pelo lugar, e não
-/// pelo número, ele vale enquanto aquele pedaço da malha não mudar.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct Grupo {
-    #[serde(with = "compacto")]
-    pub pontos: Vec<([f32; 3], f32)>,
-}
-
-impl Grupo {
-    /// Junta outro, do mesmo modo. No que os dois têm, vale o peso do novo.
-    pub fn juntar(&mut self, modo: Modo, novo: &Self) {
-        let n = modo.cantos();
-        let chave = |c: &[([f32; 3], f32)]| -> Vec<[u32; 3]> {
-            c.iter().map(|p| p.0.map(f32::to_bits)).collect()
-        };
-        let novos: BTreeSet<_> = novo.pontos.chunks(n).map(chave).collect();
-        let mut l: Vec<_> = (self.pontos.chunks(n))
-            .filter(|c| !novos.contains(&chave(c)))
-            .flatten()
-            .copied()
-            .collect();
-        l.extend(&novo.pontos);
-        self.pontos = l;
-    }
-
-    /// O vértice de cada canto guardado.
-    fn achar(&self, m: &Malha) -> Vec<Option<u32>> {
-        const EM_CIMA: f64 = 0.002;
-        let p: Vec<DVec3> = m
-            .posicoes
-            .iter()
-            .map(|p| DVec3::from(p.map(f64::from)))
-            .collect();
-        let g = Grade::nova(&p, EM_CIMA);
-        let l = self.pontos.par_iter().map(|(q, _)| {
-            let q = DVec3::from(q.map(f64::from));
-            let d = |v: u32| p[v as usize].distance_squared(q);
-            let l = g.perto(q, EM_CIMA);
-            l.min_by(|&a, &b| d(a).total_cmp(&d(b)).then(a.cmp(&b)))
-        });
-        l.collect()
-    }
-
-    pub(crate) fn vertices(&self, m: &Malha) -> Result<Vec<bool>, String> {
-        let l = self.achar(m);
-        let faltam = l.iter().filter(|v| v.is_none()).count();
-        if faltam > 0 {
-            return Err(format!(
-                "a malha mudou onde o grupo estava: {faltam} de {} pontos não existem mais. \
-                 Selecione de novo",
-                l.len()
-            ));
-        }
-        let mut v = vec![false; m.posicoes.len()];
-        l.into_iter().flatten().for_each(|i| v[i as usize] = true);
-        Ok(iguais(m).into_iter().map(|i| v[i as usize]).collect())
-    }
-
-    /// As faces, as arestas e os pesos do grupo nesta malha.
-    pub(crate) fn pedaco(&self, modo: Modo, m: &Malha) -> Pedaco {
-        let l = self.achar(m);
-        let igual = iguais(m);
-        let mut p = Pedaco {
-            faces: vec![false; m.triangulos.len()],
-            vertices: vec![false; m.posicoes.len()],
-            pesos: vec![0.0; m.posicoes.len()],
-            arestas: vec![],
-        };
-        for (v, (_, peso)) in l.iter().zip(&self.pontos) {
-            if let Some(v) = *v {
-                let w = &mut p.pesos[v as usize];
-                *w = w.max(f64::from(*peso));
-                p.vertices[v as usize] = true;
-            }
-        }
-        for v in 0..igual.len() {
-            p.vertices[v] = p.vertices[igual[v] as usize];
-            p.pesos[v] = p.pesos[igual[v] as usize];
-        }
-        let ordem = |mut t: [u32; 3]| {
-            t.sort_unstable();
-            t
-        };
-        match modo {
-            Modo::Vertice => {
-                for (f, t) in p.faces.iter_mut().zip(&m.triangulos) {
-                    *f = t.iter().all(|&v| p.vertices[v as usize]);
-                }
-            }
-            Modo::Aresta => {
-                let pares = l.as_chunks::<2>().0.iter();
-                let quais: BTreeSet<[u32; 2]> =
-                    pares.filter_map(|c| Some(par(c[0]?, c[1]?))).collect();
-                let lados = m.triangulos.iter().flat_map(crate::obra::lados);
-                let e =
-                    |a: &[u32; 2]| quais.contains(&par(igual[a[0] as usize], igual[a[1] as usize]));
-                let achadas: BTreeSet<[u32; 2]> = lados.filter(e).collect();
-                p.arestas = achadas.into_iter().collect();
-            }
-            Modo::Face => {
-                let quais = l.as_chunks::<3>().0.iter();
-                let quais: BTreeSet<[u32; 3]> = quais
-                    .filter_map(|c| Some(ordem([c[0]?, c[1]?, c[2]?])))
-                    .collect();
-                for (f, t) in p.faces.iter_mut().zip(&m.triangulos) {
-                    *f = quais.contains(&ordem(t.map(|v| igual[v as usize])));
-                }
-            }
-        }
-        p
-    }
-}
-
-/// O primeiro vértice no mesmo lugar de cada um. Numa malha com os lados soltos, o grupo
-/// vale para todos os que estão juntos.
-fn iguais(m: &Malha) -> Vec<u32> {
-    let mut primeiro: HashMap<[u32; 3], u32> = HashMap::with_capacity(m.posicoes.len());
-    let l = m.posicoes.iter().zip(0..);
-    // Somar zero junta o -0 com o 0.
-    l.map(|(p, i)| *primeiro.entry(p.map(|c| (c + 0.0).to_bits())).or_insert(i))
-        .collect()
-}
-
-/// Um grupo tem muitos pontos; em números de texto ele encheria o `regioes.json`.
-mod compacto {
-    use crate::area::amostras::compacta::{em_bytes, em_letras};
-    use serde::{Deserialize, Deserializer, Serializer, de::Error as _, ser::Error as _};
-
-    type Ponto = ([f32; 3], f32);
-
-    pub fn serialize<S: Serializer>(l: &[Ponto], s: S) -> Result<S::Ok, S::Error> {
-        let b = l
-            .iter()
-            .flat_map(|([x, y, z], w)| [*x, *y, *z, *w])
-            .flat_map(f32::to_le_bytes);
-        let b = zstd::encode_all(&b.collect::<Vec<u8>>()[..], 3).map_err(S::Error::custom)?;
-        s.serialize_str(&em_letras(&b))
-    }
-
-    pub fn deserialize<'d, D: Deserializer<'d>>(d: D) -> Result<Vec<Ponto>, D::Error> {
-        let ruim = || D::Error::custom("os pontos do grupo estão estragados");
-        let b = em_bytes(&String::deserialize(d)?).ok_or_else(ruim)?;
-        let b = zstd::decode_all(&b[..]).map_err(|_| ruim())?;
-        let (l, sobra) = b.as_chunks::<16>();
-        if !sobra.is_empty() {
-            return Err(ruim());
-        }
-        let numero =
-            |a: &[u8; 16], i: usize| f32::from_le_bytes([a[i], a[i + 1], a[i + 2], a[i + 3]]);
-        let l = l
-            .iter()
-            .map(|a| ([numero(a, 0), numero(a, 4), numero(a, 8)], numero(a, 12)));
-        Ok(l.collect())
-    }
-}
-
-/// Quem acha os vértices de uma área em palavras.
-pub type PorPalavras<'a> = &'a dyn Fn(&str) -> Result<Vec<Vec<bool>>, String>;
-
-/// O que vem de fora da mesa: a imagem do gesto e as áreas com nome.
-pub struct Fora<'a> {
-    pub tela: Option<&'a Tela>,
-    pub atravessar: bool,
-    pub regioes: &'a BTreeMap<String, Regiao>,
-    pub area: PorPalavras<'a>,
-}
-
-/// Os passos que o texto aceita, para a ajuda e para o erro.
-pub const PASSOS: &str = "clique:X,Y caixa:X,Y,X,Y circulo:X,Y,RAIO laco:X,Y;X,Y;X,Y (com --na) \
-     ponto:X,Y,Z tudo peca:NOME borda viva:GRAUS material:NOME cor:#RRGGBB \
-     defeito:ramificada|virada|sem_area area:PEDIDO grupo:NOME; em cima da escolha: ligados \
-     parecidos:normal|tamanho|vizinhos|material espelho:X inverter crescer:N encolher:N. \
-     Um - na frente tira, um & cruza";
-
-impl Mesa<'_> {
-    /// Faz um passo escrito, como `caixa:10,10,80,60`, `-borda` ou `crescer:2`.
-    pub fn passo(&self, agora: &Escolha, texto: &str, fora: &Fora) -> Result<Escolha, String> {
-        let (junta, resto): (fn(&Escolha, &Escolha) -> Escolha, _) = match texto.trim() {
-            t if t.starts_with('-') => (tirar, &t[1..]),
-            t if t.starts_with('&') => (cruzar, &t[1..]),
-            t => (somar, t.strip_prefix('+').unwrap_or(t)),
-        };
-        let (nome, valor) = resto.split_once(':').unwrap_or((resto, ""));
-        let numeros = |de: &str| -> Result<Vec<f64>, String> {
-            let l = de
-                .split(',')
-                .map(|n| n.trim().parse::<f64>().ok().filter(|n| n.is_finite()));
-            let l: Option<Vec<f64>> = l.collect();
-            l.ok_or_else(|| format!("{nome}: esperava números separados por vírgula, veio {de}"))
-        };
-        let um = |padrao: Option<f64>| -> Result<f64, String> {
-            match (valor, padrao) {
-                ("", Some(p)) => Ok(p),
-                _ => match numeros(valor)?[..] {
-                    [n] => Ok(n),
-                    _ => Err(format!("{nome}: esperava um número só, veio {valor}")),
-                },
-            }
-        };
-        let vezes = |f: &dyn Fn(&Escolha) -> Escolha| -> Result<Escolha, String> {
-            let n = um(Some(1.0))?;
-            if !(1.0..=1000.0).contains(&n) || n.fract() != 0.0 {
-                return Err(format!("{nome}: de 1 a 1000 voltas, veio {n}"));
-            }
-            Ok((0..n as usize).fold(agora.clone(), |e, _| f(&e)))
-        };
-        // Estes trocam a escolha inteira; os outros se juntam a ela.
-        match nome {
-            "inverter" => return Ok(inverter(agora)),
-            "crescer" => return vezes(&|e| self.crescer(e)),
-            "encolher" => return vezes(&|e| self.encolher(e)),
-            _ => {}
-        }
-        let gesto = match (nome, valor) {
-            ("clique", v) => Some(match numeros(v)?[..] {
-                [x, y] => Gesto::Clique([x, y]),
-                _ => return Err("clique:X,Y".into()),
-            }),
-            ("caixa", v) => Some(match numeros(v)?[..] {
-                [a, b, c, d] => Gesto::Caixa([[a, b], [c, d]]),
-                _ => return Err("caixa:X,Y,X,Y".into()),
-            }),
-            ("circulo", v) => Some(match numeros(v)?[..] {
-                [x, y, r] if r > 0.0 => Gesto::Circulo([x, y], r),
-                _ => return Err("circulo:X,Y,RAIO".into()),
-            }),
-            ("laco", v) => {
-                let l = v.split(';').map(|p| match numeros(p)?[..] {
-                    [x, y] => Ok([x, y]),
-                    _ => Err("laco:X,Y;X,Y;X,Y".to_owned()),
-                });
-                Some(Gesto::Laco(l.collect::<Result<_, _>>()?))
-            }
-            _ => None,
-        };
-        if let Some(g) = gesto {
-            let t = fora
-                .tela
-                .ok_or(format!("{nome} precisa de --na IMAGEM.png"))?;
-            let (j, g) = g.na_janela(t)?;
-            let novo = self.na_tela(&j.camera, &j.pecas, &g, fora.atravessar)?;
-            return Ok(junta(agora, &novo));
-        }
-        let novo = match nome {
-            "tudo" => self.tudo(),
-            "peca" => {
-                let qual = self.cena.peca(valor)?;
-                self.quem(|i, _| i == qual)
-            }
-            "ponto" => match numeros(valor)?[..] {
-                [x, y, z] => self.no_ponto(DVec3::new(x, y, z))?,
-                _ => return Err("ponto:X,Y,Z".into()),
-            },
-            "borda" => self.bordas(),
-            "viva" => self.vivas(um(Some(30.0))?),
-            "ligados" => self.ligados(agora),
-            "espelho" => self.espelhados(agora, um(Some(0.0))?),
-            "material" => self.do_material(valor)?,
-            "cor" => {
-                let (c, t) = valor.split_once(',').unwrap_or((valor, "0.06"));
-                self.da_cor(cor(c)?, numeros(t)?[0])?
-            }
-            "defeito" => self.com_defeito(match valor {
-                "ramificada" => Defeito::Ramificada,
-                "virada" => Defeito::Virada,
-                "sem_area" => Defeito::SemArea,
-                _ => return Err("defeito: use ramificada, virada ou sem_area".into()),
-            }),
-            "parecidos" => {
-                let (em, t) = valor.split_once(',').unwrap_or((valor, ""));
-                let (em, padrao) = match em {
-                    "normal" => (Parecido::Normal, 1.0),
-                    "tamanho" => (Parecido::Tamanho, 0.05),
-                    "vizinhos" => (Parecido::Vizinhos, 0.0),
-                    "material" => (Parecido::Material, 0.0),
-                    _ => return Err("parecidos: use normal, tamanho, vizinhos ou material".into()),
-                };
-                let folga = if t.is_empty() { padrao } else { numeros(t)?[0] };
-                self.parecidos(agora, em, folga)?
-            }
-            "area" => self.dos_vertices(&(fora.area)(valor)?),
-            "grupo" => {
-                let r = fora.regioes.get(valor).ok_or_else(|| {
-                    let l: Vec<&str> = fora.regioes.keys().map(String::as_str).collect();
-                    format!("não há o grupo {valor}. Existem: {}", l.join(", "))
-                })?;
-                self.do_grupo(r)?
-            }
-            _ => return Err(format!("não conheço o passo {nome}. Use: {PASSOS}")),
-        };
-        Ok(junta(agora, &novo))
-    }
-}
-
-/// `#RRGGBB`.
-fn cor(t: &str) -> Result<[u8; 3], String> {
-    let n = t.trim().strip_prefix('#').filter(|n| n.len() == 6);
-    let n = n.and_then(|n| u32::from_str_radix(n, 16).ok());
-    let [_, r, g, b] = n.ok_or(format!("a cor é #RRGGBB, veio {t}"))?.to_be_bytes();
-    Ok([r, g, b])
 }

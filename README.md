@@ -224,7 +224,7 @@ Todos começam com `./dev mixer`. Com `--help`, o comando mostra como se usa.
 
 ```bash
 ./dev rapido            # durante o trabalho: só o que mudou no Git, sem medir cobertura
-./dev rapido decimar    # só os testes com esse nome
+./dev rapido decimar    # só os testes com esse nome; vale também arquivo ou pasta, como refazer ou area
 ./dev teste             # tudo, uma vez, antes de dizer que terminou
 ```
 
@@ -240,9 +240,9 @@ parte é pulada.
 | Pasta | O que tem |
 |---|---|
 | `motor` | a biblioteca, com o código em pastas por assunto |
-| `cli` | o comando `mixer` |
+| `cli` | o comando `mixer`, também em pastas por assunto |
 | `plugins` | guia e dois exemplos em Python: `inflar`, que muda a forma, e `tombar`, que dá nota |
-| `testes` | testes unitários de tudo |
+| `testes` | testes unitários de tudo, nas mesmas pastas do código; em `scripts`, o que o `./dev` roda por dentro |
 | `motor/tests` | testes com modelos reais |
 | `fatiador` | o PrusaSlicer num contêiner próprio, só para conferir o que o motor exporta |
 | `conversor` | lê `.blend` para criar casos de teste e gera a referência das formas; é o único lugar com Blender |

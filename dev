@@ -17,7 +17,7 @@ ajuda() {
 ./dev fatiar PASTA|ARQUIVO      abre e fatia .stl e .3mf no PrusaSlicer, e reprova se ele avisar algo
 ./dev converter TRABALHO vNN    converte uma versão .blend para casos/versoes
 ./dev converter casos           monta todos os casos de conversor/casos.txt
-./dev referencia                refaz no Blender as formas de teste (testes/motor/blender.json)
+./dev referencia                refaz no Blender as formas de teste (testes/motor/operacoes/blender.json)
 ./dev shell [motor|conversor]   abre um terminal no contêiner
 ./dev mapa                      reescreve o MAPA.md, que diz onde fica cada coisa no código
 ./dev formatar                  arruma a formatação do código
@@ -94,20 +94,20 @@ fatiar() {
   FATIAR=$pasta rodar -T fatiador python3 fatiador/fatiar.py "${args[@]}" </dev/null
 }
 
-mapa() { IMAGINU=$PWD/testes rodar -T -v "$PWD:/projeto" conversor python testes/mapa.py "$@" </dev/null; }
+mapa() { IMAGINU=$PWD/testes rodar -T -v "$PWD:/projeto" conversor python testes/scripts/mapa.py "$@" </dev/null; }
 
 # O gerador do mapa tem os mesmos 90%, e o MAPA.md do projeto precisa estar em dia.
 teste_mapa() {
   IMAGINU=$PWD/testes rodar -T conversor sh -euc '
     export COVERAGE_FILE=/tmp/cobertura
-    python -m coverage run --include="*/testes/mapa.py" testes/teste_mapa.py >/tmp/saida 2>&1 \
+    python -m coverage run --include="*/testes/scripts/mapa.py" testes/scripts/teste_mapa.py >/tmp/saida 2>&1 \
       || { cat /tmp/saida; exit 1; }
     python -m coverage report -m --fail-under=90' </dev/null
   mapa --conferir
 }
 
 # Uma parte do `./dev teste` no contêiner do motor, com a pasta dos tempos.
-no_motor() { rodar -T -v "$TEMPOS:/tempos" -e TEMPOS=/tempos motor sh testes/tudo.sh "$1" </dev/null; }
+no_motor() { rodar -T -v "$TEMPOS:/tempos" -e TEMPOS=/tempos motor sh testes/scripts/tudo.sh "$1" </dev/null; }
 
 # Quais testes unitários o `./dev rapido` roda, um por linha: o teste tem o nome do arquivo
 # que ele prova. Mudou algo que não dá para ligar a um teste, a resposta é `todos`.
@@ -117,13 +117,21 @@ do_que_mudou() {
     case "$a" in
       *.md|dev|.gitignore|compose.yaml|conversor/*|fatiador/*|plugins/*|testes/*.py|testes/*.sh|testes/conversor/*|testes/fatiador/*|testes/plugins/*|motor/tests/*) ;;
       testes/cli/comando.rs) echo todos ;;   # os testes de lá não levam o nome do arquivo
-      motor/src/*.rs|testes/motor/*.rs) com_teste "testes/motor/$n.rs" "$n::" ;;
-      cli/src/*.rs|testes/cli/*.rs) com_teste "testes/cli/$n.rs" "testes::$n::" ;;
+      motor/src/*.rs|testes/motor/*.rs) com_teste testes/motor "$n" ;;
+      cli/src/*.rs|testes/cli/*.rs) com_teste testes/cli "$n" ;;
       *) echo todos ;;
     esac
   done | sort -u
 }
-com_teste() { if grep -qs '#\[test\]' "$1"; then echo "$2"; else echo todos; fi; }
+# O caminho do teste com este nome, em qualquer pasta: `testes/motor/area/cor.rs` é `area::cor::`.
+com_teste() {
+  local f l
+  l=$(find "$1" -name "$2.rs" -exec grep -l '#\[test\]' {} +) || true
+  for f in ${l:-todos}; do
+    f=${f#testes/motor/}; f=${f/#testes\/cli\//testes/}
+    case "$f" in *.rs) f=${f%.rs}/; echo "${f//\//::}" ;; *) echo "$f" ;; esac
+  done
+}
 
 rapido() {
   local quais resto="os outros testes unitários, "
@@ -139,7 +147,7 @@ rapido() {
       echo "== só os testes do que mudou no Git: ${quais[*]}"
     fi
   fi
-  rodar -T motor sh testes/rapido.sh "${quais[@]}" </dev/null
+  rodar -T motor sh testes/scripts/rapido.sh "${quais[@]}" </dev/null
   cat <<T
 == NÃO rodou: ${resto}a medição de 90% das linhas, as provas com as figuras reais,
    os casos, as licenças, o conversor, os plug-ins e o mapa.
@@ -153,7 +161,7 @@ case "$cmd" in
     imagem motor Dockerfile; imagem conversor conversor/Dockerfile
     imagem fatiador fatiador/Dockerfile; bibliotecas
     TEMPOS=$(mktemp -d); trap 'rm -rf "$TEMPOS"' EXIT
-    . testes/fases.sh
+    . testes/scripts/fases.sh
     # O Python gasta pouco: roda ao lado do que também é leve no motor. Pesado, um por vez.
     ( fase "conversor" teste_conversor; fase "plug-ins" teste_plugins; fase "mapa" teste_mapa
       fase "fatiador" teste_fatiador ) \
@@ -174,7 +182,7 @@ case "$cmd" in
   cobertura)
     imagem motor Dockerfile; imagem conversor conversor/Dockerfile; bibliotecas
     teste_conversor; teste_plugins
-    rodar motor sh testes/cobertura.sh tabela ;;
+    rodar motor sh testes/scripts/cobertura.sh tabela ;;
   mixer)
     imagem motor Dockerfile; bibliotecas
     # A pasta de configuração pode ser de outro projeto: ela entra montada.
@@ -207,7 +215,7 @@ case "$cmd" in
     fi ;;
   referencia)
     imagem conversor conversor/Dockerfile
-    novo=testes/motor/blender.json
+    novo=testes/motor/operacoes/blender.json
     IMAGINU=$PWD/testes rodar -T conversor python conversor/referencia_blender.py </dev/null >"$novo.novo" \
       || { rm -f "$novo.novo"; exit 1; }
     mv "$novo.novo" "$novo"; echo "$novo refeito; confira com ./dev teste" ;;
@@ -217,7 +225,7 @@ case "$cmd" in
     rodar "$s" bash ;;
   mapa) imagem conversor conversor/Dockerfile; mapa ;;
   formatar) imagem motor Dockerfile; rodar motor cargo fmt --all ;;
-  empacotar) imagem motor Dockerfile; bibliotecas; rodar motor sh testes/empacotar.sh ;;
+  empacotar) imagem motor Dockerfile; bibliotecas; rodar motor sh testes/scripts/empacotar.sh ;;
   baixar)   imagem motor Dockerfile; MIXER_REDE=bridge rodar motor cargo fetch ;;
   ajuda|-h|--help) ajuda ;;
   *) ajuda; exit 2 ;;

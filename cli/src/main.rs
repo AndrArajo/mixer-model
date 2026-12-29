@@ -1,23 +1,23 @@
 //! Comando `mixer`.
 
-mod area;
-mod biblioteca;
-mod config;
-mod entrega;
-mod fechar;
-mod figura;
-mod julgar;
-mod medir;
-mod opcoes;
-mod pecas;
-mod pedir;
-mod plugin;
-mod problemas;
+mod apoio;
+mod areas;
+mod fora;
+mod impressao;
+mod olhar;
+mod pedidos;
 mod saber;
-mod saida;
-mod selecionar;
-mod trabalho;
-mod ver;
+mod versoes;
+
+// As pastas só organizam: aqui dentro cada arquivo é chamado pelo próprio nome.
+use apoio::{config, figura, opcoes, saida};
+use areas::{area, regiao, selecionar};
+use fora::{insumos, plugin};
+use impressao::{entrega, imprimir, pecas};
+use olhar::{medir, ver};
+use pedidos::{fechar, pedir, problemas};
+use saber::{diario, manual};
+use versoes::{biblioteca, combinado, julgar, sessao, trabalho};
 
 use motor::{
     Cena, Vizinhanca,
@@ -82,9 +82,9 @@ pub const COMANDOS: &[Comando] = comandos! {
         "novo ENTRADA --nome NOME [--altura MM]", "começa um trabalho", trabalho::novo;
         "corrigir NOME PLANO.json | --op JSON", "aplica, confere e grava a versão; --mao traz mudança feita fora", |a, _| trabalho::corrigir(a);
         "fechar-local NOME --centro X,Y,Z --raio MM [--g MM] [--tunel]", "enche o vão ou o furo em volta de um ponto", |a, _| fechar::fechar_local(a);
-        "ensaiar NOME PLANO.json [--variar op.campo=v1,v2]", "compara opções sem criar versão", |a, _| trabalho::ensaiar(a);
+        "ensaiar NOME PLANO.json [--variar op.campo=v1,v2]", "compara opções sem criar versão", |a, _| sessao::ensaiar(a);
         "sessao NOME", "vários comandos seguidos, com a figura na memória", |a, _| {
-            trabalho::sessao(a, io::stdin().lock(), io::stdout()).map(|()| String::new())
+            sessao::sessao(a, io::stdin().lock(), io::stdout()).map(|()| String::new())
         };
         "desfazer NOME", "volta uma versão", |a, _| trabalho::desfazer(a);
         "refazer NOME", "desfaz o desfazer", |a, _| trabalho::refazer(a);
@@ -98,18 +98,18 @@ pub const COMANDOS: &[Comando] = comandos! {
         "validar NOME", "confere a versão inteira e anota no diário", |a, _| julgar::validar(a);
         "revisar NOME [--aprovar NOTA | --reprovar MOTIVO]", "nota de cada regra e a sua decisão", |a, _| julgar::revisar(a);
         "criterio NOME [basico|avancado] [regra=limite]", "o rigor da revisão", |a, _| julgar::criterio(a);
-        "travar NOME AREA MOTIVO --regiao R", "a área não muda mais sem ordem", |a, _| trabalho::travar(a);
-        "aceitar-zona NOME AREA MOTIVO", "libera uma área travada", |a, _| trabalho::aceitar_zona(a);
-        "medida NOME [MEDIDA VALOR --fonte F]", "medidas, de onde vieram e se foram confirmadas", |a, _| trabalho::medida(a);
+        "travar NOME AREA MOTIVO --regiao R", "a área não muda mais sem ordem", |a, _| combinado::travar(a);
+        "aceitar-zona NOME AREA MOTIVO", "libera uma área travada", |a, _| combinado::aceitar_zona(a);
+        "medida NOME [MEDIDA VALOR --fonte F]", "medidas, de onde vieram e se foram confirmadas", |a, _| combinado::medida(a);
     }
     "saber" {
         "config [TRECHO] [--trabalho NOME] | conferir", "cada número de impressão que vale e de onde veio", |a, _| config::config(a);
-        "ref [PEDIDO | OPERAÇÃO]", "manual dos pedidos e das operações", |a, _| saber::referencia(a);
-        "decidir \"problema\"", "qual pedido ou operação serve", |a, _| saber::decidir(a);
-        "mapa [TRECHO]", "o que existe no motor", |a, _| saber::mapa(a);
-        "ver ARQUIVO.json [CAMINHO]", "um pedaço de um JSON", |a, _| saber::ver(a);
-        "diario NOME [TÍTULO TEXTO]", "anotações do trabalho", |a, _| saber::diario(a);
-        "historico NOME [--saida ARQ.jsonl]", "todas as tentativas, para calibrar e treinar", |a, _| saber::historico(a);
+        "ref [PEDIDO | OPERAÇÃO]", "manual dos pedidos e das operações", |a, _| manual::referencia(a);
+        "decidir \"problema\"", "qual pedido ou operação serve", |a, _| manual::decidir(a);
+        "mapa [TRECHO]", "o que existe no motor", |a, _| manual::mapa(a);
+        "ver ARQUIVO.json [CAMINHO]", "um pedaço de um JSON", |a, _| diario::ver(a);
+        "diario NOME [TÍTULO TEXTO]", "anotações do trabalho", |a, _| diario::diario(a);
+        "historico NOME [--saida ARQ.jsonl]", "todas as tentativas, para calibrar e treinar", |a, _| diario::historico(a);
     }
     "áreas" {
         "partes ALVO [NÚMERO]", "divide a figura em partes numeradas e lista", |a, _| area::partes(a);
@@ -127,7 +127,7 @@ pub const COMANDOS: &[Comando] = comandos! {
         };
         "analisar ARQUIVO [--perfil P] [--imagem ARQ.png]", "furos, cascas, parede, balanço e apoio", |a, _| medir::analisar(a);
         "pre-analisar ARQUIVO", "faz a conta e só guarda", |a, _| medir::pre_analisar(a);
-        "regiao ARQUIVO [criar|apagar NOME]", "áreas com nome", |a, _| medir::regiao(a);
+        "regiao ARQUIVO [criar|apagar NOME]", "áreas com nome", |a, _| regiao::regiao(a);
         "rugosidade ARQUIVO --regiao R", "listras, facetado e relevo", |a, _| medir::medir_rugosidade(a);
         "frestas ARQUIVO", "vãos estreitos", |a, _| medir::medir_frestas(a);
         "secao ARQUIVO X,Y,Z EIXO", "área e diâmetro de um corte", |a, _| medir::medir_secao(a);
@@ -141,9 +141,9 @@ pub const COMANDOS: &[Comando] = comandos! {
         "pecas-campo ARQUIVO SAIDA.npz --base \"ÁREA\"", "faz os cortadores que separar_pecas usa", |a, _| pecas::campo(a);
         "cupom SAIDA.3mf | serviu TIPO FOLGA | aguenta DIAMETRO", "teste do encaixe com três folgas numeradas, ou com --z só uma fatia da peça", |a, _| pecas::cupom(a);
         "livre NOME [ZONA --zona JSON --distancia MM]", "espaço que nenhuma operação pode invadir", |a, _| pecas::livre(a);
-        "imprimir NOME | ARQUIVO [--plano ARQ.json]", "o que atrapalha a impressão, onde, e o plano de conserto", |a, _| pecas::imprimir(a);
-        "logo IMAGEM.png --largura MM [--saida ARQ]", "refaz o traço do logo na largura que o bico consegue", |a, _| pecas::logo(a);
-        "primeira ARQUIVO SAIDA.png", "imagem da primeira camada: o que fica aberto e o que o brim tapa", |a, _| pecas::primeira(a);
+        "imprimir NOME | ARQUIVO [--plano ARQ.json]", "o que atrapalha a impressão, onde, e o plano de conserto", |a, _| imprimir::imprimir(a);
+        "logo IMAGEM.png --largura MM [--saida ARQ]", "refaz o traço do logo na largura que o bico consegue", |a, _| imprimir::logo(a);
+        "primeira ARQUIVO SAIDA.png", "imagem da primeira camada: o que fica aberto e o que o brim tapa", |a, _| imprimir::primeira(a);
     }
     "imagem e arquivos" {
         "render ARQUIVO SAIDA.png [opções]", "imagem da figura; sozinho mostra as opções", |a, _| ver::render(a);
@@ -160,7 +160,7 @@ pub const COMANDOS: &[Comando] = comandos! {
         };
     }
     "ia" {
-        "insumos NOME --regiao R | --zona JSON", "pacote de uma área: malha, vistas, mapas e encaixe", |a, _| plugin::insumos(a);
+        "insumos NOME --regiao R | --zona JSON", "pacote de uma área: malha, vistas, mapas e encaixe", |a, _| insumos::insumos(a);
         "plugin listar | testar | rodar | cancelar", "programas de fora, que só propõem", |a, _| plugin::plugin(a);
     }
 };

@@ -1,32 +1,24 @@
 //! As operações do motor, cada uma com o seu contrato.
 
-mod alisar;
 mod apoio;
-mod arrumar;
-mod corte;
-mod criar;
-mod deformar;
-mod desencostar;
-mod destacar;
-mod encaixar;
-mod entrada;
-mod escalar;
-mod espelhar;
-mod furos;
-mod logo;
-mod mover;
-mod parede;
-mod pecas;
+mod de_fora;
+mod entre_pecas;
+mod forma;
+mod malha;
 mod pilha;
-mod refazer;
 mod registro;
-mod repartir;
 mod selecao;
-mod solidos;
-mod superficie;
-mod trocas;
-mod vao;
-mod volume;
+mod solido;
+
+// As pastas só organizam: aqui dentro cada arquivo é chamado pelo próprio nome.
+use de_fora::{entrada, logo, trocas};
+use entre_pecas::{destacar, encaixar, pecas, repartir};
+use forma::{deformar, escalar, espelhar, mover, repetir};
+use malha::{
+    alisar, arrumar, corte, desencostar, furos, normais, refazer, sobras, subdividir_liso,
+    superficie,
+};
+use solido::{criar, parede, solidos, vao, volume};
 
 pub(crate) use apoio::na_reta;
 pub use apoio::{Direcao, Ima, Orientacao, Plano, Ponto};

@@ -1,26 +1,17 @@
 //! Testes unitários dos comandos, chamados direto, sem abrir outro programa.
 //! `comando.rs` é à parte: ele roda o `mixer` de verdade.
 
-mod area;
+mod apoio;
+mod areas;
 #[path = "../comum.rs"]
 mod comum;
-mod config;
-mod entrega;
-mod fechar;
-mod figura;
-mod julgar;
-mod medir;
-mod opcoes;
-mod pecas;
-mod pedir;
-mod plugin;
+mod fora;
+mod impressao;
+mod olhar;
+mod pedidos;
 mod principal;
-mod problemas;
 mod saber;
-mod saida;
-mod selecionar;
-mod trabalho;
-mod ver;
+mod versoes;
 
 use comum::Pasta;
 use motor::{Cena, Malha, Objeto, arquivos, formas};

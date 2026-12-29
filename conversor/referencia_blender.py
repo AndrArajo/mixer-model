@@ -1,6 +1,6 @@
 """Roda no Blender, em formas simples, o mesmo que o motor faz, e escreve o resultado.
 
-O motor é comparado com isto em testes/motor/blender.rs. Só usa a API pública do Blender;
+O motor é comparado com isto em testes/motor/operacoes/blender.rs. Só usa a API pública do Blender;
 nada do código dele é copiado. Uso: ./dev referencia
 """
 
