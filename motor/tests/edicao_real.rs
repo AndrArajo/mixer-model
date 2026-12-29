@@ -317,6 +317,7 @@ fn tudo_em_palavras_e_a_figura_inteira() {
         let guia = Guia {
             regioes: Regioes::new(),
             mapa: Some(p.mapa.clone()),
+            ..Guia::default()
         };
         let a = guia
             .achar(&Zona::Area("tudo".into()), &[], &p.posta)

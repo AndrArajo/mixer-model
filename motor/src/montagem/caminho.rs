@@ -45,13 +45,15 @@ impl Saida {
     }
 }
 
-/// Os pontos de uma peça que podem bater, um nada para dentro dela: encostar não é bater.
-struct Movel {
+/// Uma peça pronta para andar: a busca dela e os pontos que podem bater, um nada para
+/// dentro dela, porque encostar não é bater.
+struct Movel<'a> {
+    arvore: Arvore<'a>,
     pontos: Vec<Amostra>,
 }
 
-impl Movel {
-    fn nova(m: &Malha, c: &Conferir) -> Self {
+impl<'a> Movel<'a> {
+    fn nova(m: &'a Malha, c: &Conferir) -> Self {
         let a = Arvore::nova(m);
         // Peça enorme não enche a memória: os pontos ficam mais longe um do outro.
         let area = m.medir().area;
@@ -60,7 +62,10 @@ impl Movel {
             p: a.p - a.n * c.encosta_mm,
             ..a
         };
-        let mut pontos: Vec<Amostra> = amostras(&a, passo, |_| true).into_iter().map(entra).collect();
+        let mut pontos: Vec<Amostra> = amostras(&a, passo, |_| true)
+            .into_iter()
+            .map(entra)
+            .collect();
         // Os cantos também: é por eles que uma ponta bate.
         let mut normal = vec![DVec3::ZERO; m.posicoes.len()];
         for (f, t) in m.triangulos.iter().enumerate() {
@@ -72,15 +77,26 @@ impl Movel {
             let p = DVec3::from(p.map(f64::from));
             Some(entra(Amostra { p, n, area: 0.0 }))
         }));
-        Self { pontos }
+        Self { arvore: a, pontos }
+    }
+
+    /// De quantos em quantos pontos se olha para descartar um caminho ruim depressa.
+    fn salto(&self) -> usize {
+        (self.pontos.len() / 20_000).max(1)
     }
 
     /// O primeiro lugar em que estes pontos, saindo de `de` e andando `passo`, entram na
-    /// outra peça.
-    fn bate(&self, de: DVec3, passo: DVec3, outra: &Arvore) -> Option<(f64, DVec3, f64)> {
+    /// outra peça. Olha um ponto a cada `salto`.
+    fn bate(
+        &self,
+        de: DVec3,
+        passo: DVec3,
+        outra: &Arvore,
+        salto: usize,
+    ) -> Option<(f64, DVec3, f64)> {
         let mm = passo.length();
         let d = passo / mm;
-        let l = self.pontos.par_iter().filter_map(|a| {
+        let l = self.pontos.par_iter().step_by(salto).filter_map(|a| {
             let p = a.p + de;
             // Só a entrada conta: quem já está num vão da outra sai dele sem furar nada.
             let b = outra.raio(p, d, mm).filter(|b| b.normal.dot(d) < -1e-6)?;
@@ -90,8 +106,11 @@ impl Movel {
         let area = l.iter().map(|x| x.2).sum();
         let primeira = l.into_iter().min_by(|a, b| {
             let ponto = |p: DVec3| (p.x, p.y, p.z);
-            a.0.total_cmp(&b.0)
-                .then_with(|| ponto(a.1).partial_cmp(&ponto(b.1)).unwrap_or(std::cmp::Ordering::Equal))
+            a.0.total_cmp(&b.0).then_with(|| {
+                ponto(a.1)
+                    .partial_cmp(&ponto(b.1))
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
         })?;
         Some((primeira.0, primeira.1, area))
     }
@@ -121,61 +140,63 @@ fn tentativas(eixo: DVec3) -> Vec<DVec3> {
     unicas
 }
 
-/// Tira a peça `i` do lugar pelo `caminho`, com as `outras` paradas. Sem caminho, procura
-/// uma reta que sirva, começando por `eixo`.
-pub fn sair(
-    cena: &Cena,
-    i: usize,
-    outras: &[usize],
+/// As peças de uma figura, prontas uma vez só para todos os caminhos.
+struct Patio<'a> {
+    nomes: Vec<&'a str>,
+    moveis: Vec<Option<Movel<'a>>>,
     eixo: DVec3,
-    caminho: Option<&[DVec3]>,
-    c: &Conferir,
-) -> Result<Saida, String> {
-    let eixo = eixo.try_normalize().ok_or("o eixo da montagem é nulo")?;
-    if caminho.is_some_and(|l| l.is_empty() || l.iter().any(|p| p.length() < 1e-6)) {
-        return Err("o caminho precisa de trechos com algum tamanho".into());
+}
+
+impl<'a> Patio<'a> {
+    fn novo(
+        cena: &'a Cena,
+        malhas: &'a [Option<Malha>],
+        eixo: DVec3,
+        c: &Conferir,
+    ) -> Result<Self, String> {
+        let eixo = eixo.try_normalize().ok_or("o eixo da montagem é nulo")?;
+        let movel = |m: &'a Option<Malha>| m.as_ref().map(|m| Movel::nova(m, c));
+        Ok(Self {
+            nomes: cena.objetos.iter().map(|o| o.nome.as_str()).collect(),
+            moveis: malhas.iter().map(movel).collect(),
+            eixo,
+        })
     }
-    let minha = cena.malha_no_lugar(i);
-    let paradas: Vec<(usize, Malha)> = (outras.iter())
-        .filter(|&&k| k != i)
-        .map(|&k| (k, cena.malha_no_lugar(k)))
-        .collect();
-    let nome = cena.objetos[i].nome.clone();
-    if paradas.is_empty() {
-        return Ok(Saida { peca: nome, caminho: vec![], sai: true, batidas: vec![] });
+
+    fn movel(&self, i: usize) -> Result<&Movel<'a>, String> {
+        let m = self.moveis.get(i).and_then(Option::as_ref);
+        m.ok_or_else(|| format!("a peça {i} não está na montagem"))
     }
-    let arvore = Arvore::nova(&minha);
-    let movel = Movel::nova(&minha, c);
-    let paradas: Vec<(usize, Arvore, Movel)> = (paradas.iter())
-        .map(|(k, m)| (*k, Arvore::nova(m), Movel::nova(m, c)))
-        .collect();
-    // Até uma peça ficar toda fora da caixa da outra.
-    let tamanho = |m: &Malha| {
-        let m = m.medir();
-        [DVec3::from(m.minimo), DVec3::from(m.maximo)]
-    };
-    let todas = paradas.iter().map(|p| tamanho(p.1.malha()));
-    let todas = todas.reduce(|a, b| [a[0].min(b[0]), a[1].max(b[1])]);
-    let [a, b] = todas.unwrap_or_default();
-    let [p, q] = tamanho(&minha);
-    let longe = (a.min(p)).distance(b.max(q)) + 1.0;
-    // A maior batida de cada peça ao longo de um caminho; `Ok` se não há nenhuma.
-    let andar = |l: &[DVec3]| -> Result<(), Vec<Batida>> {
+
+    /// A primeira batida em cada peça parada ao longo do caminho; `Ok` se não há nenhuma.
+    /// Com `rapido`, só parte dos pontos é olhada: serve para descartar, e não para aceitar.
+    fn andar(
+        &self,
+        i: usize,
+        paradas: &[usize],
+        l: &[DVec3],
+        rapido: bool,
+    ) -> Result<(), Vec<Batida>> {
+        let Ok(minha) = self.movel(i) else {
+            return Ok(());
+        };
+        let salto = |m: &Movel| if rapido { m.salto() } else { 1 };
         let (mut de, mut andou) = (DVec3::ZERO, 0.0);
         for &passo in l {
             let mut batidas = Vec::new();
-            for (k, dela, pontos) in &paradas {
-                let a = movel.bate(de, passo, dela);
+            for &k in paradas {
+                let Ok(dela) = self.movel(k) else { continue };
+                let a = minha.bate(de, passo, &dela.arvore, salto(minha));
                 // A outra andando ao contrário: assim uma ponta dela também acha a minha face.
-                let b = pontos.bate(-de, -passo, &arvore);
+                let b = dela.bate(-de, -passo, &minha.arvore, salto(dela));
                 let area = a.map_or(0.0, |x| x.2).max(b.map_or(0.0, |x| x.2));
                 let b = b.map(|(t, p, area)| (t, p + de + passo.normalize() * t, area));
-                let Some((t, p, _)) = [a, b].into_iter().flatten().min_by(|a, b| a.0.total_cmp(&b.0))
-                else {
+                let primeira = [a, b].into_iter().flatten();
+                let Some((t, p, _)) = primeira.min_by(|a, b| a.0.total_cmp(&b.0)) else {
                     continue;
                 };
                 batidas.push(Batida {
-                    em: cena.objetos[*k].nome.clone(),
+                    em: self.nomes[k].into(),
                     andou_mm: andou + t,
                     ponto: p.to_array(),
                     area_mm2: area,
@@ -189,35 +210,76 @@ pub fn sair(
             andou += passo.length();
         }
         Ok(())
-    };
-    let lista: Vec<Vec<DVec3>> = match caminho {
-        Some(l) => vec![l.to_vec()],
-        None => tentativas(eixo).into_iter().map(|d| vec![d * longe]).collect(),
-    };
-    let mut melhor: Vec<Batida> = Vec::new();
-    for l in lista {
-        match andar(&l) {
-            Ok(()) => {
-                return Ok(Saida {
-                    peca: nome,
-                    caminho: l.iter().map(DVec3::to_array).collect(),
-                    sai: true,
-                    batidas: vec![],
-                });
-            }
-            Err(b) => {
-                if melhor.first().is_none_or(|m| b[0].andou_mm > m.andou_mm) {
-                    melhor = b;
+    }
+
+    fn sair(&self, i: usize, outras: &[usize], caminho: Option<&[DVec3]>) -> Result<Saida, String> {
+        if caminho.is_some_and(|l| l.is_empty() || l.iter().any(|p| p.length() < 1e-6)) {
+            return Err("o caminho precisa de trechos com algum tamanho".into());
+        }
+        let paradas: Vec<usize> = outras.iter().copied().filter(|&k| k != i).collect();
+        let fim = |caminho: Vec<[f64; 3]>, batidas: Vec<Batida>| Saida {
+            peca: self.nomes[i].into(),
+            sai: batidas.is_empty(),
+            caminho,
+            batidas,
+        };
+        let em_lista = |l: &[DVec3]| l.iter().map(DVec3::to_array).collect::<Vec<_>>();
+        if paradas.is_empty() {
+            return Ok(fim(vec![], vec![]));
+        }
+        if let Some(l) = caminho {
+            return Ok(match self.andar(i, &paradas, l, false) {
+                Ok(()) => fim(em_lista(l), vec![]),
+                Err(b) => fim(vec![], b),
+            });
+        }
+        // Até uma peça ficar toda fora da caixa da outra.
+        let mut caixa = [DVec3::INFINITY, DVec3::NEG_INFINITY];
+        for &k in paradas.iter().chain([&i]) {
+            let m = self.movel(k)?.arvore.malha().medir();
+            caixa = [caixa[0].min(m.minimo.into()), caixa[1].max(m.maximo.into())];
+        }
+        let longe = caixa[0].distance(caixa[1]) + 1.0;
+        let mut melhor: Option<(f64, Vec<Batida>, DVec3)> = None;
+        let retas = tentativas(self.eixo).into_iter().map(|d| d * longe);
+        for d in retas {
+            let rapida = self.andar(i, &paradas, &[d], true);
+            match rapida.and_then(|()| self.andar(i, &paradas, &[d], false)) {
+                Ok(()) => return Ok(fim(em_lista(&[d]), vec![])),
+                Err(b) => {
+                    if melhor.as_ref().is_none_or(|m| b[0].andou_mm > m.0) {
+                        melhor = Some((b[0].andou_mm, b, d));
+                    }
                 }
             }
         }
+        // A que mais andou, agora com todos os pontos: é esse o lugar que se mostra.
+        let batidas = melhor.map_or(vec![], |(_, b, d)| {
+            self.andar(i, &paradas, &[d], false).err().unwrap_or(b)
+        });
+        Ok(fim(vec![], batidas))
     }
-    Ok(Saida {
-        peca: nome,
-        caminho: vec![],
-        sai: false,
-        batidas: melhor,
-    })
+}
+
+/// As malhas das peças que entram na montagem, no lugar delas; as outras ficam de fora.
+fn malhas(cena: &Cena, quais: &[usize]) -> Vec<Option<Malha>> {
+    let l = 0..cena.objetos.len();
+    l.map(|i| quais.contains(&i).then(|| cena.malha_no_lugar(i)))
+        .collect()
+}
+
+/// Tira a peça `i` do lugar pelo `caminho`, com as `outras` paradas. Sem caminho, procura
+/// uma reta que sirva, começando por `eixo`.
+pub fn sair(
+    cena: &Cena,
+    i: usize,
+    outras: &[usize],
+    eixo: DVec3,
+    caminho: Option<&[DVec3]>,
+    c: &Conferir,
+) -> Result<Saida, String> {
+    let m = malhas(cena, &[outras, &[i]].concat());
+    Patio::novo(cena, &m, eixo, c)?.sair(i, outras, caminho)
 }
 
 /// Desmonta a figura na ordem contrária à da montagem: cada peça precisa sair com as que
@@ -228,7 +290,43 @@ pub fn montar(
     eixo: DVec3,
     c: &Conferir,
 ) -> Result<Vec<Saida>, String> {
+    let m = malhas(cena, ordem);
+    let p = Patio::novo(cena, &m, eixo, c)?;
     (1..ordem.len())
-        .map(|k| sair(cena, ordem[k], &ordem[..k], eixo, None, c))
+        .map(|k| p.sair(ordem[k], &ordem[..k], None))
         .collect()
+}
+
+/// A desmontagem inteira: tira uma peça por vez, sempre uma que sai com todas as outras
+/// ainda no lugar. Devolve a ordem de montar, e as que ficaram presas umas nas outras.
+/// Tirar uma peça só abre espaço: se há um jeito, este o acha.
+pub fn desmontar(
+    cena: &Cena,
+    pecas: &[usize],
+    eixo: DVec3,
+    c: &Conferir,
+) -> Result<(Vec<Saida>, Vec<Saida>), String> {
+    let m = malhas(cena, pecas);
+    let p = Patio::novo(cena, &m, eixo, c)?;
+    let (mut ficam, mut ordem) = (pecas.to_vec(), Vec::new());
+    while ficam.len() > 1 {
+        let (mut saiu, mut presas) = (None, Vec::new());
+        // As últimas da lista costumam ser as que se põem por último.
+        for k in (0..ficam.len()).rev() {
+            let s = p.sair(ficam[k], &ficam, None)?;
+            if s.sai {
+                saiu = Some((k, s));
+                break;
+            }
+            presas.push(s);
+        }
+        let Some((k, s)) = saiu else {
+            ordem.reverse();
+            return Ok((ordem, presas));
+        };
+        ficam.remove(k);
+        ordem.push(s);
+    }
+    ordem.reverse();
+    Ok((ordem, vec![]))
 }

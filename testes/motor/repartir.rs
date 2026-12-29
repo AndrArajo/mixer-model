@@ -591,6 +591,23 @@ fn pino_que_nao_cabe_e_recusado() {
                 l(json!([{"centro": [0, 0, 10], "eixo": [0, 0, 0]}])),
                 "eixo do pino é nulo",
             ),
+            // Dentro da peça, e não na face do contato: o furo seria uma bolha fechada.
+            (
+                "pinos",
+                pinos(json!({"modo": "fixo",
+                    "lista": [{"centro": [-8, 0, 10]}, {"centro": [8, 0, 11.5]}]})),
+                "a boca do furo",
+            ),
+            (
+                "pinos",
+                pinos(json!({"modo": "fixo", "lista": [{"centro": [0, 0, 11.5]}]})),
+                "a boca do furo",
+            ),
+            (
+                "pinos",
+                l(json!([{"centro": [0, 0, 10], "eixo": [0.2, 0, 1]}])),
+                "a boca do furo",
+            ),
             (
                 "pinos",
                 pinos(json!({"objeto_furo": "base"})),
@@ -628,6 +645,16 @@ fn refazer_a_face_mantem_a_folga() {
     saos(&d);
     assert!((caixa(&d, 0)[1][2] - 13.0).abs() < 1e-4);
     assert!(volume(&d, "corpo") < 18000.0 - 80.0);
+    // Com o lugar do encaixe dito, a conferência não deixa mudar nada fora dele.
+    let mut com = q("A");
+    com["zonas"] = json!([{"centro": [0, 0, 10], "raio": 6}, {"centro": [10, 0, 10], "raio": 4}]);
+    let r = motor::contrato::Registro::default();
+    let l = r.chamar("refazer_face_npz", &com).unwrap();
+    let motor::zona::Zona::Forma(motor::regiao::Forma::Caixa { min, max }) = l.zona().unwrap()
+    else {
+        panic!("as zonas viram uma caixa")
+    };
+    assert_eq!((min, max), ([-6.0, -6.0, 4.0], [14.0, 6.0, 16.0]));
     recusas(
         &c,
         &[
@@ -674,8 +701,8 @@ fn assentar_tira_o_degrau_e_leva_a_vizinha_junto() {
         json!({"arquivo": a, "contra": "b"})
     };
     let d = fazer(&c, "assentar_superficie_npz", &t(&[])).unwrap();
-    for i in 0..2 {
-        let meio = d.objetos[i]
+    for o in &d.objetos[..2] {
+        let meio = o
             .malha
             .posicoes
             .iter()

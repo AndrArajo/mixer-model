@@ -26,95 +26,75 @@ pub struct Medida {
     pub diz: &'static str,
 }
 
-const fn uma(nome: &'static str, diz: &'static str) -> Medida {
-    Medida {
-        nome,
-        pelo_menos: false,
-        por_area: false,
-        no_minimo: None,
-        diz,
-    }
-}
+/// O caso comum: mede a peça inteira, e o limite é o maior valor aceito.
+const UMA: Medida = Medida {
+    nome: "",
+    pelo_menos: false,
+    por_area: false,
+    no_minimo: None,
+    diz: "",
+};
+const IMPEDE: Medida = Medida {
+    no_minimo: Some(Forca::Impede),
+    ..UMA
+};
+const AVISA: Medida = Medida {
+    no_minimo: Some(Forca::Avisa),
+    ..UMA
+};
+const AO_MENOS: Medida = Medida {
+    pelo_menos: true,
+    ..UMA
+};
+const NA_AREA: Medida = Medida {
+    por_area: true,
+    ..UMA
+};
+const MENOR_NA_AREA: Medida = Medida {
+    pelo_menos: true,
+    ..NA_AREA
+};
 
-const fn da_malha(nome: &'static str, forca: Forca, diz: &'static str) -> Medida {
-    Medida {
-        no_minimo: Some(forca),
-        ..uma(nome, diz)
-    }
-}
-
-const fn em_area(nome: &'static str, pelo_menos: bool, diz: &'static str) -> Medida {
-    Medida {
-        pelo_menos,
-        por_area: true,
-        ..uma(nome, diz)
-    }
-}
-
-const fn ao_menos(nome: &'static str, diz: &'static str) -> Medida {
-    Medida {
-        pelo_menos: true,
-        ..uma(nome, diz)
-    }
+/// Cada linha é o tipo da medida, o nome e o que ela diz.
+macro_rules! medidas {
+    ($($tipo:ident $nome:literal $diz:literal;)*) => {
+        [$(Medida { nome: $nome, diz: $diz, ..$tipo }),*]
+    };
 }
 
 /// Todas, na ordem em que o relatório as mostra.
-pub const MEDIDAS: [Medida; 30] = [
-    da_malha("furos", Forca::Impede, "furos na malha"),
-    da_malha(
-        "arestas_ruins",
-        Forca::Impede,
-        "arestas com 3 faces ou mais, ou viradas",
-    ),
-    da_malha(
-        "superficies_encostadas",
-        Forca::Impede,
-        "arestas que ficam ruins quando o STL junta os pontos",
-    ),
-    da_malha("avesso", Forca::Impede, "1 se há casca virada do avesso"),
-    uma("cascas_no_ar", "cascas soltas, fora as declaradas"),
-    uma("paredes_finas", "regiões abaixo da parede mínima do perfil"),
-    uma("mesa_errada", "1 se o lado da mesa guardado não é o apoio"),
-    uma("tomba", "1 se a peça não para em pé"),
-    uma("ponta_abaixo_mm2", "área que desce abaixo do apoio"),
-    uma(
-        "falta_contato_mm2",
-        "quanto falta para o contato mínimo do perfil",
-    ),
-    da_malha(
-        "faces_que_se_cruzam",
-        Forca::Avisa,
-        "faces que se atravessam",
-    ),
-    uma("faces_sem_area", "faces sem área"),
-    uma("farelos", "cascas soltas quase sem volume"),
-    uma("vertices_soltos", "vértices sem face"),
-    uma(
-        "fios_finos",
-        "fios e pontas abaixo do diâmetro mínimo do perfil",
-    ),
-    uma("balanco_pct", "parte da área em balanço"),
-    uma("pontinhos_finos", "pontos isolados de parede fina"),
-    uma("degraus", "camadas à vista numa face grande quase deitada"),
-    uma(
-        "rebaixo_tapado_pct",
-        "parte dos rebaixos da primeira camada que o brim tapa",
-    ),
-    uma(
-        "pinos_fracos",
-        "pinos em pé mais finos do que o encaixe pede",
-    ),
-    em_area("parede_mm", true, "a parede mais fina, sem contar quina"),
-    em_area("fio_mm", true, "o fio ou a ponta mais fina"),
-    em_area("balanco_mm2", false, "área em balanço"),
-    uma("altura_mm", "altura deitada na mesa"),
-    uma("largura_mm", "tamanho em X deitada na mesa"),
-    uma("profundidade_mm", "tamanho em Y deitada na mesa"),
-    uma("volume_mm3", "volume de plástico, se fosse maciça"),
-    uma("massa_g", "massa estimada"),
-    uma("triangulos", "triângulos"),
-    ao_menos("contato_mm2", "área que encosta na mesa"),
-];
+pub const MEDIDAS: [Medida; 30] = medidas! {
+    IMPEDE "furos" "furos na malha";
+    IMPEDE "arestas_ruins" "arestas com 3 faces ou mais, ou viradas";
+    IMPEDE "superficies_encostadas" "arestas que ficam ruins quando o STL junta os pontos";
+    IMPEDE "avesso" "1 se há casca virada do avesso";
+    UMA "cascas_no_ar" "cascas soltas, fora as declaradas";
+    UMA "paredes_finas" "regiões abaixo da parede mínima do perfil";
+    UMA "mesa_errada" "1 se o lado da mesa guardado não é o apoio";
+    UMA "tomba" "1 se a peça não para em pé";
+    UMA "ponta_abaixo_mm2" "área que desce abaixo do apoio";
+    UMA "falta_contato_mm2" "quanto falta para o contato mínimo do perfil";
+    AVISA "faces_que_se_cruzam" "faces que se atravessam";
+    UMA "faces_sem_area" "faces sem área";
+    UMA "farelos" "cascas soltas quase sem volume";
+    UMA "vertices_soltos" "vértices sem face";
+    UMA "fios_finos" "fios e pontas abaixo do diâmetro mínimo do perfil";
+    UMA "balanco_pct" "parte da área em balanço";
+    UMA "pontinhos_finos" "pontos isolados de parede fina";
+    UMA "degraus" "camadas à vista numa face grande quase deitada";
+    UMA "rebaixo_tapado_pct" "parte dos rebaixos da primeira camada que o brim tapa";
+    UMA "pinos_fracos" "pinos em pé mais finos do que o encaixe pede";
+    MENOR_NA_AREA "parede_mm" "a parede mais fina, sem contar quina";
+    MENOR_NA_AREA "fio_mm" "o fio ou a ponta mais fina";
+    NA_AREA "balanco_mm2" "área em balanço";
+    UMA "altura_mm" "altura deitada na mesa";
+    UMA "largura_mm" "tamanho em X deitada na mesa";
+    UMA "profundidade_mm" "tamanho em Y deitada na mesa";
+    UMA "volume_mm3" "volume de plástico, se fosse maciça";
+    UMA "massa_g" "massa estimada";
+    UMA "triangulos" "triângulos";
+    AO_MENOS "contato_mm2" "área que encosta na mesa";
+};
 
 pub fn medida(nome: &str) -> Result<&'static Medida, String> {
     MEDIDAS.iter().find(|m| m.nome == nome).ok_or_else(|| {

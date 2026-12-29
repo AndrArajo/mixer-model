@@ -407,9 +407,15 @@ pub struct Dividir {
     pub nomes: [String; 2],
     /// Pino na segunda peça e furo na primeira, para encaixar depois de impresso.
     pub pino: Option<Pino>,
+    /// Aceitar o corte inclinado de leve, que sai da impressora em degraus.
+    #[serde(default)]
+    pub aceitar_degrau: bool,
     #[serde(skip)]
     #[schemars(skip)]
     medido: Option<Medido>,
+    #[serde(skip)]
+    #[schemars(skip)]
+    limites: [f64; 2],
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -510,6 +516,8 @@ operacao! {
     altera [Dado::Pecas, Dado::Forma, Dado::Triangulos], exige [], ate 500.0;
 
     fn configurar(&mut self, uso: &Uso) -> Result<(), String> {
+        let d = uso.perfil.degrau;
+        self.limites = [d.inclinacao_min_graus, d.inclinacao_max_graus];
         let c = &uso.encaixes.pino;
         let Some(p) = &self.pino else { return Ok(()) };
         self.medido = Some(Medido {
@@ -532,6 +540,7 @@ operacao! {
     fn aplicar(&self, cena: &mut Cena, alvo: &[usize]) -> Result<(), String> {
         let i = uma(alvo)?;
         let n = DVec3::from(self.normal).try_normalize().ok_or("a normal do corte é nula")?;
+        super::trocas::sem_degrau(n, self.limites, self.aceitar_degrau)?;
         let c = DVec3::from(self.ponto);
         if self.nomes[0] == self.nomes[1] || self.nomes.iter().any(|n| n.trim().is_empty()) {
             return Err("as duas peças precisam de nomes diferentes".into());

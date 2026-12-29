@@ -10,6 +10,7 @@ use crate::{
     regiao::{Forma, Regiao, Regioes, Selecao, medir},
 };
 use glam::DVec3;
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
@@ -34,6 +35,18 @@ const EM_CIMA: f64 = 0.01;
 
 const FORMATOS: &str = "\"tudo\", {\"centro\": [x,y,z], \"raio\": r}, \
     {\"caixa\": [[x,y,z],[x,y,z]]}, {\"pontos\": [...], \"dist_mm\": d} {\"regiao\": \"nome\"} ou {\"area\": \"camisa + costas - gola\"}";
+
+impl Serialize for Zona {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        self.em_json().serialize(s)
+    }
+}
+
+impl<'de> Deserialize<'de> for Zona {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Self::ler(&Value::deserialize(d)?).map_err(D::Error::custom)
+    }
+}
 
 impl Zona {
     /// Aceita os formatos dos planos antigos e a forma das regiões.

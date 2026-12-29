@@ -27,8 +27,11 @@ pub enum Insumo {
     Textura,
     Vistas,
     Mapas,
+    /// O corpo de cada peça, para conta de queda e de esforço. Vale para a figura toda.
+    Fisica,
 }
 
+/// As partes que olham para a área escolhida.
 pub const TODOS: [Insumo; 4] = [
     Insumo::Recorte,
     Insumo::Textura,

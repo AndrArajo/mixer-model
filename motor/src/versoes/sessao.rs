@@ -133,7 +133,8 @@ impl Contexto<'_> {
             let nova = julgar(&mut r, op, (&posta, &arranjo), (&atual, &copias), &regras);
             if r.motivos.is_empty() {
                 let l = invadiu(&posta, &nova, &self.guia.livres, &self.guia)?;
-                r.motivos.extend(l.into_iter().map(|m| format!("{op}: {m}")));
+                r.motivos
+                    .extend(l.into_iter().map(|m| format!("{op}: {m}")));
             }
             if !r.motivos.is_empty() {
                 break;
@@ -194,7 +195,8 @@ impl Contexto<'_> {
         );
         if r.motivos.is_empty() {
             let l = invadiu(&posta, &nova, &self.guia.livres, &self.guia)?;
-            r.motivos.extend(l.into_iter().map(|m| format!("{}: {m}", p.nome)));
+            r.motivos
+                .extend(l.into_iter().map(|m| format!("{}: {m}", p.nome)));
         }
         if r.motivos.is_empty() {
             r.cena = Some(p.cena.clone());

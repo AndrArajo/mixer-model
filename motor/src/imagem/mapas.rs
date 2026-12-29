@@ -125,6 +125,21 @@ pub fn cores_de_diferenca(d: &[f32], escala: f64) -> Vec<Cor> {
         .collect()
 }
 
+/// Azul no menor valor, vermelho no maior; roxo onde não veio número.
+pub fn cores_de_valores(l: &[f32], de: f32, ate: f32) -> Vec<Cor> {
+    let faixa = f64::from(ate - de).max(1e-12);
+    let cor = |&v: &f32| {
+        if !v.is_finite() {
+            return ROXO;
+        }
+        let t = f64::from(v - de) / faixa * 4.0;
+        let escala = [AZUL, VERDE, AMARELO, LARANJA, VERMELHO];
+        let k = (t as usize).min(3);
+        mistura(escala[k], escala[k + 1], t - k as f64)
+    };
+    l.iter().map(cor).collect()
+}
+
 pub fn legenda_de_diferenca(escala: f64) -> Legenda {
     vec![
         (VERMELHO, format!("para fora {escala} mm ou mais")),

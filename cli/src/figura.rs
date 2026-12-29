@@ -134,11 +134,12 @@ fn impressao_digital(p: &Path) -> Result<u64, String> {
 }
 
 /// As áreas com nome que ficam ao lado da figura.
-fn guia_de(arquivo: &str) -> Result<Guia, String> {
+pub fn guia_de(arquivo: &str) -> Result<Guia, String> {
     let pasta = Path::new(arquivo).parent().unwrap_or(Path::new(""));
     Ok(Guia {
         regioes: ler_regioes(&arquivo_de_regioes(arquivo, None))?,
         mapa: Mapa::ler(&pasta.join(motor::trabalho::MAPA))?,
+        ..Guia::default()
     })
 }
 

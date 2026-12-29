@@ -58,6 +58,23 @@ impl Guia {
         self.procurar(zona, espera, posta, true)
     }
 
+    /// As faces da área em cada peça da cena. Peça de fora da área vem toda falsa.
+    pub fn faces(&self, zona: &Zona, posta: &Cena) -> Result<Vec<Vec<bool>>, String> {
+        let achada = self.seguir(zona, &[], posta)?;
+        let onde = achada.zona.achar(posta, &self.regioes, 0.0)?.onde(true);
+        let uma = |i: usize| {
+            let n = posta.objetos[i].malha.triangulos.len();
+            let l = onde.pedacos(posta, &[i]).ok();
+            let l = l.and_then(|l| Some(l.into_iter().next()?.1.faces));
+            match l {
+                Some(l) if l.is_empty() => vec![true; n],
+                Some(l) => l,
+                None => vec![false; n],
+            }
+        };
+        Ok((0..posta.objetos.len()).map(uma).collect())
+    }
+
     fn procurar(
         &self,
         zona: &Zona,

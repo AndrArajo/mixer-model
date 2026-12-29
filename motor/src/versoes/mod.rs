@@ -4,6 +4,7 @@ pub mod biblioteca;
 pub mod cuidados;
 pub mod data;
 pub mod exportar;
+pub mod imprimir;
 pub mod medida;
 pub mod revisao;
 pub mod sessao;

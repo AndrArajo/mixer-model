@@ -147,6 +147,7 @@ fn prova(nome: &str, liso: Option<[f64; 3]>) {
                 zona: Zona::Forma(Forma::Esfera { centro, raio: 4.0 }),
                 parametros: json!({"mm": 0.2, "queda_mm": 1.5}),
                 autorizado: Autorizacao::default(),
+                cargas: Default::default(),
             };
             c.propor(&mut s).unwrap_or_else(|e| panic!("{nome}: {e}"))
         };

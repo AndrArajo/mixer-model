@@ -29,3 +29,6 @@ sololeving v206 | apagar_cascas_pequenas
 sololeving v208 | adicionar_forma
 sololeving v209 | área errada
 sololeving v212 | adicionar_forma
+sololeving v215 | pinos em pé: o caso medido na impressora
+sololeving v216 | topo quase deitado e pinos em pé: degraus e pino quebrado na impressão
+sololeving v218 | base reta e pinos soltos: o conserto dos dois

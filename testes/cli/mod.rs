@@ -4,11 +4,14 @@
 mod area;
 #[path = "../comum.rs"]
 mod comum;
+mod config;
+mod entrega;
 mod fechar;
 mod figura;
 mod julgar;
 mod medir;
 mod opcoes;
+mod pecas;
 mod plugin;
 mod principal;
 mod saber;

@@ -330,6 +330,7 @@ fn a_expectativa_segura_a_operacao() {
         let guia = Guia {
             regioes: Regioes::new(),
             mapa: Some(f.mapa.clone()),
+            ..Guia::default()
         };
         let zona = Zona::Area(pede.into());
         let espera = |t: &str| [Expectativa::ler(t).unwrap()];

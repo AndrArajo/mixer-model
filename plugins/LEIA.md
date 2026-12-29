@@ -4,7 +4,8 @@ Um plug-in é um programa à parte, em qualquer linguagem. Ele só propõe: quem
 e aplica é o motor, com a mesma zona, trava e conferência das operações dele. Sem
 esta pasta, o motor funciona igual.
 
-Cada plug-in é uma pasta com `plugin.json` e o programa. Exemplo pronto: `inflar/`.
+Cada plug-in é uma pasta com `plugin.json` e o programa. Exemplos prontos: `inflar/` (muda a forma) e
+`tombar/` (dá nota).
 
 ## Ficha (`plugin.json`)
 
@@ -13,7 +14,7 @@ Cada plug-in é uma pasta com `plugin.json` e o programa. Exemplo pronto: `infla
 | `nome`, `versao`, `licenca`, `descricao` | o nome é o da pasta |
 | `tipo` | `operacao` (muda forma ou cor), `alvo` (diz para onde chegar), `medida` (dá nota) ou `arquivo` (lê ou grava um formato) |
 | `comando` | programa e argumentos; a pasta do pedido vai no fim |
-| `recebe` | `recorte`, `textura`, `vistas`, `mapas` |
+| `recebe` | `recorte`, `textura`, `vistas`, `mapas`, `fisica` |
 | `devolve` | `forma`, `triangulos`, `cor`; vazio nos tipos que não são `operacao` |
 | `usa_gpu`, `custa_dinheiro`, `manda_para_fora` | `true` ou `false`, sem padrão |
 | `tempo_limite_s`, `mudanca_max_mm` | passou, é encerrado ou recusado |
@@ -33,6 +34,18 @@ O que manda o modelo para fora ou custa dinheiro só roda com `--autorizar fora`
    `malha` ou `imagem`, `alvo`, `nota` (com `unidade` e `texto`) ou `arquivo`.
    Se não deu, `{"erro": "por quê"}`.
 
+Quem pede `fisica` recebe também o corpo da figura, e não precisa de zona se só pedir isso:
+
+- `fisica.json`: de cada peça, volume, massa, centro de massa, inércia, contorno do apoio e
+  sentido das camadas; onde as peças se encostam; a figura inteira somada; o material, com
+  a fonte de cada número (sem fonte, vai marcado como estimado). Em mm, g, N e MPa, com a
+  unidade escrita. A malha de cada peça vai em `fisica_00.ply`, `fisica_01.ply`...
+- `cargas.json`: os vértices das áreas de `--fixa`, `--forca` e `--queda`.
+
+O motor não calcula esforço. Um plug-in de `medida` pode devolver, além da nota, `pior`
+(`{"peca", "ponto", "valor"}`) e `valores`, o nome de um arquivo com um número por vértice
+de cada peça (`{"Figura": [0.1, null, ...]}`): o motor confere e pinta o mapa de cor.
+
 Os vértices de `borda`, em `encaixe.json`, não podem se mexer: são a costura com o
 resto da figura.
 
@@ -42,6 +55,8 @@ resto da figura.
 ./dev mixer plugin listar
 ./dev mixer plugin testar inflar
 ./dev mixer plugin rodar inflar NOME --regiao cabeca --parametros '{"mm": 0.4}'
+./dev mixer plugin rodar tombar NOME
+./dev mixer plugin rodar MEU NOME --fixa pes --forca "espada=0,0,-5" --queda "capa=800"
 ./dev mixer plugin cancelar NOME
 ```
 

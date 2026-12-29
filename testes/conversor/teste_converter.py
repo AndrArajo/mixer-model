@@ -87,11 +87,17 @@ class Comandos(Base):
             self.recusa("converter.py lista", *args)
 
     def test_lista_so_o_que_falta(self):
-        self.assertEqual(self.rodar("lista"), "sololeving v215\nboneco v01\nboneco v02\n")
+        self.assertEqual(self.rodar("lista"), "boneco v01\nboneco v02\n")
         # Pronta no formato de hoje sai da lista; em formato antigo, continua.
         self.gravar(self.casos / "versoes/boneco_v01/versao.json", {"formato": 2})
         self.gravar(self.casos / "versoes/boneco_v02/versao.json", {"formato": 1})
-        self.assertEqual(self.rodar("lista"), "sololeving v215\nboneco v02\n")
+        self.assertEqual(self.rodar("lista"), "boneco v02\n")
+
+    def test_as_bases_impressas_estao_nos_casos(self):
+        # A v215 já foi fixa no programa; agora as três vêm do casos.txt de verdade.
+        linhas = FONTE.with_name("casos.txt").read_text().splitlines()
+        casos = {linha.split("|")[0].strip() for linha in linhas}
+        self.assertLessEqual({"sololeving v215", "sololeving v216", "sololeving v218"}, casos)
 
     def test_casos_junta_antes_plano_e_depois(self):
         plano = {"operacoes": [{"op": "reparar_furos", "mascara": "dados/m.npz"},
@@ -116,11 +122,14 @@ class Comandos(Base):
         self.gravar(self.imaginu / "planos/p.json", {"operacoes": [
             {"op": "aplicar_posicoes", "arquivo": "dados/pontos.npz"},
             {"op": "aplicar_posicoes", "arquivo": "dados/falta.npz"},
+            {"op": "trocar_tampa_npz", "arquivo": "dados/tampa.npz"},
             {"op": "limpar", "arquivo": "dados/outro.npz"}]})
         self.gravar(self.imaginu / "dados/pontos.npz", [1, 2])
+        self.gravar(self.imaginu / "dados/tampa.npz", [4])
         self.gravar(self.imaginu / "dados/outro.npz", 3)
         self.rodar("casos")
         self.assertEqual(self.ler("casos/boneco_v02/pontos.npz"), [1, 2])
+        self.assertEqual(self.ler("casos/boneco_v02/tampa.npz"), [4])
         for nome in ("falta.npz", "outro.npz"):
             self.assertFalse((self.casos / "casos/boneco_v02" / nome).exists())
 
@@ -130,11 +139,12 @@ class Comandos(Base):
                  "entrada/sololeving/model.obj", "entrada/sololeving/model.mtl",
                  "entrada/sololeving/diffuse_0.jpg",
                  "trabalho/eudes47/planos/oculos_C.npz",
-                 "trabalho/sololeving/regioes/pontas_impressao.json"]
+                 "trabalho/sololeving/regioes/pontas_impressao.json",
+                 "trabalho/sololeving/pecas/v216_logo70_mascara.png"]
         for n in nomes:
             (pasta / n).parent.mkdir(parents=True, exist_ok=True)
             (pasta / n).write_bytes(n.encode())
-        self.assertIn("7 arquivos copiados", self.rodar("arquivos"))
+        self.assertIn("8 arquivos copiados", self.rodar("arquivos"))
         for n in nomes:
             self.assertEqual((self.casos / "arquivos" / Path(n).name).read_bytes(), n.encode())
 

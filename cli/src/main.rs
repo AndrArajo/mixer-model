@@ -9,6 +9,7 @@ mod figura;
 mod julgar;
 mod medir;
 mod opcoes;
+mod pecas;
 mod plugin;
 mod saber;
 mod selecionar;
@@ -89,10 +90,8 @@ pub const COMANDOS: &[Comando] = comandos! {
         "aceitar-zona NOME AREA MOTIVO", "libera uma área travada", |a, _| trabalho::aceitar_zona(a);
         "medida NOME [MEDIDA VALOR --fonte F]", "medidas, de onde vieram e se foram confirmadas", |a, _| trabalho::medida(a);
     }
-    "configurar" {
-        "config [TRECHO] [--trabalho NOME] | conferir", "cada número de impressão que vale e de onde veio", |a, _| config::config(a);
-    }
     "saber" {
+        "config [TRECHO] [--trabalho NOME] | conferir", "cada número de impressão que vale e de onde veio", |a, _| config::config(a);
         "ref [OPERAÇÃO]", "manual das operações", |a, _| saber::referencia(a);
         "decidir \"problema\"", "qual operação serve", |a, _| saber::decidir(a);
         "mapa [TRECHO]", "o que existe no motor", |a, _| saber::mapa(a);
@@ -123,6 +122,16 @@ pub const COMANDOS: &[Comando] = comandos! {
         "degrau ARQUIVO --regiao R", "salto numa emenda", |a, _| medir::medir_degrau(a);
         "ponto IMAGEM.png X,Y", "posição na figura de um ponto da imagem", |a, _| ver::ponto(a);
         "regua P1 P2 [P3]", "distância, e ângulo no ponto do meio", |a, _| ver::regua(a);
+    }
+    "peças e impressão" {
+        "pecas-conferir ARQUIVO [ARQUIVO] [PEÇA PEÇA] [--tipo T]", "folga, contato e volume dividido entre as peças; recusa apertado e frouxo", |a, _| pecas::conferir_pecas(a);
+        "montagem ARQUIVO [ARQUIVO] [--ordem A,B,C]", "simula cada peça entrando e saindo, e diz onde bate", |a, _| pecas::montagem(a);
+        "pecas-campo ARQUIVO SAIDA.npz --base \"ÁREA\"", "faz os cortadores que separar_pecas usa", |a, _| pecas::campo(a);
+        "cupom SAIDA.3mf | serviu TIPO FOLGA | aguenta DIAMETRO", "teste do encaixe com três folgas numeradas, ou com --z só uma fatia da peça", |a, _| pecas::cupom(a);
+        "livre NOME [ZONA --zona JSON --distancia MM]", "espaço que nenhuma operação pode invadir", |a, _| pecas::livre(a);
+        "imprimir NOME | ARQUIVO [--plano ARQ.json]", "o que atrapalha a impressão, onde, e o plano de conserto", |a, _| pecas::imprimir(a);
+        "logo IMAGEM.png --largura MM [--saida ARQ]", "refaz o traço do logo na largura que o bico consegue", |a, _| pecas::logo(a);
+        "primeira ARQUIVO SAIDA.png", "imagem da primeira camada: o que fica aberto e o que o brim tapa", |a, _| pecas::primeira(a);
     }
     "imagem" {
         "render ARQUIVO SAIDA.png [opções]", "imagem da figura; sozinho mostra as opções", |a, _| ver::render(a);

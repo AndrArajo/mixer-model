@@ -24,16 +24,18 @@ pub use area::{
 };
 pub use arquivos::caso;
 pub use configuracao::{camadas, encaixe, perfil, regra};
-pub use externo::{insumos, plugin};
+pub use externo::{esforco, insumos, plugin};
 pub use geometria::{
     alisamento, campo, cruzar, formas, lascas, obra, pintura, poligono, prontas, recorte, solidos,
     sombra,
 };
 pub use imagem::{desenho, etiquetas, mapas, olhar, tela};
-pub use medir::{analise, camada, defeitos, impressao, primeira, regras, superficie};
+pub use medir::{analise, camada, defeitos, fisica, impressao, primeira, regras, superficie};
 pub use montagem::{caminho, cortador, cupom, entre, livre, logo};
 pub use pedido::{conferencia, contrato, esquema, plano};
-pub use versoes::{biblioteca, cuidados, data, exportar, medida, revisao, sessao, trabalho};
+pub use versoes::{
+    biblioteca, cuidados, data, exportar, imprimir, medida, revisao, sessao, trabalho,
+};
 
 pub use geometria::arvore::{Arvore, Batida, Perto, ponto_no_triangulo};
 pub use geometria::cena::{Cena, Imagem, Material, Mesa, Modificador, Objeto, Sombra};

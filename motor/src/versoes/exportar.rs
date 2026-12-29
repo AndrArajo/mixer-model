@@ -30,6 +30,8 @@ pub struct Entrega<'a> {
     pub autorizado: Autorizacao,
     /// Linhas que vão ao lado do arquivo, para quem fatia.
     pub cuidados: &'a [String],
+    /// Cada peça por si, na mesa, mesmo que nenhuma tenha o lado dela guardado.
+    pub separadas: bool,
 }
 
 /// Grava a versão em `saida/` com a configuração do trabalho. Ver [`entregar`].
@@ -50,6 +52,7 @@ pub fn exportar(
         escritores: &[],
         autorizado: Autorizacao::default(),
         cuidados: &[],
+        separadas: false,
     };
     entregar(t, &e)
 }
@@ -90,10 +93,13 @@ pub fn entregar(t: &mut Trabalho, e: &Entrega) -> Result<Vec<PathBuf>, String> {
     if cena.objetos.is_empty() {
         return Err("nenhuma peça visível para exportar".into());
     }
-    if cena.triangulos() > perfil.triangulos_max {
+    // O fatiador abre cada peça como um objeto: o limite é de cada uma.
+    let grande = |o: &&crate::Objeto| o.malha.triangulos.len() > perfil.triangulos_max;
+    if let Some(o) = cena.objetos.iter().find(grande) {
         return Err(format!(
-            "não exportei: são {} triângulos, e o perfil aceita até {}. Reduza com `decimar`",
-            cena.triangulos(),
+            "não exportei: {} tem {} triângulos, e o perfil aceita até {}. Reduza com `decimar`",
+            o.nome,
+            o.malha.triangulos.len(),
             perfil.triangulos_max
         ));
     }
@@ -103,7 +109,7 @@ pub fn entregar(t: &mut Trabalho, e: &Entrega) -> Result<Vec<PathBuf>, String> {
         let (a, b) = m.fold(vazia, |s, m| (s.0.min(m.minimo[2]), s.1.max(m.maximo[2])));
         (b - a).round()
     };
-    let deitadas = cena.objetos.iter().any(|o| o.mesa.is_some());
+    let deitadas = e.separadas || cena.objetos.iter().any(|o| o.mesa.is_some());
     let mesas = if deitadas {
         na_mesa(&cena, &perfil)?
     } else {

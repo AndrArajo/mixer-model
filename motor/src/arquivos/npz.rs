@@ -1,6 +1,7 @@
 //! Tabelas do NumPy: um `.npy` sozinho ou várias num `.npz`. É assim que conta feita
 //! fora entra no motor.
 
+use crate::Malha;
 use glam::DVec3;
 use std::{collections::BTreeMap, fs::File, io::Read, path::Path};
 
@@ -171,6 +172,20 @@ impl Tabelas {
 }
 
 /// Grava as tabelas num `.npz`, todas com números de 64 bits. Mesmas tabelas, mesmos bytes.
+pub fn da_malha(m: &Malha, pontos: &str, faces: &str) -> BTreeMap<String, Tabela> {
+    let v = m.posicoes.iter().flatten().map(|x| f64::from(*x));
+    let f = m.triangulos.iter().flatten().map(|x| f64::from(*x));
+    let tabela = |n: usize, numeros: Vec<f64>| Tabela {
+        forma: vec![n, 3],
+        numeros,
+    };
+    BTreeMap::from([
+        (pontos.to_owned(), tabela(m.posicoes.len(), v.collect())),
+        (faces.to_owned(), tabela(m.triangulos.len(), f.collect())),
+    ])
+}
+
+/// Várias tabelas num `.npz`.
 pub fn gravar(arquivo: &Path, tabelas: &BTreeMap<String, Tabela>) -> Result<(), String> {
     use std::io::Write;
     let erro = |e: &dyn std::fmt::Display| format!("{}: {e}", arquivo.display());
@@ -188,12 +203,17 @@ pub fn gravar(arquivo: &Path, tabelas: &BTreeMap<String, Tabela>) -> Result<(), 
         }
         topo.push('\n');
         let mut dados = b"\x93NUMPY\x01\x00".to_vec();
-        dados.extend(u16::try_from(topo.len()).map_err(|e| erro(&e))?.to_le_bytes());
+        dados.extend(
+            u16::try_from(topo.len())
+                .map_err(|e| erro(&e))?
+                .to_le_bytes(),
+        );
         dados.extend(topo.as_bytes());
         dados.extend(t.numeros.iter().flat_map(|n| n.to_le_bytes()));
-        let opcoes = zip::write::SimpleFileOptions::default()
-            .last_modified_time(zip::DateTime::default());
-        z.start_file(format!("{nome}.npy"), opcoes).map_err(|e| erro(&e))?;
+        let opcoes =
+            zip::write::SimpleFileOptions::default().last_modified_time(zip::DateTime::default());
+        z.start_file(format!("{nome}.npy"), opcoes)
+            .map_err(|e| erro(&e))?;
         z.write_all(&dados).map_err(|e| erro(&e))?;
     }
     z.finish().map_err(|e| erro(&e))?;

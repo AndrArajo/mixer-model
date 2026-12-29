@@ -213,7 +213,7 @@ struct Antes<'a> {
 
 /// Reduz as faces de `sel` até `quero`, e diz com quantas ficou. Cada passada devolve ao que
 /// eram só as manchas que estragariam a peça, e a seguinte não mexe mais ali.
-fn reduzir(o: &Obra, sel: &[bool], quero: usize, erro: f64) -> (Obra, usize) {
+pub fn reduzir(o: &Obra, sel: &[bool], quero: usize, erro: f64) -> (Obra, usize) {
     let m = o.malha();
     let antes = Antes {
         arvore: Arvore::nova(&m),

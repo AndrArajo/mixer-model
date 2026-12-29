@@ -140,21 +140,25 @@ impl<'a> Arvore<'a> {
     pub fn voltas_de(&self, p: DVec3, vale: impl Fn(u32) -> bool) -> i32 {
         // Três raios e fica o valor do meio: um raio azarado não decide sozinho.
         let mut v = DIRECOES.map(|d| {
-            let d = DVec3::from(d).normalize();
-            let r = raio_f32(p, d);
-            self.bvh
-                .leaves(|no| no.cast_ray(&r, f32::MAX) < f32::MAX)
-                .filter(|&f| vale(f))
-                .filter_map(|f| {
-                    let c = self.cantos(f);
-                    bate(p, d, c, 0.0)?;
-                    let lado = (c[1] - c[0]).cross(c[2] - c[0]).dot(d);
-                    Some(if lado > 0.0 { 1 } else { -1 })
-                })
-                .sum::<i32>()
+            let l = self.cruzadas(p, DVec3::from(d).normalize());
+            l.filter(|c| vale(c.0)).map(|c| c.2).sum::<i32>()
         });
         v.sort_unstable();
         v[1]
+    }
+
+    /// Todas as faces que o raio atravessa, sem ordem definida: a face, a distância, e 1 se
+    /// ele sai da peça por ali ou -1 se entra.
+    pub fn cruzadas(&self, p: DVec3, d: DVec3) -> impl Iterator<Item = (u32, f64, i32)> + '_ {
+        let r = raio_f32(p, d);
+        self.bvh
+            .leaves(move |no| no.cast_ray(&r, f32::MAX) < f32::MAX)
+            .filter_map(move |f| {
+                let c = self.cantos(f);
+                let k = bate(p, d, c, 0.0)?;
+                let lado = (c[1] - c[0]).cross(c[2] - c[0]).dot(d);
+                Some((f, k, if lado > 0.0 { 1 } else { -1 }))
+            })
     }
 
     pub fn dentro(&self, p: DVec3) -> bool {

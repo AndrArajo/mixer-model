@@ -58,6 +58,7 @@ pub fn registrar(r: &mut Registro) {
     r.registrar::<super::corte::Rasgar>();
     r.registrar::<super::corte::Simetrizar>();
     r.registrar::<super::arrumar::UnirPorDistancia>();
+    r.registrar::<super::desencostar::Desencostar>();
     r.registrar::<super::arrumar::Limpar>();
     r.registrar::<super::arrumar::Colapsar>();
     r.registrar::<super::arrumar::Dissolver>();
@@ -103,6 +104,7 @@ pub fn registrar(r: &mut Registro) {
     r.registrar::<super::encaixar::AssentarSuperficieNpz>();
     r.registrar::<super::trocas::AchatarBase>();
     r.registrar::<super::trocas::GravarNpz>();
+    r.registrar::<super::logo::GravarLogo>();
     r.registrar::<super::trocas::TrocarBaseNpz>();
     r.registrar::<super::trocas::TrocarTampaNpz>();
     r.registrar::<super::trocas::TrocarPecaNpz>();

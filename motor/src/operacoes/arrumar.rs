@@ -35,6 +35,13 @@ fn unir(o: &mut Obra, sel: &[bool], mm: f64) -> usize {
         }
     }
     o.trocar(&para);
+    sem_dobras(o, sel);
+    n
+}
+
+/// Tira as folhas dobradas: devolve quantas faces saíram.
+pub(super) fn sem_dobras(o: &mut Obra, sel: &[bool]) -> usize {
+    let antes = o.mortas.iter().filter(|m| **m).count();
     // Duas faces iguais, uma em cima da outra, viram uma; viradas ao contrário, nenhuma.
     let mut vistas: BTreeMap<[u32; 3], u32> = BTreeMap::new();
     for f in 0..o.t.len() as u32 {
@@ -58,7 +65,7 @@ fn unir(o: &mut Obra, sel: &[bool], mm: f64) -> usize {
             vistas.insert(t, g);
         }
     }
-    n
+    o.mortas.iter().filter(|m| **m).count() - antes
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

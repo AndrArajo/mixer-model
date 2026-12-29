@@ -27,10 +27,8 @@ TRABALHOS = IMAGINU / "modelos/trabalho"
 CASOS = Path("/projeto/casos")
 FORMATO = 2
 # Operações cujo arquivo de entrada vai junto do caso, para a prova rodar sem o imaginu-3d.
-COM_ARQUIVO = {"aplicar_posicoes"}
+COM_ARQUIVO = {"aplicar_posicoes", "refazer_face_npz", "trocar_tampa_npz", "trocar_peca_npz"}
 
-# Versões que as provas usam, além das que os casos pedem.
-OUTRAS = [("sololeving", "v215")]
 # Arquivos feitos por outros programas, para provar os leitores do motor.
 ARQUIVOS = [
     "modelos/saida/eudes47/eudes47_v06_121mm.stl",
@@ -41,6 +39,8 @@ ARQUIVOS = [
     # Entradas de planos antigos, para a prova da etapa 6.
     "modelos/trabalho/eudes47/planos/oculos_C.npz",
     "modelos/trabalho/sololeving/regioes/pontas_impressao.json",
+    # O logo da base, já sem fundo, para a prova da etapa 7.
+    "modelos/trabalho/sololeving/pecas/v216_logo70_mascara.png",
 ]
 
 
@@ -71,7 +71,7 @@ def arquivo_blend(trabalho, versao):
 
 
 def lista():
-    vistos = dict.fromkeys(OUTRAS)
+    vistos = {}
     for trabalho, versao, _ in lista_de_casos():
         base = historico(trabalho)[0][versao]["base"].split("_")[0]
         vistos[trabalho, base] = vistos[trabalho, versao] = True

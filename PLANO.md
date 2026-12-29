@@ -32,6 +32,8 @@ Tamanho de cada etapa: P (pequena), M (média), G (grande). É comparação entr
 | 13 | Porta para a tela, scripts e Claude; a tela é outro projeto | M | – |
 | 14 | Usar no trabalho real: o `imaginu-3d` baixa o motor pronto do GitHub | M | – |
 | 15 | Segunda leva da base do Blender | G | – |
+| 16 | Fatiador como plug-in, num projeto novo: `mixer-fatiador-plugin` | M | – |
+| 17 | CAD (`build123d`, STEP) como plug-in, num projeto novo: `mixer-cad-plugin` | M | – |
 
 \* Acumulado sobre os 1.331 usos de operação gravados nos planos do `imaginu-3d`. Mostra a ordem de importância, não a qualidade.
 
@@ -231,59 +233,68 @@ Roda do começo ao fim sem o André (pedido dele). Na dúvida, vale a escolha ma
 
 Hoje o `perfis.json` é embutido no programa ao compilar, e as nove regras do critério são fixas no código: mudar uma impressora exigiria mexer neste repositório. Tudo o que esta etapa criar já nasce lendo de fora.
 
-- [ ] 7.26 Pasta de configuração no projeto de quem usa, por `--config PASTA`, por variável de ambiente ou `mixer/` na pasta atual: `perfis.json` (impressora, bico, camada, material), `encaixes.json` (folga por tipo, pino, cupom), `regras.json` e `plugins/`. Sem a pasta, valem os padrões do motor.
-- [ ] 7.27 Quatro camadas, da mais fraca para a mais forte: motor, projeto, trabalho e pedido. Cada uma escreve só o que muda, e um perfil pode partir de outro (`"herda": "fdm"`). `mixer config` mostra cada valor e de onde ele veio; `mixer config conferir` acha erro antes de usar.
-- [ ] 7.28 Nenhum número de impressão preso no código: parede, folga, balanço, degrau, pino, logo, camada, brim, cupom e densidade. Um teste muda cada campo por fora e confere que a resposta muda junto.
-- [ ] 7.29 Regra de impressão com limite próprio e força `impede`, `avisa` ou `desligada`. Regra nova sem programar, juntando medida, área e limite que o motor já conhece, como parede mínima só nas pontas da capa.
-- [ ] 7.30 Campo próprio do projeto vai no bloco `extra`: o motor guarda, não interpreta e entrega ao plug-in e ao 3MF. Fora dele, campo desconhecido é recusado, com sugestão, para erro de digitação não passar calado.
-- [ ] 7.31 Plug-in na pasta de quem usa, com os tipos que já existem: `medida` para conferência própria e `arquivo` para exportar do jeito do fatiador dele. `exportar` pode chamar esse plug-in no lugar do formato padrão.
-- [ ] 7.32 Configuração do fatiador que o projeto quiser vai inteira para dentro do 3MF, sem o motor precisar entender cada campo.
-- [ ] 7.33 A configuração tem número de formato: a antiga continua abrindo em motor novo. A versão do modelo guarda os valores usados, para uma entrega antiga sair igual mesmo que o arquivo mude.
+- [x] 7.26 Pasta de configuração no projeto de quem usa, por `--config PASTA`, por variável de ambiente ou `mixer/` na pasta atual: `perfis.json` (impressora, bico, camada, material), `encaixes.json` (folga por tipo, pino, cupom), `regras.json` e `plugins/`. Sem a pasta, valem os padrões do motor.
+- [x] 7.27 Quatro camadas, da mais fraca para a mais forte: motor, projeto, trabalho e pedido. Cada uma escreve só o que muda, e um perfil pode partir de outro (`"herda": "fdm"`). `mixer config` mostra cada valor e de onde ele veio; `mixer config conferir` acha erro antes de usar.
+- [x] 7.28 Nenhum número de impressão preso no código: parede, folga, balanço, degrau, pino, logo, camada, brim, cupom e densidade. Um teste muda cada campo por fora e confere que a resposta muda junto.
+- [x] 7.29 Regra de impressão com limite próprio e força `impede`, `avisa` ou `desligada`. Regra nova sem programar, juntando medida, área e limite que o motor já conhece, como parede mínima só nas pontas da capa.
+- [x] 7.30 Campo próprio do projeto vai no bloco `extra`: o motor guarda, não interpreta e entrega ao plug-in e ao 3MF. Fora dele, campo desconhecido é recusado, com sugestão, para erro de digitação não passar calado.
+- [x] 7.31 Plug-in na pasta de quem usa, com os tipos que já existem: `medida` para conferência própria e `arquivo` para exportar do jeito do fatiador dele. `exportar` pode chamar esse plug-in no lugar do formato padrão.
+- [x] 7.32 Configuração do fatiador que o projeto quiser vai inteira para dentro do 3MF, sem o motor precisar entender cada campo.
+- [x] 7.33 A configuração tem número de formato: a antiga continua abrindo em motor novo. A versão do modelo guarda os valores usados, para uma entrega antiga sair igual mesmo que o arquivo mude.
 
 **Peças, encaixe e exportação**
 
-- [ ] 7.1 Base: `achatar_base`, `trocar_base_npz` e logo gravado com `gravar_npz`. Entram também as duas criadas no `imaginu-3d` em dezembro: `trocar_tampa_npz` (troca só o fundo e solda o aro, sem booleana) e `trocar_peca_npz` (troca a peça inteira e traz peças avulsas).
-- [ ] 7.2 Dividir em peças por material ou altura: `separar_pecas`, `separar_acima_de_z`, `transferir_volume` e o comando `pecas-campo`. Acertar antes o `cortar_plano`: tampar um contorno grande leva até meio minuto, e ele falha onde a superfície se cruza.
-- [ ] 7.3 Encaixe: `pinos`, `refazer_face_npz` e `assentar_superficie_npz`. Folga por tipo, sempre medida por lado: atrito 0,05, deslizante 0,20 e livre 0,40 mm. São valores de partida; os 0,3 mm de hoje seguem como padrão dos pinos até o cupom calibrar.
-- [ ] 7.4 `pecas-conferir`: folga menor e típica, contato, vão, volume que se cruza e cascas entre as peças. Recusar apertado e frouxo.
-- [ ] 7.5 Zona livre: espaço ou distância que nada pode invadir, como "o cabelo fica a 0,5 mm do óculos". Vale para toda operação, não só para o encaixe.
-- [ ] 7.6 Montagem em movimento: simular a peça entrando e saindo pelo caminho do encaixe e dizer onde ela bate. Peça que cabe parada, mas não dá para instalar, é recusada.
-- [ ] 7.7 Cupom de teste: exportar só a fatia do encaixe, com três folgas numeradas, para imprimir em minutos. A folga que servir vai para o perfil da impressora e do material.
-- [ ] 7.8 `imprimir`: diagnóstico por área e plano de conserto só onde precisa.
-- [ ] 7.9 `exportar` STL e 3MF até 2 milhões de triângulos. Recusar se houver bloqueador, salvo ordem explícita.
-- [ ] 7.14 Fatiador num contêiner próprio (PrusaSlicer do Debian, por linha de comando), só para teste: abre e fatia cada STL e 3MF exportado. Programa à parte, como o Blender: não entra no motor nem na versão publicada.
+- [x] 7.1 Base: `achatar_base`, `trocar_base_npz` e logo gravado com `gravar_npz`. Entram também as duas criadas no `imaginu-3d` em dezembro: `trocar_tampa_npz` (troca só o fundo e solda o aro, sem booleana) e `trocar_peca_npz` (troca a peça inteira e traz peças avulsas).
+- [x] 7.2 Dividir em peças por material ou altura: `separar_pecas`, `separar_acima_de_z`, `transferir_volume` e o comando `pecas-campo`. Acertar antes o `cortar_plano`: tampar um contorno grande leva até meio minuto, e ele falha onde a superfície se cruza.
+- [x] 7.3 Encaixe: `pinos`, `refazer_face_npz` e `assentar_superficie_npz`. Folga por tipo, sempre medida por lado: atrito 0,05, deslizante 0,20 e livre 0,40 mm. São valores de partida; os 0,3 mm de hoje seguem como padrão dos pinos até o cupom calibrar.
+- [x] 7.4 `pecas-conferir`: folga menor e típica, contato, vão, volume que se cruza e cascas entre as peças. Recusar apertado e frouxo.
+- [x] 7.5 Zona livre: espaço ou distância que nada pode invadir, como "o cabelo fica a 0,5 mm do óculos". Vale para toda operação, não só para o encaixe.
+- [x] 7.6 Montagem em movimento: simular a peça entrando e saindo pelo caminho do encaixe e dizer onde ela bate. Peça que cabe parada, mas não dá para instalar, é recusada.
+- [x] 7.7 Cupom de teste: exportar só a fatia do encaixe, com três folgas numeradas, para imprimir em minutos. A folga que servir vai para o perfil da impressora e do material.
+- [x] 7.8 `imprimir`: diagnóstico por área e plano de conserto só onde precisa.
+- [x] 7.9 `exportar` STL e 3MF até 2 milhões de triângulos. Recusar se houver bloqueador, salvo ordem explícita.
+- [x] 7.14 Fatiador num contêiner próprio (PrusaSlicer do Debian, por linha de comando), só para teste: abre e fatia cada STL e 3MF exportado. Programa à parte, como o Blender: não entra no motor nem na versão publicada.
 
 **O que a primeira impressão real ensinou (base da sololeving, 27/12)**
 
 A base da v215/v216 passou na conferência e saiu ruim da impressora: o topo veio com 5 degraus, um dos três pinos caiu e o logo quase não aparecia. Nada disso era defeito de malha. O `imaginu-3d` corrigiu na v217 e na v218, que ainda não foram impressas.
 
-- [ ] 7.15 Plano da mesa por peça: cada peça guarda a face que apoia, e `exportar` a deita em Z = 0. Apoio, balanço e equilíbrio são medidos nessa posição. Recusar se o plano guardado não for o apoio da peça nesta versão.
-- [ ] 7.16 Aviso de degrau: face grande quase deitada, mas não paralela à mesa. Responder quantos degraus e a que distância (camada ÷ inclinação). Caso medido: 0,44° em 105 mm dá 0,8 mm de desnível e, com camada de 0,16, uma linha a cada 21 mm, igual à foto. Contato entre peças nasce paralelo à mesa das duas.
-- [ ] 7.17 Pino solto como padrão para pino pequeno: furo nas duas peças e pino impresso deitado, com ponta chanfrada, um lado chato e um de reserva. O pino de Ø5 × 3 mm em pé quebrou entre as camadas. O diâmetro em que o pino em pé passa a servir sai do cupom (7.7).
-- [ ] 7.18 Logo a partir de imagem: achar o eixo do traço e refazer com largura única, o que salva imagem pequena (150 px). Limites pelo bico: traço de 3 linhas e vão de 2. Conferir que pingos e pontos não sumiram, que se lê de baixo sem espelhar e que sobra material até os furos. Com bico 0,4, o de 35 mm tinha 39% dos vãos menores que uma linha; o de 70 mm, com traço de 1,3, resolveu na conta.
-- [ ] 7.19 Prévia da primeira camada: quanto de cada rebaixo e furo continua aberto com o bico, a compensação e o brim escolhidos. Pela simulação, o brim interno deixa só 4% do logo aberto, contra 95% sem ele. Conferir essa conta no fatiador da 7.14.
-- [ ] 7.20 Cuidados do fatiador junto do 3MF, em até 5 linhas e só o que vale para aquela peça: sem brim interno se há furo ou rebaixo na primeira camada, compensação de contorno que aperta pino e furo, e altura de camada que fecha exata.
-- [ ] 7.21 Altura que fecha com a camada: sugerir espessura e profundidade que caem em camada inteira (a base de 7,88 mm serve para 0,08, 0,12 e 0,16, com a primeira de 0,2).
-- [ ] 7.22 Peça avulsa de propósito: `soltas` declaradas no plano não contam como casca solta no ar. E triângulos no mesmo plano, em peça inclinada, não podem virar "faces que se cruzam": na v218 foram 155 avisos falsos, provados pela soma das áreas.
+- [x] 7.15 Plano da mesa por peça: cada peça guarda a face que apoia, e `exportar` a deita em Z = 0. Apoio, balanço e equilíbrio são medidos nessa posição. Recusar se o plano guardado não for o apoio da peça nesta versão.
+- [x] 7.16 Aviso de degrau: face grande quase deitada, mas não paralela à mesa. Responder quantos degraus e a que distância (camada ÷ inclinação). Caso medido: 0,44° em 105 mm dá 0,8 mm de desnível e, com camada de 0,16, uma linha a cada 21 mm, igual à foto. Contato entre peças nasce paralelo à mesa das duas.
+- [x] 7.17 Pino solto como padrão para pino pequeno: furo nas duas peças e pino impresso deitado, com ponta chanfrada, um lado chato e um de reserva. O pino de Ø5 × 3 mm em pé quebrou entre as camadas. O diâmetro em que o pino em pé passa a servir sai do cupom (7.7).
+- [x] 7.18 Logo a partir de imagem: achar o eixo do traço e refazer com largura única, o que salva imagem pequena (150 px). Limites pelo bico: traço de 3 linhas e vão de 2. Conferir que pingos e pontos não sumiram, que se lê de baixo sem espelhar e que sobra material até os furos. Com bico 0,4, o de 35 mm tinha 39% dos vãos menores que uma linha; o de 70 mm, com traço de 1,3, resolveu na conta.
+- [x] 7.19 Prévia da primeira camada: quanto de cada rebaixo e furo continua aberto com o bico, a compensação e o brim escolhidos. Pela simulação, o brim interno deixa só 4% do logo aberto, contra 95% sem ele. Conferir essa conta no fatiador da 7.14.
+- [x] 7.20 Cuidados do fatiador junto do 3MF, em até 5 linhas e só o que vale para aquela peça: sem brim interno se há furo ou rebaixo na primeira camada, compensação de contorno que aperta pino e furo, e altura de camada que fecha exata.
+- [x] 7.21 Altura que fecha com a camada: sugerir espessura e profundidade que caem em camada inteira (a base de 7,88 mm serve para 0,08, 0,12 e 0,16, com a primeira de 0,2).
+- [x] 7.22 Peça avulsa de propósito: `soltas` declaradas no plano não contam como casca solta no ar. E triângulos no mesmo plano, em peça inclinada, não podem virar "faces que se cruzam": na v218 foram 155 avisos falsos, provados pela soma das áreas.
 
 **Dados para engenharia, por plug-in**
 
 Cálculo de queda, esforço e quebra não é o foco e não entra no motor. O motor só entrega os dados prontos, para um plug-in não precisar refazer a conta. A resposta simples, se a figura para em pé, já existe na 2.
 
-- [ ] 7.10 Pacote `fisica` nos insumos: malha fechada de cada peça, volume, massa, centro de massa, momento de inércia, área de apoio e onde as peças se encostam. Em mm, g e N, com a unidade escrita.
-- [ ] 7.11 Material no perfil: densidade, preenchimento, resistência e sentido das camadas. Valor sem fonte sai marcado como estimado.
-- [ ] 7.12 O pedido pode levar área fixa, força e queda, sempre por área com nome. O plug-in devolve nota, um valor por vértice para virar mapa de cor, e onde está o pior ponto.
-- [ ] 7.13 Plug-in de exemplo: inclinar a figura até ela tombar e responder em graus.
+- [x] 7.10 Pacote `fisica` nos insumos: malha fechada de cada peça, volume, massa, centro de massa, momento de inércia, área de apoio e onde as peças se encostam. Em mm, g e N, com a unidade escrita.
+- [x] 7.11 Material no perfil: densidade, preenchimento, resistência e sentido das camadas. Valor sem fonte sai marcado como estimado.
+- [x] 7.12 O pedido pode levar área fixa, força e queda, sempre por área com nome. O plug-in devolve nota, um valor por vértice para virar mapa de cor, e onde está o pior ponto.
+- [x] 7.13 Plug-in de exemplo: inclinar a figura até ela tombar e responder em graus.
 
 **Levar para o projeto de geometria**
 
 O `imaginu-3d-geometria` (peças sob medida) passa a conferir e exportar pelo motor. O desenho continua lá, no `build123d`, pelo menos até a etapa 8B. Quem pede a mudança é o André, à mão, naquele projeto: daqui sai só o texto do pedido, e lá só se lê.
 
-- [ ] 7.23 Prompt pronto em `PROMPT_GEOMETRIA.md`, para copiar e colar inteiro. Diz o que trocar (`validar`, `cupom` e `exportar`), o que não mexer (medidas, desenho, STEP, regras e travas de lá), qual comando do `mixer` faz cada parte e como baixar a versão e conferir a soma. Inclui a pasta de configuração (7.26) já preenchida com os perfis e as folgas de lá. Pede para manter o caminho antigo, rodar os dois nas peças já entregues e mostrar as diferenças antes de trocar. Sem nome de cliente, porque o repositório é público.
-- [ ] 7.24 Versão de teste do motor (`v0.7.0`) montada, com a soma SHA-256, para o prompt ter o que baixar. Fica pronta nesta máquina; publicar no GitHub, só com o ok do André.
-- [ ] 7.25 Provar o prompt antes de entregar: rodar cada comando dele numa cópia temporária de uma peça já entregue e comparar folga, parede e veredito com os de lá.
+- [x] 7.23 Prompt pronto em `PROMPT_GEOMETRIA.md`, para copiar e colar inteiro. Diz o que trocar (`validar`, `cupom` e `exportar`), o que não mexer (medidas, desenho, STEP, regras e travas de lá), qual comando do `mixer` faz cada parte e como baixar a versão e conferir a soma. Inclui a pasta de configuração (7.26) já preenchida com os perfis e as folgas de lá. Pede para manter o caminho antigo, rodar os dois nas peças já entregues e mostrar as diferenças antes de trocar. Sem nome de cliente, porque o repositório é público.
+- [x] 7.24 Versão de teste do motor (`v0.7.0`) montada, com a soma SHA-256, para o prompt ter o que baixar. Fica pronta nesta máquina; publicar no GitHub, só com o ok do André.
+- [x] 7.25 Provar o prompt antes de entregar: rodar cada comando dele numa cópia temporária de uma peça já entregue e comparar folga, parede e veredito com os de lá.
 
 **Pronto quando:** as peças da sololeving v215 e a eudes47 v06 saem fechadas, com a mesma folga, e o fatiador do contêiner (7.14) abre e fatia sem aviso; um arquivo com furo, de propósito, precisa dar aviso nele. Os pinos da v215 entram na simulação sem bater, uma peça de teste que não dá para instalar é recusada, e o cupom sai com as três folgas. A base da v216 precisa dar aviso de degrau e de pino fraco, e a da v218 passar sem nenhum dos dois; as duas entram em `casos`. E os comandos do `PROMPT_GEOMETRIA.md` funcionam numa cópia de uma peça já entregue. Numa pasta fora do repositório e sem recompilar, dá para criar impressora e material, mudar parede e folga, desligar um aviso, criar uma regra e usar um exportador próprio; o motor obedece a cada um, e sem a pasta volta ao padrão.
+
+**Resultado:** as peças da sololeving v215 e a eudes47 v06 saem fechadas, e o fatiador abre e fatia as dez entregas sem aviso; o arquivo com furo de propósito dá aviso. Na v215, base e coluna ficam com 0,30 mm de folga, menor e típica, e os pinos entram e saem sem bater. A v216 avisa 5 degraus, um a cada 21 mm, e três pinos fracos; a v218, nenhum dos dois. O fatiador confirma a prévia da primeira camada: com brim interno sobram 3% do logo aberto (a prévia diz 0%), e sem ele, 100%.
+
+- **Superfície encostada:** a coluna e o personagem da v215 abriam com arestas soltas no fatiador, e o STL da coluna já entregue pelo `imaginu-3d` tem o mesmo defeito. O motor agora recusa esse caso, e a operação nova `desencostar` conserta, movendo menos de 0,01 mm.
+- **Triângulos:** o limite de 2 milhões vale por peça. A v215 soma 2,03 milhões nas quatro.
+- **Montagem:** a simulação testa linha reta ou trechos dados, e não giro, como o de uma rosca.
+- **Revisão no fim:** seis falhas achadas e corrigidas, cada uma com teste: peça aberta ou do avesso na conta do volume dividido; faces só perto dadas como encaixe; furo de pino sem boca; regra de malha afrouxada por valer só numa peça; versão antiga com perfil próprio que não abria; e olho de letra fechado no logo.
+- **Geometria:** folgas, volume, massa e contato iguais aos de lá. A parede difere, porque lá se tolera 0,5% da superfície fina; o motivo está no `PROMPT_GEOMETRIA.md`.
+- **Falta:** imprimir o cupom e publicar a `v0.7.0` no GitHub, que só sai com o ok do André. Até o cupom, vale a folga de 0,3 mm.
 
 ## Etapa 8: comandos simples (G)
 
@@ -326,6 +337,7 @@ Hoje o plug-in só entra por `plugin rodar`: não cabe num plano em JSON nem apa
 - [ ] 8.15 Pedido novo: o plug-in devolve um plano de operações, em vez de malha pronta, e o motor confere e executa. Assim ele reaproveita as do motor sem copiar nada.
 - [ ] 8.16 Outro jeito para um pedido que já existe: `consertar P7 com=NOME`. O jeito do motor é o padrão; o de fora só vale quando pedido ou escolhido no perfil do trabalho.
 - [ ] 8.17 Detector de problema: acrescenta itens à lista da 8.7, com código próprio, área, medida e conserto sugerido. Também pode acrescentar regra ao critério, nunca tirar.
+- [ ] 8.34 Validação de impressão por plug-in: a mesma conferência que hoje o motor faz (`analisar`, `imprimir` e a trava do `exportar`) pode chamar também um ou mais validadores de fora, escolhidos na configuração de quem usa. O validador recebe as peças já deitadas, o perfil e as regras, e devolve problemas no formato dos do motor: peça, lugar, medida, se impede ou avisa, e conserto sugerido. Eles entram na mesma lista e na mesma resposta. As regras de impressão do motor podem ser desligadas na configuração e ficar por conta do plug-in; as que protegem a malha, nunca. Validador que falta, trava ou responde errado vira erro com saída, e nunca "passou".
 - [ ] 8.18 Um registro só para tudo que é da casa e de fora. Nome repetido é recusado, plug-in ausente ou parado vira erro com saída, e o plano guarda nome e versão do que usou.
 
 **Pronto quando (parte 1):** dez tarefas reais comuns saem com até 3 pedidos cada, os defeitos de teste somem sem criar outro, um plug-in de teste acrescenta um pedido, uma operação e um detector sem mudar uma linha do motor, sem ele tudo continua passando, e a sololeving é separada em peças fechadas com a folga certa.
@@ -386,7 +398,7 @@ A figura continua em triângulos: rosto e cabelo esculpidos não têm fórmula. 
 - [ ] 8B.12 Pelos comandos simples da etapa 8, com um pedido para criar e um para mudar a medida. Tudo aparece no `ref`, no `decidir` e no mapa.
 
 **Fora do motor**
-- [ ] 8B.13 Porta para plug-in: entregar a fórmula e as medidas em JSON, e aceitar fórmula de volta, não só malha. O plug-in de STEP, com o `build123d`, usa essa porta e mora em repositório próprio: lê e grava STEP e arredonda qualquer aresta. Aqui fica só um plug-in de exemplo para teste.
+- [ ] 8B.13 Porta para plug-in: entregar a fórmula e as medidas em JSON, e aceitar fórmula de volta, não só malha. Aqui fica só um plug-in de exemplo para teste; o de verdade é o `mixer-cad-plugin` (etapa 17).
 - [ ] 8B.14 Segundo prompt para o projeto de geometria, como o da 7.23: peça nova pode nascer no motor; as antigas continuam no `build123d`.
 
 **Pronto quando:** três peças já entregues do projeto de geometria (uma com rosca, uma com contorno esticado e uma com texto), refeitas por fórmula, ficam a até 0,02 mm do STL de lá; trocar uma medida é um pedido só, e a peça nova passa na conferência; os pinos da sololeving v215, por fórmula, dão a mesma folga de hoje; a eudes47 ganha uma base por fórmula e troca de diâmetro sem mudar a figura; e os arquivos antigos abrem iguais.
@@ -600,7 +612,7 @@ O motor não entra no `imaginu-3d`. São dois projetos: este publica versões no
 - [ ] 14.8 Promessa entre os dois projetos: comandos, plano em JSON, arquivos de configuração e formato da resposta. Mudança que quebra plano antigo sobe o primeiro número da versão e vem escrita na lista. `mixer --version` diz qual está em uso.
 
 **Usar no `imaginu-3d`** (mudança feita lá, em conversa própria naquele projeto)
-- [ ] 14.9 Um arquivo guarda o número e a soma da versão escolhida. Um atalho pequeno baixa essa versão do GitHub uma vez, sem precisar de chave, confere a soma e roda no Docker, sem internet depois disso.
+- [ ] 14.9 Um arquivo guarda o número e a soma da versão escolhida. Um atalho pequeno baixa essa versão do GitHub uma vez, sem precisar de chave, confere a soma e roda no Docker, sem internet depois disso. **Se o repositório virar privado** (o André está pensando nisso), baixar passa a exigir uma chave do GitHub só de leitura, guardada fora do Git; vale também para o projeto de geometria (7.23) e para os plug-ins (10.29).
 - [ ] 14.10 Modelos, trabalhos e versões de cliente ficam na pasta do `imaginu-3d`. O motor recebe o caminho e não guarda nada do lado dele.
 - [ ] 14.11 Atualizar ou voltar é só trocar o número. O caminho antigo, com o Blender, continua disponível até você mandar tirar.
 
@@ -620,6 +632,55 @@ Nada aqui impede as entregas. Escolha pela falta que fizer no uso.
 - [ ] 15.8 Uso por Python (`pyo3`), para os scripts que já existem.
 
 **Pronto quando:** cada item escolhido tem teste próprio e foi usado numa figura real.
+
+## Etapa 16: fatiador como plug-in, em projeto novo (M)
+
+O projeto se chama **`mixer-fatiador-plugin`** e tem repositório próprio. Ele fatia a peça com o fatiador e o perfil de quem usa e devolve ao motor o que só o fatiador vê. Entra como um dos validadores da 8.34 e se instala pela 10.29. Não depende da 11 à 15, nem da 17: dá para adiantar. O motor continua funcionando sem fatiador nenhum, e o contêiner `fatiador` da 7.14 continua aqui, só como teste do motor.
+
+**Licença** (textos lidos nos repositórios em 29/12/2026; não é parecer de advogado)
+
+| Fatiador | Licença | Dá para usar? |
+|---|---|---|
+| PrusaSlicer, OrcaSlicer, Bambu Studio | AGPL-3.0 | Sim, chamado como programa à parte |
+| Creality Print, CuraEngine | GPL-3.0 no arquivo de licença | Sim, do mesmo jeito. O Creality Print pode trazer partes em AGPL: tratar como AGPL |
+| Kiri:Moto | MIT | Sim, sem essas restrições; falta medir a qualidade |
+
+Uso comercial é permitido, e o G-code e as medidas que saem não herdam a licença do fatiador. A obrigação da AGPL para uso em rede só vale para quem altera o programa.
+
+- [ ] 16.1 Chamar o fatiador só por linha de comando, com arquivo entrando (3MF ou STL e a configuração) e arquivo saindo. Não ligar com a `libslic3r` nem copiar ou traduzir código: aí o plug-in teria de seguir a licença dele.
+- [ ] 16.2 Usar o fatiador sem alteração. Se um dia precisar mudar algo nele, a mudança vai para um repositório próprio, aberto, com a mesma licença.
+- [ ] 16.3 Publicar a receita do contêiner, que baixa o fatiador da fonte oficial, e nunca a imagem pronta: quem distribui a imagem distribui o fatiador e passa a ter de entregar o código-fonte dele.
+- [ ] 16.4 Não copiar os perfis de impressora que vêm no fatiador. O plug-in usa os da instalação ou o arquivo de quem usa.
+- [ ] 16.5 Escolher a licença do plug-in (sugestão: MIT) e listar os programas de fora, com a licença e o endereço do código de cada um. **Quem decide é o André.**
+
+**O que ele faz**
+- [ ] 16.6 Repositório com testes, contêiner e ficha de plug-in próprios. Nada dele entra neste, e aqui só fica um validador de mentira para testar a 8.34.
+- [ ] 16.7 Primeiro o PrusaSlicer, o mesmo da 7.14; depois o OrcaSlicer. Cada fatiador numa peça trocável, para somar outro sem mexer no resto. Fatiador que não rodar por linha de comando fica de fora, com o motivo escrito.
+- [ ] 16.8 Receber as peças já deitadas, o perfil e a configuração de fora (7.32), e fatiar sem abrir janela e sem internet.
+- [ ] 16.9 Devolver no formato da 8.34: aviso ao abrir, parede que some, primeira camada, suporte e ponte, com peça, lugar e medida. E, à parte, tempo, gasto de material e número de camadas.
+- [ ] 16.10 Dizer qual fatiador, versão e perfil deram o resultado. Fatiador que falta, trava ou passa do tempo é erro, nunca "passou".
+- [ ] 16.11 Guardar o G-code só quando pedido. O plug-in não manda nada para a impressora.
+- [ ] 16.12 Comparar com a conta do motor (paredes, primeira camada da 7.19, suporte) e listar onde os dois discordam. Discordância vira caso de teste do motor.
+
+**Pronto quando:** instalado com `plugin instalar`, ele confere as peças da sololeving v215 e a eudes47 v06 com um pedido só; uma peça estragada de propósito é recusada com o lugar e a medida; sem o fatiador instalado, a resposta é erro claro e o motor segue funcionando; e o repositório não tem código, perfil nem imagem de fatiador. Criar o repositório no GitHub e publicar só com o ok do André.
+
+## Etapa 17: CAD como plug-in, em projeto novo (M)
+
+O projeto se chama **`mixer-cad-plugin`** e tem repositório próprio. O nome diz o que ele faz, e não a biblioteca: por dentro é o `build123d`, que o projeto de geometria já usa, e dá para trocar um dia sem mudar o nome. Ele faz o que a etapa 8B deixa de fora: ler e gravar STEP e mexer em qualquer aresta. Usa a porta da 8B.13 e se instala pela 10.29. Não depende da 11 à 16: dá para adiantar.
+
+**Licença** (textos lidos em 29/12/2026): o `build123d` e a ligação dele com o OpenCASCADE são Apache-2.0; o OpenCASCADE é LGPL-2.1 com exceção. Uso comercial permitido, e a peça que sai não herda licença nenhuma.
+
+- [ ] 17.1 Usar o OpenCASCADE sem alteração, pela biblioteca instalada. Publicar a receita do contêiner, não a imagem pronta. Conferir a licença de cada biblioteca que vem junto. A licença do plug-in quem decide é o André.
+- [ ] 17.2 Repositório com testes, contêiner e ficha próprios. Começar na mesma versão do `build123d` do projeto de geometria, para a mesma peça sair igual nos dois.
+- [ ] 17.3 Ler STEP: cada sólido vira uma peça com nome, em mm, com o erro máximo da 8B.3. O que for caixa, cilindro, furo ou contorno volta como fórmula; o resto volta como malha, e a resposta diz qual é qual.
+- [ ] 17.4 Gravar STEP a partir da peça por fórmula, com curva de verdade, e não triângulos. Figura esculpida é recusada, com o motivo.
+- [ ] 17.5 Arredondar e chanfrar qualquer aresta depois de unir. A aresta é escolhida por descrição (as de cima, as do furo, as entre duas faces) e conferida antes, como as áreas da etapa 4. Raio que não cabe é recusado, com o maior que cabe.
+- [ ] 17.6 Casca com parede certa, contorno puxado por um caminho e ligação suave entre contornos, para o que a 8B.5 não alcança.
+- [ ] 17.7 Medida exata entre faces, eixos e furos de um STEP, para conferir contra o arquivo do cliente.
+- [ ] 17.8 A folga continua do lado certo: o plug-in devolve a peça, e quem confere medida, malha e impressão é o motor.
+- [ ] 17.9 Avaliar rodar os desenhos que já existem no projeto de geometria. Desenho é programa: só dentro do contêiner, sem internet, e com a pasta de lá só para leitura.
+
+**Pronto quando:** um STEP real do projeto de geometria entra, muda de medida e sai como STEP que abre em outro programa com a mesma medida, a até 0,01 mm; uma base por fórmula da eudes47 e o pino da sololeving v215 ganham canto arredondado depois de unidos, e passam na conferência; raio impossível é recusado; e sem o plug-in o motor segue funcionando. Criar o repositório no GitHub e publicar só com o ok do André.
 
 ## Como cada operação é feita
 
@@ -657,7 +718,7 @@ Conferidas no crates.io em 26/12/2026. "Testada" quer dizer que a biblioteca de 
 | Imagens | `image` 0.25 e `png` 0.18; letras com `font8x8` 0.3 | MIT ou Apache-2.0 | Em uso (etapa 2); o desenho da figura é nosso |
 | Contrato | `serde_json`, `schemars` 1.2 | livres | Em uso (etapa 3) |
 | Plug-in de render diferencial | DRTK, em Python | MIT | Usada nos testes de dezembro; fora do motor |
-| Plug-in de STEP | `build123d`, em Python, sobre o OpenCASCADE | Apache-2.0; o OpenCASCADE é LGPL-2.1 | Já usado no projeto de geometria; fora do motor, em repositório próprio |
+| `mixer-cad-plugin` (etapa 17) | `build123d`, em Python, sobre o OpenCASCADE | Apache-2.0; o OpenCASCADE é LGPL-2.1 | Já usado no projeto de geometria; fora do motor, em repositório próprio |
 | Ponte para o Claude | `rmcp` 3.17 | Apache-2.0 | A testar |
 
 ## Base do Blender: o que entra e quando
@@ -712,7 +773,7 @@ Comparado com os índices do manual oficial do Blender em 26/12/2026. **1ª** = 
 - Modelo de IA dentro do motor: só por plug-in.
 - Animação, esqueleto, física, fluido, partículas e fumaça.
 - Editor de nós, composição, editor de vídeo e render realista.
-- Quads, corte em anel, curvas NURBS e o miolo de um programa de CAD. Ler e gravar STEP, e arredondar qualquer aresta depois de unir, só por plug-in com o `build123d` (8B.13).
+- Quads, corte em anel, curvas NURBS e o miolo de um programa de CAD. Ler e gravar STEP, e arredondar qualquer aresta depois de unir, só pelo `mixer-cad-plugin` (etapa 17).
 - Os itens "Fora" da lista acima.
 - Leitura direta de `.blend`: as versões antigas entram pelo `conversor`.
 
@@ -729,7 +790,8 @@ Comparado com os índices do manual oficial do Blender em 26/12/2026. **1ª** = 
 | 8 GB de memória apertarem com malha grande | Limite no contêiner, medir o pico em cada etapa e compilar com menos tarefas ao mesmo tempo |
 | Folga certa na conta e errada na impressão | Cupom antes da figura inteira; o resultado ajusta o perfil da impressora |
 | Malha perfeita e impressão ruim (degrau, pino quebrado, logo tampado) | Medir na posição da mesa e com o bico (7.15 a 7.19); cada foto de impressão com defeito vira caso de teste |
-| A etapa 8B crescer até virar um CAD | Só entram as formas da lista dela; o resto fica para o plug-in de STEP |
+| Licença do fatiador passar para o plug-in ou para o motor | Regras 16.1 a 16.4: programa à parte, sem alteração, sem código nem perfil copiado |
+| A etapa 8B crescer até virar um CAD | Só entram as formas da lista dela; o resto fica para o `mixer-cad-plugin` (etapa 17) |
 | Projeto grande parar no meio | As etapas 3 e 7 já entregam algo que funciona sozinho |
 | Resultado diferente do antigo sem ninguém ver | Casos reais rodam a cada mudança, não só no fim |
 | Versão nova do motor atrapalhar uma entrega | O `imaginu-3d` fica preso a um número de versão e só troca quando você quiser |

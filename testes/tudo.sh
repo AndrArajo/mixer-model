@@ -36,5 +36,6 @@ case "$1" in
     fase "reais: medidas, casos e fio" separados $leves
     fase "reais: edição" separados --test edicao_real
     fase "reais: sólidos" separados --test solidos_reais
+    [ ! -d casos/versoes ] || fase "entregas para o fatiador" sh testes/entregas.sh "$TEMPOS/entregas"
     fase "casos" cargo run -q --profile prova --locked --offline --bin mixer -- casos ;;
 esac

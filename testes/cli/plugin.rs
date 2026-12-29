@@ -75,7 +75,7 @@ fn insumos_monta_o_pacote() {
     recusa(insumos(&[&t]), "diga a área");
     recusa(
         insumos(&[&t, "--zona", TOPO, "--partes", "alma"]),
-        "recorte, textura, vistas e mapas",
+        "recorte, textura, vistas, mapas e fisica",
     );
     recusa(
         insumos(&[&t, "--zona", TOPO, "--lado", "9"]),
@@ -267,4 +267,100 @@ fn o_exemplo_cria_versao_conferida() {
     recusa(rodar("5"), "está fora do limite");
     let (t, _) = olhar(&t).unwrap();
     assert_eq!(t.versao("v01").unwrap().rotulo, "topete");
+}
+
+/// Etapas 7.10 a 7.13: o corpo da figura, a força por área com nome e o plug-in de tombar.
+#[test]
+fn corpo_da_figura_e_graus_ate_tombar() {
+    let p = Pasta::nova("p-fisica");
+    let t = boneco(&p);
+    let saida = p.em("corpo");
+    let r = insumos(&[&t, "--partes", "fisica", "--saida", &saida]).unwrap();
+    diz(&r, &["2 arquivos em "]);
+    let v: Value = serde_json::from_slice(&fs::read(p.em("corpo/fisica.json")).unwrap()).unwrap();
+    assert!(v["figura"]["massa_g"].as_f64().unwrap() > 1.0);
+    let regioes = r#"{"topo": {"tipo": "esfera", "centro": [0, 0, 20], "raio": 6}}"#;
+    fs::write(p.em("boneco/regioes.json"), regioes).unwrap();
+    let saida = p.em("corpo2");
+    let com = |mais: &[&str]| {
+        insumos(&[&[t.as_str(), "--partes", "fisica", "--saida", &saida], mais].concat())
+    };
+    recusa(com(&["--forca", "topo"]), "--forca: \"ÁREA=X,Y,Z\"");
+    recusa(com(&["--forca", "topo=1,2"]), "em newtons");
+    recusa(com(&["--forca", "topo=a,b,c"]), "em newtons");
+    recusa(com(&["--queda", "topo=1,2"]), "--queda: ");
+    let r = com(&[
+        "--forca",
+        "topo=0,0,-5; topo=1,0,0",
+        "--fixa",
+        "topo",
+        "--queda",
+        "topo=500",
+    ]);
+    diz(&r.unwrap(), &["3 arquivos em "]);
+    recusa(
+        insumos(&[&t, "--zona", TOPO, "--partes", "recorte", "--fixa", "topo"]),
+        "vão com --partes fisica",
+    );
+    let saida = p.em("tudo");
+    let r = insumos(&[
+        &t,
+        "--zona",
+        TOPO,
+        "--partes",
+        "recorte,fisica",
+        "--saida",
+        &saida,
+    ]);
+    diz(&r.unwrap(), &["na borda", "arquivos em"]);
+
+    // Um medidor que devolve o pior ponto e os valores.
+    let n = super::bola(10.0).objetos[0].malha.posicoes.len();
+    let valores = json!({&*super::bola(10.0).objetos[0].nome: vec![1.0; n]});
+    p.com("v.json", valores.to_string());
+    let nome = &super::bola(10.0).objetos[0].nome;
+    let script = format!(
+        r#"cp {} v.json; echo '{{"nota": 7, "unidade": "MPa", "valores": "v.json", "pior": {{"peca": "{nome}", "ponto": [1, 2, 3], "valor": 8}}}}' > resposta.json"#,
+        p.em("v.json")
+    );
+    escrever(
+        &p,
+        "forte",
+        "medida",
+        &script,
+        json!({"recebe": ["fisica"]}),
+    );
+    let r = chamar(&p, &["rodar", "forte", &t]).unwrap();
+    diz(
+        &r,
+        &[
+            "nota 7 MPa",
+            "pior: 8 MPa em",
+            "1.0,2.0,3.0",
+            "mapa_frente.png",
+        ],
+    );
+    escrever(&p, "area", "medida", NOTA, json!({}));
+    recusa(chamar(&p, &["rodar", "area", &t]), "diga a área");
+}
+
+/// O exemplo que vai com o projeto: um bloco de 20 × 20 × 40 tomba a 26,6 graus.
+#[test]
+fn tombar_responde_em_graus() {
+    let raiz = Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins");
+    if !raiz.join("tombar").exists() {
+        return;
+    }
+    let p = Pasta::nova("p-tombar");
+    let bloco = motor::Cena::de("Figura", motor::formas::caixa(20.0, 20.0, 40.0));
+    let t = super::boneco_de(&p, &bloco);
+    let r = plugin_em(&["rodar", "tombar", &t], &raiz, &p.0).unwrap();
+    diz(
+        &r,
+        &[
+            "nota 26.6 graus",
+            "antes de tombar",
+            "pior: 26.6 graus em Figura",
+        ],
+    );
 }

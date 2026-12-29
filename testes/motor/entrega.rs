@@ -5,14 +5,22 @@ use crate::{
     versoes::{bola, ficha},
 };
 use motor::{
-    Cena, arquivos,
-    exportar::exportar,
+    Cena, Mesa, Objeto, arquivos,
+    camadas::Config,
+    exportar::{Entrega, entregar, exportar},
+    formas,
     medida::{Fonte, Medida},
     plano::Plano,
+    plugin::Autorizacao,
     sessao::Sessao,
     trabalho::{Evento, Trabalho},
 };
-use serde_json::json;
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::Read,
+    path::{Path, PathBuf},
+};
 
 fn medida(confirmada: bool, encaixe: bool) -> Medida {
     Medida {
@@ -118,4 +126,159 @@ fn versao_descartada_ou_vazia_nao_sai() {
         "nenhuma peça visível",
     );
     recusou(exportar(&mut t, "v00", &["abc"], &[], None), "abc");
+}
+
+/// Entrega a `v00` com a configuração mudada por fora.
+fn com(
+    t: &mut Trabalho,
+    formatos: &[&str],
+    muda: Value,
+    separadas: bool,
+) -> Result<Vec<PathBuf>, String> {
+    let config = Config::padrao()
+        .com("projeto", &json!({"perfis": {"fdm": muda}}))
+        .unwrap();
+    let e = Entrega {
+        versao: "v00",
+        formatos,
+        impede: &[],
+        forcar: None,
+        config: &config,
+        escritores: &[],
+        autorizado: Autorizacao::default(),
+        cuidados: &["Sem brim por dentro.".into(), "Bico 0,4 & camada".into()],
+        separadas,
+    };
+    entregar(t, &e)
+}
+
+fn nome(a: &Path) -> &str {
+    a.file_name().unwrap().to_str().unwrap()
+}
+
+#[test]
+fn cada_peca_sai_deitada_no_lado_dela() {
+    let p = Pasta::nova("deitadas");
+    let mut c = Cena::de("Figura.placa 1/2", formas::caixa(20.0, 30.0, 40.0));
+    c.objetos[0].mesa = Some(Mesa {
+        normal: [1.0, 0.0, 0.0],
+    });
+    let mut outra = Objeto::novo("pé", formas::cubo(10.0));
+    outra.posicao = [5.0, 5.0, 90.0];
+    c.objetos.push(outra);
+    let mut t = Trabalho::criar(&p.0.join("t"), ficha(), &c).unwrap();
+    let feitos = com(
+        &mut t,
+        &["stl", "mixer"],
+        json!({"entre_pecas_mm": 7}),
+        false,
+    )
+    .unwrap();
+    let nomes: Vec<&str> = feitos.iter().map(|a| nome(a)).collect();
+    assert_eq!(
+        nomes,
+        [
+            "boneco_v00_100mm_placa_1_2.stl",
+            "boneco_v00_100mm_pé.stl",
+            "boneco_v00_100mm.mixer",
+            "boneco_v00_100mm_cuidados.txt"
+        ]
+    );
+    let lida = |i: usize| arquivos::ler(&feitos[i], None).unwrap().cena;
+    for (i, altura) in [(0, 20.0), (1, 10.0)] {
+        let m = lida(i).objetos[0].malha.medir();
+        assert!(m.minimo[2].abs() < 1e-4, "{i}: {:?}", m.minimo);
+        assert!((m.maximo[2] - altura).abs() < 1e-4, "{i}: {:?}", m.maximo);
+    }
+    // No arquivo de todas, uma ao lado da outra, com o espaço que a configuração manda.
+    let m: Vec<_> = lida(2).malhas().map(|m| m.medir()).collect();
+    assert_eq!(m.len(), 2);
+    assert!((m[1].minimo[0] - m[0].maximo[0] - 7.0).abs() < 1e-4);
+    assert!(m.iter().all(|m| m.minimo[2].abs() < 1e-4));
+
+    // Uma bola não tem lado plano: o lado guardado não serve de apoio.
+    let mut c = bola();
+    c.objetos[0].mesa = Some(Mesa {
+        normal: [1.0, 0.0, 0.0],
+    });
+    let mut t = Trabalho::criar(&p.0.join("b"), ficha(), &c).unwrap();
+    recusou(
+        com(&mut t, &["stl"], json!({}), false),
+        "Escolha o lado de novo com a operação mesa",
+    );
+}
+
+#[test]
+fn o_limite_de_triangulos_e_de_cada_peca() {
+    let p = Pasta::nova("limite");
+    let mut c = Cena::de("Figura.a", formas::cubo(10.0));
+    c.objetos.push(Objeto::novo("Figura.b", formas::cubo(10.0)));
+    let mut t = Trabalho::criar(&p.0.join("t"), ficha(), &c).unwrap();
+    // As duas somam 24, e cada uma tem 12.
+    assert!(com(&mut t, &["stl"], json!({"triangulos_max": 12}), true).is_ok());
+    recusou(
+        com(&mut t, &["stl"], json!({"triangulos_max": 11}), true),
+        "Figura.a tem 12 triângulos, e o perfil aceita até 11",
+    );
+}
+
+#[test]
+fn a_configuracao_do_fatiador_vai_inteira_no_3mf() {
+    let p = Pasta::nova("extras");
+    let mut t = Trabalho::criar(&p.0.join("t"), ficha(), &bola()).unwrap();
+    let texto = "; layer_height = 0.16\n; brim_type = outer_only\n";
+    let muda = json!({
+        "fatiador": {
+            "Metadata/Slic3r_PE.config": texto,
+            "Metadata/projeto.json": {"placa": 1},
+            "Metadata/notas.xml": "<a/>",
+        },
+        "extra": {"gaveta": "azul"},
+    });
+    let feitos = com(&mut t, &["3mf"], muda, false).unwrap();
+    let mut z = zip::ZipArchive::new(fs::File::open(&feitos[0]).unwrap()).unwrap();
+    let mut le = |nome: &str| {
+        let mut s = String::new();
+        z.by_name(nome).unwrap().read_to_string(&mut s).unwrap();
+        s
+    };
+    assert_eq!(le("Metadata/Slic3r_PE.config"), texto, "sem mudar nada");
+    let json_de = |s: String| serde_json::from_str::<Value>(&s).unwrap();
+    assert_eq!(json_de(le("Metadata/projeto.json")), json!({"placa": 1}));
+    assert_eq!(
+        json_de(le("Metadata/mixer_extra.json")),
+        json!({"gaveta": "azul"})
+    );
+    let tipos = le("[Content_Types].xml");
+    for e in ["config", "json", "xml"] {
+        assert_eq!(
+            tipos.matches(&format!("Extension=\"{e}\"")).count(),
+            1,
+            "{e}"
+        );
+    }
+    assert!(le("3D/3dmodel.model").contains("Sem brim por dentro.\nBico 0,4 &amp; camada<"));
+    let modelo = lib3mf::Model::from_reader(fs::File::open(&feitos[0]).unwrap()).unwrap();
+    assert_eq!(
+        modelo.build.items.len(),
+        1,
+        "outra biblioteca continua abrindo"
+    );
+
+    // Nome que não serve é recusado, e não sobra um arquivo pela metade.
+    fs::remove_file(&feitos[0]).unwrap();
+    for ruim in [
+        "3D/3dmodel.model",
+        "/a.config",
+        "../a.config",
+        "sem_ponto",
+        "a\"b.config",
+    ] {
+        let muda = json!({"fatiador": {ruim: "x"}});
+        recusou(
+            com(&mut t, &["3mf"], muda, false),
+            "não serve de nome dentro do 3MF",
+        );
+        assert!(!feitos[0].exists(), "{ruim}");
+    }
 }

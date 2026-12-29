@@ -9,9 +9,10 @@ use crate::{
     Arvore, Cena, Objeto, arquivos,
     camadas::Config,
     contrato::Dado,
+    esforco::{Cargas, Pior, empacotar_fisica, pintar_valores},
     esquema,
     formas::esfera,
-    insumos::{Escolha, Insumo, empacotar},
+    insumos::{Escolha, Insumo, Pacote, empacotar},
     mapas::diferenca,
     regiao::Forma,
     sessao::{Proposta, Resultado, Sessao},
@@ -114,6 +115,9 @@ struct Resposta {
     nota: Option<f64>,
     unidade: String,
     texto: String,
+    /// Um valor por vértice de cada peça de `fisica.json`: `{"Peça": [1.0, null, ...]}`.
+    valores: Option<String>,
+    pior: Option<Pior>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -121,6 +125,11 @@ pub struct Nota {
     pub valor: f64,
     pub unidade: String,
     pub texto: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pior: Option<Pior>,
+    /// Imagens dos valores por vértice, com o caminho a partir da pasta do trabalho.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mapas: Vec<String>,
 }
 
 /// Onde o plug-in quer chegar, guardado para a escultura usar depois.
@@ -345,6 +354,8 @@ pub struct Chamado<'a> {
     pub zona: Zona,
     pub parametros: Value,
     pub autorizado: Autorizacao,
+    /// O que prende a figura e o que age nela, para quem recebe `fisica`.
+    pub cargas: Cargas,
 }
 
 impl Chamado<'_> {
@@ -358,27 +369,42 @@ impl Chamado<'_> {
     }
 
     /// Empacota a área, roda o programa e devolve o que ele respondeu.
-    fn rodar(
-        &self,
-        s: &Sessao,
-        tipo: Tipo,
-    ) -> Result<(PathBuf, Resposta, crate::insumos::Pacote), String> {
+    fn rodar(&self, s: &Sessao, tipo: Tipo) -> Result<(PathBuf, Resposta, Option<Pacote>), String> {
         let p = self.plugin;
         p.liberar(tipo, &self.parametros, self.autorizado)?;
         let pasta = pasta_do_pedido(&s.trabalho, &p.ficha.nome)?;
-        let zona = s.trabalho.guia()?.trocar(&self.zona, s.cena())?;
-        let escolha = Escolha {
-            versao: &s.lugar(),
-            zona: &zona,
-            regioes: &s.trabalho.regioes()?,
-            partes: &p.ficha.recebe,
-            vistas: &[],
-            lado: 512,
+        let guia = s.trabalho.guia()?;
+        let perfil = s.trabalho.config.perfil(&s.trabalho.ficha.perfil)?;
+        let fisica = p.ficha.recebe.contains(&Insumo::Fisica);
+        if !fisica && !self.cargas.vazias() {
+            return Err(format!(
+                "{} não recebe área fixa, força nem queda",
+                p.ficha.nome
+            ));
+        }
+        // Quem só quer o corpo da figura não precisa de área nenhuma.
+        let so_fisica = tipo == Tipo::Medida && p.ficha.recebe == [Insumo::Fisica];
+        let pacote = if so_fisica {
+            None
+        } else {
+            let escolha = Escolha {
+                versao: &s.lugar(),
+                zona: &guia.trocar(&self.zona, s.cena())?,
+                regioes: &guia.regioes,
+                partes: &p.ficha.recebe,
+                vistas: &[],
+                lado: 512,
+            };
+            Some(empacotar(s.cena(), &escolha, &pasta)?)
         };
-        let pacote = empacotar(s.cena(), &escolha, &pasta)?;
+        if fisica {
+            let c = s.trabalho.config.encaixes()?.conferir;
+            let cargas = Some((&self.cargas, &guia));
+            empacotar_fisica(s.cena(), &perfil, &c, cargas, &pasta)?;
+        }
         // O programa recebe também o perfil, com o bloco `extra` de quem configurou.
         let mut pedido = self.pedido();
-        pedido["perfil"] = json!(s.trabalho.config.perfil(&s.trabalho.ficha.perfil)?);
+        pedido["perfil"] = json!(perfil);
         let r = p.rodar(&pasta, &pedido)?;
         Ok((pasta, r, pacote))
     }
@@ -388,6 +414,7 @@ impl Chamado<'_> {
         let p = self.plugin;
         let montar = || {
             let (pasta, r, pacote) = self.rodar(s, Tipo::Operacao)?;
+            let pacote = pacote.ok_or("a proposta ficou sem o recorte")?;
             let mut cena = s.cena().clone();
             if r.malha.is_some() || r.imagem.is_none() {
                 let a = p.arquivo(&pasta, r.malha.as_ref(), "malha")?;
@@ -420,12 +447,28 @@ impl Chamado<'_> {
     /// Tipo medida: uma nota, que fica no histórico.
     pub fn medir(&self, s: &mut Sessao) -> Result<Nota, String> {
         let p = &self.plugin.ficha;
-        let (_, r, _) = self.rodar(s, Tipo::Medida)?;
+        let (pasta, r, _) = self.rodar(s, Tipo::Medida)?;
         let valor = r.nota.filter(|n| n.is_finite());
+        if let Some(x) = &r.pior {
+            s.cena()
+                .peca(&x.peca)
+                .map_err(|e| format!("{}: pior: {e}", p.nome))?;
+        }
+        let mapas = if r.valores.is_some() {
+            let a = self.plugin.arquivo(&pasta, r.valores.as_ref(), "valores")?;
+            let l = pintar_valores(s.cena(), &a, &r.unidade, &pasta)
+                .map_err(|e| format!("{}: {e}", p.nome))?;
+            let onde = pasta.file_name().unwrap_or_default().to_string_lossy();
+            l.iter().map(|n| format!("{PEDIDOS}/{onde}/{n}")).collect()
+        } else {
+            vec![]
+        };
         let nota = Nota {
             valor: valor.ok_or(format!("{}: a resposta não trouxe a nota", p.nome))?,
             unidade: r.unidade,
             texto: r.texto,
+            pior: r.pior,
+            mapas,
         };
         let (versao, plugin) = (s.lugar(), self.plugin.assinatura(&self.parametros));
         s.trabalho.anotar(Evento::Nota {
@@ -440,6 +483,7 @@ impl Chamado<'_> {
     pub fn mirar(&self, s: &mut Sessao) -> Result<Alvo, String> {
         let f = &self.plugin.ficha;
         let (pasta, r, pacote) = self.rodar(s, Tipo::Alvo)?;
+        let pacote = pacote.ok_or("o alvo ficou sem o recorte")?;
         let a = self.plugin.arquivo(&pasta, r.alvo.as_ref(), "alvo")?;
         let volta = arquivos::ler(&a, None)?.cena;
         let base = s
@@ -603,6 +647,7 @@ impl Plugin {
             zona: Zona::Forma(topo),
             parametros: self.ficha.exemplo.clone(),
             autorizado: a,
+            cargas: Cargas::default(),
         };
         match self.ficha.tipo {
             Tipo::Operacao => {

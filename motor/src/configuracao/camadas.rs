@@ -336,6 +336,12 @@ impl Config {
         }
     }
 
+    /// O conteúdo de um dos arquivos da pasta (`perfis`, `encaixes` ou `regras`) como a
+    /// camada seguinte.
+    pub fn com_arquivo(&self, camada: &str, nome: &str, v: Value) -> Result<Self, String> {
+        self.com(camada, &abrir_arquivo(nome, v)?)
+    }
+
     /// Os arquivos de uma pasta como a camada seguinte. Pasta que não existe não muda nada.
     pub fn com_pasta(&self, camada: &str, pasta: &Path) -> Result<Self, String> {
         let (v, ruins) = ler_pasta(pasta);
@@ -479,7 +485,7 @@ impl Config {
 
     pub fn perfil(&self, nome: &str) -> Result<Perfil, String> {
         let (mut v, _) = self.herdado(nome, &mut vec![])?;
-        // Estes quatro nascem vazios: grupo vazio não tem valor para guardar.
+        // Estes três nascem vazios: grupo vazio não tem valor para guardar.
         for campo in ["folgas", "fatiador", "extra"] {
             let o = v.as_object_mut().ok_or("perfil vazio")?;
             o.entry(campo).or_insert_with(|| json!({}));
@@ -519,6 +525,8 @@ impl Config {
             Some(_) => r.forca == Forca::Desligada,
             None => false,
         };
+        // Valer só para algumas peças também afrouxa: as outras ficariam sem ela.
+        let fraca = fraca || m.no_minimo.is_some() && !r.pecas.is_empty();
         if fraca && nome == r.medida {
             return Err(erro(
                 "protege a malha e não se afrouxa por configuração. Para uma entrega só, use \
@@ -594,21 +602,18 @@ impl Config {
         c.plugins.clone_from(&self.plugins);
         c.valores["regras"] = json!({});
         c.origens.retain(|k, _| !k.starts_with("regras."));
-        for (_, p) in o
-            .get_mut("perfis")
-            .and_then(Value::as_object_mut)
-            .into_iter()
-            .flatten()
-        {
-            p["herda"] = json!([]);
-        }
-        let mut c = c.com("versão", &v)?;
+        let com_pai = |pai: Value| {
+            let mut v = v.clone();
+            let perfis = v.get_mut("perfis").and_then(Value::as_object_mut);
+            for (nome, p) in perfis.into_iter().flatten() {
+                // O de fábrica já está embaixo dele mesmo.
+                let dele = nome == de_fabrica();
+                p["herda"] = if dele { json!([]) } else { pai.clone() };
+            }
+            c.com("versão", &v)
+        };
         // O perfil guardado pode ser de antes de um campo novo.
-        let nome = c.perfil_padrao();
-        if c.perfil(&nome).is_err() {
-            c.valores["perfis"][&nome]["herda"] = json!(de_fabrica());
-        }
-        Ok(c)
+        com_pai(json!([])).or_else(|_| com_pai(json!(de_fabrica())))
     }
 
     /// Muda quando qualquer valor que a análise usa muda.

@@ -105,9 +105,10 @@ checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
 
 [[package]]
 name = "cli"
-version = "0.0.1"
+version = "0.7.0"
 dependencies = [
  "glam 0.34.4",
+ "image",
  "motor",
  "serde",
  "serde_json",
@@ -777,7 +778,7 @@ dependencies = [
 
 [[package]]
 name = "motor"
-version = "0.0.1"
+version = "0.7.0"
 dependencies = [
  "bytemuck",
  "faer",

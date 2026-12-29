@@ -379,8 +379,16 @@ fn dividir_recusa_corte_vazio_e_pino_que_nao_cabe() {
             ("dividir", com(json!({"diametro": 19.0})), "não cabe"),
             ("dividir", com(json!({"comprimento": 19.5})), "não cabe"),
             ("dividir", com(json!({"centro": [8, 0, 0]})), "não cabe"),
+            (
+                "dividir",
+                json!({"ponto": [0, 0, 20], "normal": [0, 0.02, 1]}),
+                "sai em degraus",
+            ),
         ],
     );
+    // Quem quer o corte inclinado assim mesmo diz isso.
+    let p = json!({"ponto": [0, 0, 20], "normal": [0, 0.02, 1], "aceitar_degrau": true});
+    assert_eq!(fazer(&c, "dividir", &p).unwrap().objetos.len(), 2);
     // O comando de mesmo nome é outra coisa, e o manual diz isso.
     let r = motor::contrato::Registro::default();
     consta(

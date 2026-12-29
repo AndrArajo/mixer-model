@@ -8,7 +8,8 @@ fácil de usar por uma pessoa, um script ou uma IA. O pedido é curto, a respost
 10 linhas de números e, na dúvida, ele pergunta ou recusa em vez de adivinhar.
 
 **Em construção.** Já dá para medir, desenhar, achar áreas, editar a malha, juntar e furar sólidos,
-consertar, versionar e exportar. Separar em peças, esculpir e pintar chegam nas próximas etapas.
+consertar, separar em peças com encaixe, versionar e preparar para o fatiador. Esculpir e pintar
+chegam nas próximas etapas.
 
 ## O que já funciona
 
@@ -21,7 +22,8 @@ consertar, versionar e exportar. Separar em peças, esculpir e pintar chegam nas
 | 4. Achar a área certa por nome e descrição | pronta |
 | 5. Edição básica: tamanho, seleção, volume, corte, arrumação e modificadores | pronta |
 | 6. Sólidos e conserto: booleana, furos, espessura e vãos | pronta |
-| 7 a 15. Peças, escultura, textura e uso no dia a dia | no [plano](PLANO.md) |
+| 7. Peças, encaixe e impressão, com a configuração de fora | pronta |
+| 8 a 15. Escultura, textura e uso no dia a dia | no [plano](PLANO.md) |
 
 - **Arquivos:** lê `.mixer`, `.stl`, `.obj`, `.glb` e `.ply`; grava esses e `.3mf`. O
   `.mixer` é o formato próprio, que guarda tudo.
@@ -57,6 +59,19 @@ consertar, versionar e exportar. Separar em peças, esculpir e pintar chegam nas
   refazer e comparar.
 - **Conferência automática:** se a mudança quebra a malha, afina a parede ou sai da área
   permitida, ela é desfeita e o motor diz por quê.
+- **Separar em peças:** por altura, por área ou por plano, com pino solto ou fixo e a folga certa para
+  cada tipo de encaixe.
+- **Conferir o encaixe:** `pecas-conferir` mede a folga entre as peças e recusa apertado e frouxo;
+  `montagem` simula cada peça entrando e saindo e diz onde ela bate.
+- **Cupom de teste:** uma fatia do encaixe com três folgas numeradas, que imprime em minutos. A que
+  servir vai para a sua configuração.
+- **Antes de imprimir:** aviso de degrau em face quase deitada, de pino fino em pé e de altura que não
+  fecha com a camada; imagem da primeira camada; e os cuidados do fatiador junto do 3MF. Superfície que
+  se toca na mesma aresta, e que abriria no fatiador, se conserta com `desencostar`.
+- **Logo:** `gravar_logo` refaz o traço da imagem na largura que o bico consegue.
+- **Zona livre:** um espaço que nenhuma operação pode invadir, como "0,5 mm em volta dos óculos".
+- **Dados para engenharia:** massa, centro de massa, inércia, apoio e contato entre as peças, para um
+  plug-in fazer conta de queda ou de esforço.
 - **Travas:** área aprovada ou editada à mão não muda sem ordem.
 - **Plug-ins:** programas à parte, em qualquer linguagem. Eles só propõem; o motor confere
   e aplica. Veja o [guia](plugins/LEIA.md).
@@ -122,6 +137,41 @@ Conferir a versão inteira e gravar os arquivos de impressão:
 ./dev mixer exportar teste --formatos stl,3mf
 ```
 
+## Configurar de fora
+
+Impressora, material, folgas, regras e plug-ins ficam numa pasta sua, sem mexer neste repositório nem
+recompilar. O motor procura a pasta em `--config PASTA`, na variável `MIXER_CONFIG` ou em `mixer/` na
+pasta atual. Sem ela, valem os padrões.
+
+| Arquivo | O que tem |
+|---|---|
+| `perfis.json` | impressora, bico, camada, material, brim, logo e configuração do fatiador |
+| `encaixes.json` | folga por tipo de encaixe, pino e cupom |
+| `regras.json` | cada regra, com limite e força: `impede`, `avisa` ou `desligada` |
+| `plugins/` | os seus plug-ins, inclusive para exportar do seu jeito |
+
+Escreva só o que muda. Este `perfis.json` cria um material a partir do padrão:
+
+```json
+{
+  "formato": 1,
+  "padrao": "minha",
+  "perfis": {
+    "minha": { "herda": "fdm", "parede_min_mm": 1.0, "folgas": { "pino": 0.25 }, "material": { "nome": "PETG" } }
+  }
+}
+```
+
+```bash
+./dev mixer --config ~/minha-pasta config
+```
+
+O comando mostra o que mudou e de onde veio cada valor; `config conferir` acha erro antes de usar. O
+que o motor não conhece vai em `extra`: ele guarda e entrega ao plug-in e ao 3MF.
+
+Para levar o motor a um projeto de peças sob medida, há um pedido pronto em
+[PROMPT_GEOMETRIA.md](PROMPT_GEOMETRIA.md).
+
 ## Comandos mais usados
 
 Todos começam com `./dev mixer`. Sem argumentos, o comando mostra como se usa.
@@ -130,8 +180,10 @@ Todos começam com `./dev mixer`. Sem argumentos, o comando mostra como se usa.
 |---|---|
 | Versões | `novo`, `corrigir`, `fechar-local`, `ensaiar`, `sessao`, `desfazer`, `refazer`, `versoes`, `estado`, `descartar`, `exportar` |
 | Julgar | `comparar`, `validar`, `revisar`, `criterio`, `travar`, `aceitar-zona`, `medida` |
+| Configurar | `config` |
 | Consultar | `ref`, `decidir`, `mapa`, `ver`, `diario`, `historico` |
 | Medir | `info`, `analisar`, `pre-analisar`, `regiao`, `rugosidade`, `frestas`, `secao`, `degrau`, `ponto`, `regua` |
+| Peças e impressão | `pecas-conferir`, `montagem`, `cupom`, `livre`, `imprimir`, `primeira`, `logo`, `pecas-campo` |
 | Áreas em palavras | `area`, `etiquetas`, `partes`, `nomear`, `juntar`, `dividir` |
 | Seleção à mão e peças prontas | `selecionar`, `biblioteca` |
 | Imagem | `render`, `montar` |
@@ -159,9 +211,10 @@ parte é pulada.
 |---|---|
 | `motor` | a biblioteca, com o código em pastas por assunto |
 | `cli` | o comando `mixer` |
-| `plugins` | guia e um exemplo em Python, o `inflar` |
+| `plugins` | guia e dois exemplos em Python: `inflar`, que muda a forma, e `tombar`, que dá nota |
 | `testes` | testes unitários de tudo |
 | `motor/tests` | testes com modelos reais |
+| `fatiador` | o PrusaSlicer num contêiner próprio, só para conferir o que o motor exporta |
 | `conversor` | lê `.blend` para criar casos de teste e gera a referência das formas; é o único lugar com Blender |
 
 As operações de edição são comparadas com o Blender em 100 formas simples. `./dev referencia` refaz

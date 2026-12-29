@@ -131,6 +131,11 @@ fn erro_diz_o_caminho_e_sugere() {
         regra(json!({"furos": {"forca": "avisa"}})),
         "protege a malha",
     );
+    // Valer só para uma peça que não existe seria o mesmo que desligar.
+    ruim(
+        regra(json!({"furos": {"pecas": ["nada"]}})),
+        "protege a malha",
+    );
     ruim(regra(json!({"furos": {"medida": "tomba"}})), "não muda");
     ruim(
         regra(json!({"faces_que_se_cruzam": {"forca": "desligada"}})),
@@ -237,6 +242,14 @@ fn a_guardada_volta_com_os_mesmos_numeros() {
     p.remove("entre_pecas_mm");
     let p = hoje.de_guardada(&velha).unwrap().perfil("fdm").unwrap();
     assert_eq!((p.parede_min_mm, p.entre_pecas_mm), (0.9, 5.0));
+    // E o mesmo com um perfil de nome próprio, que o motor não tem.
+    let minha = json!({"perfis": {"minha": {"herda": "fdm", "parede_min_mm": 0.7}}});
+    let c = Config::padrao().com("projeto", &minha).unwrap();
+    let mut velha = c.guardada("minha").unwrap();
+    let p = velha["perfis"]["minha"].as_object_mut().unwrap();
+    p.remove("entre_pecas_mm");
+    let p = hoje.de_guardada(&velha).unwrap().perfil("minha").unwrap();
+    assert_eq!((p.parede_min_mm, p.entre_pecas_mm), (0.7, 5.0));
     recusou(hoje.de_guardada(&Value::Null), "vazia");
     recusou(hoje.de_guardada(&json!({"formato": 99})), "motor mais novo");
 }

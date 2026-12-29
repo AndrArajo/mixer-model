@@ -32,19 +32,26 @@ pub(crate) fn amostras(a: &Arvore, passo: f64, vale: impl Fn(u32) -> bool) -> Ve
             continue;
         }
         let n = v / (2.0 * area);
-        // A face vira `k × k` triângulos iguais, e cada um dá o seu meio.
-        let lado = p.distance(q).max(q.distance(r)).max(r.distance(p));
-        let k = (lado / passo).ceil().clamp(1.0, 400.0) as u32;
-        let (u, w) = ((q - p) / f64::from(k), (r - p) / f64::from(k));
-        let area = area / f64::from(k * k);
-        for i in 0..k {
-            for j in 0..k - i {
-                let o = p + u * f64::from(i) + w * f64::from(j);
-                l.push(Amostra { p: o + (u + w) / 3.0, n, area });
-                if i + j + 1 < k {
-                    l.push(Amostra { p: o + (u + w) * (2.0 / 3.0), n, area });
-                }
-            }
+        // Em faixas ao longo do lado maior: uma lasca comprida dá uma fila só de pontos.
+        let lados = [(p, q, r), (q, r, p), (r, p, q)];
+        let maior = lados
+            .into_iter()
+            .max_by(|a, b| a.0.distance(a.1).total_cmp(&b.0.distance(b.1)));
+        let Some((p, q, r)) = maior else { continue };
+        let lado = p.distance(q);
+        let faixas = (2.0 * area / lado / passo).ceil().max(1.0);
+        for i in 0..faixas as u32 {
+            // Quanto falta para a ponta, no começo e no fim da faixa.
+            let (a, b) = (1.0 - f64::from(i) / faixas, 1.0 - f64::from(i + 1) / faixas);
+            let alto = 1.0 - a + (a - b) / 3.0 * (a + 2.0 * b) / (a + b);
+            let (de, ate) = (p.lerp(r, alto), q.lerp(r, alto));
+            let n_na_faixa = (de.distance(ate) / passo).ceil().max(1.0);
+            let cada = area * (a * a - b * b) / n_na_faixa;
+            l.extend((0..n_na_faixa as u32).map(|k| Amostra {
+                p: de.lerp(ate, (f64::from(k) + 0.5) / n_na_faixa),
+                n,
+                area: cada,
+            }));
         }
     }
     l

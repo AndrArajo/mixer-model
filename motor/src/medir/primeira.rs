@@ -79,7 +79,7 @@ fn aproximar(f: &[f64], sai: &mut [f64], v: &mut Vec<usize>, z: &mut Vec<f64>) {
 }
 
 /// De cada ponto até o mais perto em que `cheio` vale, em pontos.
-fn distancias(cheio: &[bool], largura: usize, altura: usize) -> Vec<f64> {
+pub(crate) fn distancias(cheio: &[bool], largura: usize, altura: usize) -> Vec<f64> {
     let marca = |c: &bool| if *c { 0.0 } else { f64::INFINITY };
     let mut d: Vec<f64> = cheio.iter().map(marca).collect();
     let (mut v, mut z) = (Vec::new(), Vec::new());
@@ -130,7 +130,7 @@ pub fn desenhar(m: &Malha, perfil: &Perfil) -> Option<Desenho> {
     let maior = (x1 - x0).max(y1 - y0);
     let brim = perfil.brim.distancia_mm + perfil.brim.largura_mm;
     let lado = (perfil.primeira_camada.linha_mm / 8.0).max((maior + 2.0 * brim) / MAIOR_LADO);
-    let borda = brim + 2.0 * lado;
+    let borda = brim + perfil.compensacao.contorno_mm.max(0.0) + 2.0 * lado;
     let tamanho = |a: f64, b: f64| ((b - a + 2.0 * borda) / lado).ceil() as usize + 1;
     let (largura, altura) = (tamanho(x0, x1), tamanho(y0, y1));
     // Em cada linha do desenho, onde se entra e se sai do plástico.
@@ -186,16 +186,22 @@ pub fn desenhar(m: &Malha, perfil: &Perfil) -> Option<Desenho> {
     }
     let longe = distancias(&cheio, largura, altura);
     let b = perfil.brim;
-    let no_brim = |i: usize| {
+    // O fatiador muda o contorno antes de imprimir: o plástico anda para fora ou para dentro,
+    // e o brim começa na beira nova.
+    let c = perfil.compensacao;
+    let cresce = c.contorno_mm - c.primeira_camada_mm;
+    let abre = c.furo_mm + c.primeira_camada_mm;
+    let no_brim = |d: f64| d > b.distancia_mm && d <= brim;
+    let pontos = (0..cheio.len()).map(|i| {
         let d = longe[i] * lado;
-        d > b.distancia_mm && d <= brim
-    };
-    let pontos = (0..cheio.len()).map(|i| match (cheio[i], fora[i]) {
-        (true, _) => Ponto::Cheio,
-        (_, true) if b.lugar.sai() && no_brim(i) => Ponto::Brim,
-        (_, true) => Ponto::Fora,
-        _ if b.lugar.entra() && no_brim(i) => Ponto::Tapado,
-        _ => Ponto::Aberto,
+        match (cheio[i], fora[i]) {
+            (true, _) => Ponto::Cheio,
+            (_, true) if d <= cresce => Ponto::Cheio,
+            (_, true) if b.lugar.sai() && no_brim(d - cresce) => Ponto::Brim,
+            (_, true) => Ponto::Fora,
+            _ if d <= -abre || b.lugar.entra() && no_brim(d + abre) => Ponto::Tapado,
+            _ => Ponto::Aberto,
+        }
     });
     Some(Desenho {
         largura,

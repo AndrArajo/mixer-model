@@ -25,8 +25,24 @@ pub struct Tipo {
     pub folga_mm: f64,
     /// Da menor à maior que a conferência deixa passar.
     pub aceita_mm: [f64; 2],
+    /// Onde a folga vale.
+    #[serde(default)]
+    pub mede: Mede,
     #[serde(default)]
     pub descricao: String,
+}
+
+/// O que se confere num encaixe.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Mede {
+    /// A folga das paredes ao longo do encaixe: pino, luva, gaveta.
+    #[default]
+    Paredes,
+    /// A de toda face que está de frente para a outra peça: rosca, cone.
+    Faces,
+    /// Só o volume que as duas dividem: um lugar que precisa ficar vago.
+    Volume,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -88,7 +104,7 @@ pub struct Conferir {
     /// Superfícies mais longe do que isto não fazem parte do encaixe.
     #[schemars(range(min = 0.1, max = 20.0))]
     pub alcance_mm: f64,
-    /// Passo da peça no caminho da montagem.
+    /// Distância entre os pontos testados no caminho da montagem.
     #[schemars(range(min = 0.01, max = 10.0))]
     pub caminho_passo_mm: f64,
 }
@@ -108,6 +124,8 @@ pub struct Cupom {
     pub numero_mm: f64,
     #[schemars(range(min = 0.1, max = 10.0))]
     pub relevo_mm: f64,
+    /// Diâmetros do cupom de pinos em pé.
+    pub em_pe_mm: Vec<f64>,
 }
 
 impl Encaixes {

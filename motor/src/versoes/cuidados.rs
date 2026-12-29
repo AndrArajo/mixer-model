@@ -26,6 +26,13 @@ pub fn cuidados(r: &Relatorio, perfil: &Perfil, deitada: bool) -> Vec<String> {
     if rebaixo && !p.brim.lugar.entra() {
         l.push("Brim só por fora: por dentro ele tapa o rebaixo da primeira camada.".into());
     }
+    if let Some(f) = r.pecas.iter().find_map(|x| x.fora_da_camada.first()) {
+        let [a, b] = f.fecham_mm.map(|v| mm((v * 100.0).round() / 100.0));
+        l.push(format!(
+            "Não mude a altura da camada: a face a {} mm da mesa já não fecha (fecharia em {a} ou {b}).",
+            mm((f.altura_mm * 100.0).round() / 100.0)
+        ));
+    }
     let c = p.compensacao;
     l.push(format!(
         "Compensação de contorno {} e de furo {} mm: a folga do encaixe já está no desenho.",

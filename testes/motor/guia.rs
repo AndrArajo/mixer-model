@@ -54,6 +54,7 @@ fn guia(b: &Boneco) -> Guia {
     Guia {
         regioes: Regioes::new(),
         mapa: Some(b.mapa.clone()),
+        ..Guia::default()
     }
 }
 

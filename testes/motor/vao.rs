@@ -133,7 +133,7 @@ fn a_rebarba_fina_sai() {
 }
 
 /// Duas chapas grossas com um vão entre elas, na mesma peça.
-fn duas(vao: f32) -> Cena {
+pub fn duas(vao: f32) -> Cena {
     let mut b = formas::caixa(10.0, 10.0, 4.0);
     b.posicoes.iter_mut().for_each(|p| p[2] += 4.0 + vao);
     let c = Cena::de(

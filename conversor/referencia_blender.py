@@ -996,6 +996,89 @@ def solidos():
     return l
 
 
+# ---------------------------------------------------------------- 7.1 e 7.2 peças
+
+@caso
+def pecas():
+    l = []
+
+    def feita(bm, contas, nome="Peca"):
+        """`bm` depois das contas de sólidos, uma por uma."""
+        ob = objeto(bm, nome)
+        for i, (qual, outra) in enumerate(contas):
+            m = ob.modifiers.new(f"m{i}", "BOOLEAN")
+            m.operation, m.solver, m.object = qual, "EXACT", objeto(outra, f"Conta{i}")
+        return superficie_feita(ob)
+
+    def feita_em(bm, qual, outra):
+        """Uma conta só, que volta como BMesh para entrar em outra."""
+        ob = objeto(bm, "Meio")
+        m = ob.modifiers.new("m", "BOOLEAN")
+        m.operation, m.solver, m.object = qual, "EXACT", objeto(outra, "Conta")
+        bpy.context.view_layer.update()
+        fim = bmesh.new()
+        fim.from_object(ob, bpy.context.evaluated_depsgraph_get())
+        return fim
+
+    def tabelas(prefixo, bm):
+        t = tabela(em_malha(bm))
+        return {f"{prefixo}v": t["p"], f"{prefixo}f": t["t"]}
+
+    def certo(op, parametros, antes, depois, **mais):
+        l.append(linha(op, parametros, antes, depois, forma=True, **mais))
+
+    # Um degrau: o lado alto passa do corte, e o baixo não.
+    def degrau():
+        bm = cubo()
+        bmesh.ops.scale(bm, verts=[v for v in bm.verts if v.co.x > 0], vec=(1, 1, 0.4))
+        return bm
+
+    def acima(z):
+        return bloco((40, 40, 40), (0, 0, z + 20))
+
+    certo("separar_acima_de_z", {"para": "Alto", "z_corte": 6.0}, [tabela(em_malha(degrau()))],
+          [feita(degrau(), [("DIFFERENCE", acima(6))]),
+           feita(degrau(), [("INTERSECT", acima(6))], "Alto")])
+    descida = bola(5, 4)
+    bmesh.ops.translate(descida, verts=descida.verts[:], vec=(0, 0, -0.7))
+    certo("achatar_base", {"altura_mm": 0.7}, [tabela(em_malha(bola(5, 4)))],
+          [feita(descida, [("INTERSECT", acima(0))])])
+
+    marca = bloco((4, 2, 2), (1, 1, 10), (0, 0, 25))
+    for modo in ("DIFFERENCE", "UNION"):
+        certo("gravar_npz", {"operacao": modo}, [tabela(em_malha(cubo()))],
+              [feita(cubo(), [(modo, marca.copy())])], tabelas=tabelas("", marca))
+
+    # O pedaço passa para a vizinha com 0,3 de vão nos lados que ficam na peça de origem.
+    def vizinha():
+        return bloco((10, 10, 10), (10, 0, 5))
+
+    def tira(folga):
+        return bloco(tuple(d - 2 * folga for d in (6, 4, 4)), (4, 0, 5))
+
+    outra = tabela(em_malha(vizinha()), "Outra")
+    forma = {"forma": "caixa", "centro": [4, 0, 5], "dimensoes": [6, 4, 4]}
+    for folga in (0.0, 0.3):
+        vai = feita_em(cubo(), "INTERSECT", tira(folga))
+        certo("transferir_volume", {"para": "Outra", "formas": [forma], "folga_mm": folga},
+              [tabela(em_malha(cubo())), outra],
+              [feita(cubo(), [("DIFFERENCE", tira(0.0))]),
+               feita(vizinha(), [("UNION", vai)], "Outra")], objeto="Peca")
+
+    # A base fica com 0,2 de vão, metade de cada lado; o miolo dos efeitos sai do resto.
+    base, fora = bloco((20, 20, 8), (0, 0, -0.1)), bloco((20, 20, 8.2), (0, 0, 0))
+    perto = bloco((4, 20, 20), (5, 0, 5))
+    certo("separar_pecas", {"folga_mm": 0.2, "nomes": {
+              "personagem": "Peca", "proximos": "Perto", "base": "Base"}},
+          [tabela(em_malha(cubo()))],
+          [feita(cubo(), [("DIFFERENCE", fora.copy()), ("DIFFERENCE", perto.copy())]),
+           feita(cubo(), [("INTERSECT", base.copy())], "Base"),
+           feita(cubo(), [("DIFFERENCE", fora.copy()), ("INTERSECT", perto.copy())], "Perto")],
+          tabelas={**tabelas("A_base_", base), **tabelas("A_resto_", fora),
+                   **tabelas("P_", perto), "folga": [0.2], "nverts": [8]})
+    return l
+
+
 # ---------------------------------------------------------------- 5.1 e 5.2 seleção
 
 @caso

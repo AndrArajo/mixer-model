@@ -143,7 +143,12 @@ fn fazer(c: &Caso, pasta: &Pasta) -> Result<Cena, String> {
     if !c.tabelas.is_empty() {
         let a = pasta.0.join("t.npz");
         npz(&a, &c.tabelas);
-        p.insert("arquivo".into(), json!(a));
+        let campo = if c.op == "separar_pecas" {
+            "cortadores_npz"
+        } else {
+            "arquivo"
+        };
+        p.insert(campo.into(), json!(a));
     }
     if let Some(v) = &c.escultura {
         let mut outra = cena.clone();
@@ -416,6 +421,7 @@ grupos! {
     objetos_como_no_blender: "objetos";
     selecao_como_no_blender: "selecao";
     solidos_como_no_blender: "solidos";
+    pecas_como_no_blender: "pecas";
 }
 
 /// Quem não tem par no Blender precisa dizer por quê aqui.
@@ -466,6 +472,36 @@ fn toda_operacao_tem_par_no_blender() {
             "o Blender não fecha só o vão: o teste mede o que encheu e o que ficou igual",
         ),
         ("fresta", "o Blender não tem: o teste mede a largura do vão"),
+        ("mesa", "só guarda o lado que fica na mesa"),
+        (
+            "pinos",
+            "o teste mede o diâmetro, a fundura e a folga de cada furo",
+        ),
+        (
+            "desencostar",
+            "o Blender não separa o que só se toca: o teste solda os pontos e conta as faces",
+        ),
+        (
+            "gravar_logo",
+            "o Blender não lê imagem: o teste mede a fundura e o lado de cada traço",
+        ),
+        (
+            "refazer_face_npz",
+            "conferida pela folga medida contra a outra peça",
+        ),
+        (
+            "assentar_superficie_npz",
+            "conferida pela distância até a outra peça",
+        ),
+        (
+            "trocar_base_npz",
+            "corta, como separar_acima_de_z, e põe a peça do arquivo",
+        ),
+        (
+            "trocar_tampa_npz",
+            "só troca os triângulos de cima pelos do arquivo",
+        ),
+        ("trocar_peca_npz", "só põe a malha do arquivo no lugar"),
     ];
     let r = Registro::default();
     let faltam: Vec<&str> = r

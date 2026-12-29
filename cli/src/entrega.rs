@@ -48,11 +48,11 @@ pub fn exportar(args: &[&str]) -> Result<String, String> {
     let o = Opcoes::ler(
         args,
         &["formatos", "forcar", "com", "autorizar"],
-        &["config-atual"],
+        &["config-atual", "separadas"],
     )?;
     let &[alvo] = &o.livres[..] else {
         return uso(
-            "exportar NOME[/vNN] [--formatos stl,3mf,glb] [--com PLUGIN] [--config-atual] [--forcar \"motivo\"]",
+            "exportar NOME[/vNN] [--formatos stl,3mf,glb] [--separadas] [--com PLUGIN] [--config-atual] [--forcar \"motivo\"]",
         );
     };
     let (pasta, _) = separar(alvo);
@@ -91,6 +91,7 @@ pub fn exportar(args: &[&str]) -> Result<String, String> {
         config: &config,
         escritores: &escritores,
         autorizado: autorizacao(o.valor("autorizar"))?,
+        separadas: o.tem("separadas"),
         cuidados: if formatos.contains(&"3mf") {
             &linhas
         } else {

@@ -22,7 +22,7 @@ use std::{
 };
 
 /// Um plug-in de mentira escrito em `sh`: `$1` é a pasta do pedido.
-fn plugin(p: &Pasta, tipo: &str, script: &str, muda: Value) -> Plugin {
+pub fn plugin(p: &Pasta, tipo: &str, script: &str, muda: Value) -> Plugin {
     escrever(p, "x", tipo, script, muda);
     Plugin::abrir(&p.0.join("plugins/x")).unwrap()
 }
@@ -51,7 +51,7 @@ fn responde(json: &str) -> String {
     format!("echo '{json}' > resposta.json")
 }
 
-fn sessao(p: &Pasta) -> Sessao {
+pub fn sessao(p: &Pasta) -> Sessao {
     Sessao::abrir(Trabalho::criar(&p.0.join("t"), ficha(), &bola()).unwrap()).unwrap()
 }
 
@@ -62,12 +62,13 @@ fn topo() -> Zona {
     })
 }
 
-fn chamar(plugin: &Plugin) -> Chamado<'_> {
+pub fn chamar(plugin: &Plugin) -> Chamado<'_> {
     Chamado {
         plugin,
         zona: topo(),
         parametros: json!({}),
         autorizado: Autorizacao::default(),
+        cargas: Default::default(),
     }
 }
 

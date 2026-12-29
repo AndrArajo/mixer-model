@@ -3,11 +3,11 @@
 
 use crate::{
     opcoes::Opcoes,
-    trabalho::{curto, separar as achar_trabalho, uso},
+    trabalho::{curto, json_de, separar as achar_trabalho, uso},
 };
 use motor::{
     camadas::{Config, PASTA},
-    trabalho::{Ficha, ler_json},
+    trabalho::{Ficha, gravar_json, ler_json},
 };
 use serde_json::{Value, json};
 use std::{
@@ -112,6 +112,36 @@ pub fn perfil_de(arquivo: &str, pedido: Option<&str>, config: &Config) -> String
     };
     let pedido = pedido.map(str::to_owned).or_else(do_trabalho);
     pedido.unwrap_or_else(|| config.perfil_padrao())
+}
+
+/// Escreve no arquivo da pasta de quem usa, mudando só o que `v` diz. A soma é conferida
+/// antes: número fora do limite não chega ao arquivo.
+pub fn guardar(nome: &str, v: &Value) -> Result<String, String> {
+    fn somar(a: &mut Value, b: &Value) {
+        match (a, b) {
+            (Value::Object(a), Value::Object(b)) => {
+                for (k, v) in b {
+                    somar(a.entry(k.as_str()).or_insert(Value::Null), v);
+                }
+            }
+            (a, b) => *a = b.clone(),
+        }
+    }
+    let Some((pasta, _)) = pasta()? else {
+        return Err(format!(
+            "não há pasta de configuração onde anotar: crie {PASTA}/ aqui ou diga --config PASTA"
+        ));
+    };
+    let onde = pasta.join(format!("{nome}.json"));
+    let mut tudo: Value = if onde.exists() {
+        json_de(&onde.to_string_lossy())?
+    } else {
+        json!({})
+    };
+    somar(&mut tudo, v);
+    Config::padrao().com_arquivo("projeto", nome, tudo.clone())?;
+    gravar_json(&onde, &tudo)?;
+    Ok(onde.display().to_string())
 }
 
 pub fn config(args: &[&str]) -> Result<String, String> {

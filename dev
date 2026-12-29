@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Porta única do projeto: tudo roda no Docker, nada na máquina.
 set -euo pipefail
+DE=$PWD   # os caminhos dados são de onde o comando foi chamado
 cd "$(dirname "$(readlink -f "$0")")"
 
 MIXER_UID=$(id -u); MIXER_GID=$(id -g); export MIXER_UID MIXER_GID
@@ -12,13 +13,15 @@ ajuda() {
 ./dev rapido [NOME]             para o dia a dia: formatação, avisos e os testes unitários do que mudou
                                 no Git, ou só os que têm NOME; não substitui o ./dev teste
 ./dev cobertura                 só os testes unitários, com a tabela do que falta testar
-./dev mixer ...                 roda o comando mixer
+./dev mixer ...                 roda o comando mixer; --config PASTA pode ser de fora do projeto
+./dev fatiar PASTA|ARQUIVO      abre e fatia .stl e .3mf no PrusaSlicer, e reprova se ele avisar algo
 ./dev converter TRABALHO vNN    converte uma versão .blend para casos/versoes
 ./dev converter casos           monta todos os casos de conversor/casos.txt
 ./dev referencia                refaz no Blender as formas de teste (testes/motor/blender.json)
 ./dev shell [motor|conversor]   abre um terminal no contêiner
 ./dev mapa                      reescreve o MAPA.md, que diz onde fica cada coisa no código
 ./dev formatar                  arruma a formatação do código
+./dev empacotar                 monta em publicar/ a versão para outros projetos e a soma; não publica nada
 ./dev baixar                    baixa bibliotecas do Rust (único passo com internet)
 T
 }
@@ -68,6 +71,29 @@ teste_plugins() {
     done' </dev/null
 }
 
+# O fatiador só vê a pasta dada, e não muda nada nela.
+teste_fatiador() {
+  rodar -T fatiador sh -euc '
+    export COVERAGE_FILE=/tmp/cobertura
+    python3 -m coverage run --include="*/fatiador/fatiar.py" testes/fatiador/teste_fatiar.py >/tmp/saida 2>&1 \
+      || { cat /tmp/saida; exit 1; }
+    python3 -m coverage report -m --fail-under=90' </dev/null
+}
+fatiar() {
+  local pasta args=() a de
+  a=$(cd "$DE" && realpath -e "$1") || exit 2
+  pasta=$a; [ -d "$a" ] || pasta=$(dirname "$a")
+  for a in "$@"; do
+    # O que é arquivo de lá passa a ser o de dentro do contêiner.
+    if [[ $a != --* ]] && de=$(cd "$DE" && realpath -qe "$a") && [[ $de/ == "$pasta"/* ]]; then
+      args+=("/entrada${de#"$pasta"}")
+    else
+      args+=("$a")
+    fi
+  done
+  FATIAR=$pasta rodar -T fatiador python3 fatiador/fatiar.py "${args[@]}" </dev/null
+}
+
 mapa() { IMAGINU=$PWD/testes rodar -T -v "$PWD:/projeto" conversor python testes/mapa.py "$@" </dev/null; }
 
 # O gerador do mapa tem os mesmos 90%, e o MAPA.md do projeto precisa estar em dia.
@@ -89,7 +115,7 @@ do_que_mudou() {
   git status --porcelain -uall --no-renames | cut -c4- | while read -r a; do
     n=$(basename "${a%.rs}")
     case "$a" in
-      *.md|dev|.gitignore|conversor/*|plugins/*|testes/*.py|testes/*.sh|testes/conversor/*|testes/plugins/*|motor/tests/*) ;;
+      *.md|dev|.gitignore|compose.yaml|conversor/*|fatiador/*|plugins/*|testes/*.py|testes/*.sh|testes/conversor/*|testes/fatiador/*|testes/plugins/*|motor/tests/*) ;;
       testes/cli/comando.rs) echo todos ;;   # os testes de lá não levam o nome do arquivo
       motor/src/*.rs|testes/motor/*.rs) com_teste "testes/motor/$n.rs" "$n::" ;;
       cli/src/*.rs|testes/cli/*.rs) com_teste "testes/cli/$n.rs" "testes::$n::" ;;
@@ -124,11 +150,13 @@ T
 cmd=${1:-ajuda}; shift || true
 case "$cmd" in
   teste)
-    imagem motor Dockerfile; imagem conversor conversor/Dockerfile; bibliotecas
+    imagem motor Dockerfile; imagem conversor conversor/Dockerfile
+    imagem fatiador fatiador/Dockerfile; bibliotecas
     TEMPOS=$(mktemp -d); trap 'rm -rf "$TEMPOS"' EXIT
     . testes/fases.sh
     # O Python gasta pouco: roda ao lado do que também é leve no motor. Pesado, um por vez.
-    ( fase "conversor" teste_conversor; fase "plug-ins" teste_plugins; fase "mapa" teste_mapa ) \
+    ( fase "conversor" teste_conversor; fase "plug-ins" teste_plugins; fase "mapa" teste_mapa
+      fase "fatiador" teste_fatiador ) \
       >"$TEMPOS/python" 2>&1 & python=$!
     certo=1
     no_motor leve || certo=
@@ -136,6 +164,8 @@ case "$cmd" in
     cat "$TEMPOS/python"
     [ -n "$certo" ] || { echo "== reprovado"; exit 1; }
     no_motor pesado
+    # O que os dois modelos reais exportam, aberto e fatiado de verdade.
+    [ ! -d "$TEMPOS/entregas" ] || fase "fatiar os reais" fatiar "$TEMPOS/entregas" --camada 0.3
     resumo
     echo "== tudo passou, em $((SECONDS / 60)) min e $((SECONDS % 60)) s" ;;
   rapido)
@@ -147,7 +177,20 @@ case "$cmd" in
     rodar motor sh testes/cobertura.sh tabela ;;
   mixer)
     imagem motor Dockerfile; bibliotecas
-    rodar motor cargo run -q --release --locked --offline --bin mixer -- "$@" ;;
+    # A pasta de configuração pode ser de outro projeto: ela entra montada.
+    pasta=${MIXER_CONFIG:-}; args=(); monta=()
+    while [ $# -gt 0 ]; do
+      if [ "$1" = --config ] && [ $# -gt 1 ]; then pasta=$2; shift 2; else args+=("$1"); shift; fi
+    done
+    if [ -n "$pasta" ]; then
+      pasta=$(cd "$DE" && realpath -e "$pasta")
+      monta=(-v "$pasta:/config" -e MIXER_CONFIG=/config)
+    fi
+    rodar "${monta[@]}" motor cargo run -q --release --locked --offline --bin mixer -- "${args[@]}" ;;
+  fatiar)
+    [ $# -gt 0 ] || { ajuda; exit 2; }
+    imagem fatiador fatiador/Dockerfile
+    fatiar "$@" ;;
   converter)
     imagem conversor conversor/Dockerfile
     if [ "${1:-}" = casos ]; then
@@ -174,6 +217,7 @@ case "$cmd" in
     rodar "$s" bash ;;
   mapa) imagem conversor conversor/Dockerfile; mapa ;;
   formatar) imagem motor Dockerfile; rodar motor cargo fmt --all ;;
+  empacotar) imagem motor Dockerfile; bibliotecas; rodar motor sh testes/empacotar.sh ;;
   baixar)   imagem motor Dockerfile; MIXER_REDE=bridge rodar motor cargo fetch ;;
   ajuda|-h|--help) ajuda ;;
   *) ajuda; exit 2 ;;

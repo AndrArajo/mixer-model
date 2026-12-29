@@ -41,5 +41,23 @@ services:
         bind:
           create_host_path: false
 
+  # Só para teste: abre e fatia o que o motor exporta. Vê os arquivos, e não muda nenhum.
+  fatiador:
+    image: mixer-model-fatiador
+    build:
+      context: ./fatiador
+      labels: {receita: "${RECEITA:-}"}
+    user: "${MIXER_UID:-1000}:${MIXER_GID:-1000}"
+    network_mode: none
+    mem_limit: 4g
+    memswap_limit: 4g
+    cpus: 3
+    init: true
+    volumes:
+      - ./fatiador:/projeto/fatiador:ro
+      - ./testes:/projeto/testes:ro
+      - ./trabalhos:/projeto/trabalhos:ro
+      - ${FATIAR:-./fatiador}:/entrada:ro
+
 volumes:
   cache:

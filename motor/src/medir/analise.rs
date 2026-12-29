@@ -2,7 +2,10 @@
 
 use crate::{
     Arvore, Cena, Malha, Mancha, Objeto, Vizinhanca,
-    camada::{Escada, PinoFraco, apoio_errado, escadas, levar, para_a_mesa, pinos_em_pe},
+    camada::{
+        Escada, ForaDaCamada, PinoFraco, apoio_errado, escadas, fora_da_camada, levar, para_a_mesa,
+        pinos_em_pe,
+    },
     camadas::Config,
     defeitos::{Casca, Cascas, Defeitos, Grupos, Papel, cruzamentos},
     grade::manchas,
@@ -18,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Muda quando a conta muda, para a análise guardada não valer mais.
-pub const VERSAO: u32 = 3;
+pub const VERSAO: u32 = 4;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Relatorio {
@@ -65,6 +68,9 @@ pub struct Peca {
     /// Faces quase deitadas que saem em degraus.
     pub degraus: Vec<Escada>,
     pub pinos_fracos: Vec<PinoFraco>,
+    /// Topos planos em altura que não é de camada inteira. Só sugestão.
+    #[serde(default)]
+    pub fora_da_camada: Vec<ForaDaCamada>,
     /// A camada que encosta na mesa.
     pub primeira: Primeira,
 }
@@ -320,6 +326,7 @@ fn peca(o: &Objeto, perfil: &Perfil, em_pe: f64) -> (Peca, Detalhe) {
             .unwrap_or_default(),
         degraus: escadas(&deitada, &vizinhanca, perfil),
         pinos_fracos,
+        fora_da_camada: fora_da_camada(&deitada, perfil),
         primeira: Primeira::medir(&deitada, perfil),
     };
     let detalhe = Detalhe {

@@ -10,7 +10,7 @@ use super::{
 use crate::{
     Arvore, Cena, Malha,
     campo::{BLOCOS_MAX, Campo, Faixa},
-    contrato::{Dado, Operacao},
+    contrato::{Dado, Operacao, Uso},
     defeitos::{Cascas, Papel},
     obra::Obra,
     onde::Onde,
@@ -265,18 +265,19 @@ pub struct Fresta {
     #[serde(default = "oito_decimos")]
     #[schemars(range(min = 0.02, max = 5.0))]
     pub max_mm: f64,
-    /// Ao abrir, a largura que o vão deve ter.
-    #[serde(default = "um")]
+    /// Ao abrir, a largura que o vão deve ter. Sem isto, a do perfil.
+    #[serde(default)]
     #[schemars(range(min = 0.05, max = 10.0))]
-    pub alvo_mm: f64,
+    pub alvo_mm: Option<f64>,
     /// Passadas de alisamento ao abrir.
     #[serde(default = "uma_vez")]
     #[schemars(range(min = 0, max = 50))]
     pub suavizar: u32,
-    /// Ao abrir, a parede que recua precisa continuar com isto.
-    #[serde(default = "um_e_seis")]
+    /// Ao abrir, a parede que recua precisa continuar com isto. Sem isto, a parede
+    /// recomendada do perfil.
+    #[serde(default)]
     #[schemars(range(min = 0.1, max = 20.0))]
-    pub espessura_fina_mm: f64,
+    pub espessura_fina_mm: Option<f64>,
     /// Em `auto`, vão até isto é fechado.
     #[serde(default = "tres_decimos")]
     #[schemars(range(min = 0.0, max = 5.0))]
@@ -296,16 +297,8 @@ fn oito_decimos() -> f64 {
     0.8
 }
 
-fn um() -> f64 {
-    1.0
-}
-
 fn uma_vez() -> u32 {
     1
-}
-
-fn um_e_seis() -> f64 {
-    1.6
 }
 
 fn tres_decimos() -> f64 {
@@ -318,8 +311,14 @@ operacao! {
     ["fresta", "vão fino", "roupa colada", "encostando", "separar", "colar"],
     altera [Dado::Forma, Dado::Triangulos], exige [crate::contrato::Exigencia::ZonaLocal], ate 10.0;
 
+    fn configurar(&mut self, uso: &Uso) -> Result<(), String> {
+        self.alvo_mm.get_or_insert(uso.perfil.vao_min_mm);
+        self.espessura_fina_mm.get_or_insert(uso.perfil.parede_recomendada_mm);
+        Ok(())
+    }
+
     fn folga(&self) -> f64 {
-        self.alvo_mm.max(self.max_mm)
+        self.alvo_mm.unwrap_or(0.0).max(self.max_mm)
     }
 
     fn aplicar_em(&self, cena: &mut Cena, alvo: &[usize], onde: &Onde) -> Result<(), String> {
@@ -398,23 +397,25 @@ impl Fresta {
         n: &[DVec3],
         area: &[bool],
     ) -> Result<(), String> {
+        let (Some(alvo), Some(fina)) = (self.alvo_mm, self.espessura_fina_mm) else {
+            return Err("a fresta ficou sem a configuração".into());
+        };
         let recuo: BTreeMap<u32, f64> = (quem.iter())
-            .map(|(v, w)| (*v, (self.alvo_mm - w).max(0.0)))
+            .map(|(v, w)| (*v, (alvo - w).max(0.0)))
             .filter(|x| x.1 > 0.0)
             .collect();
         if recuo.is_empty() {
-            return Err(format!("o vão já tem {} mm ou mais", self.alvo_mm));
+            return Err(format!("o vão já tem {alvo} mm ou mais"));
         }
         let quais: Vec<u32> = recuo.keys().copied().collect();
         let fica = parede::espessuras(o, &quais);
-        let fino =
-            (quais.iter().zip(&fica)).filter(|(v, e)| **e - recuo[v] < self.espessura_fina_mm);
+        let fino = (quais.iter().zip(&fica)).filter(|(v, e)| **e - recuo[v] < fina);
         if let Some((v, e)) = fino.min_by(|a, b| a.1.total_cmp(b.1)) {
             let p = o.p[*v as usize];
             return Err(format!(
                 "a parede que recuaria tem {e:.2} mm em {:.1}, {:.1}, {:.1}, e precisa ficar com \
-                 {}. Feche a fresta ou diminua alvo_mm",
-                p.x, p.y, p.z, self.espessura_fina_mm
+                 {fina}. Feche a fresta ou diminua alvo_mm",
+                p.x, p.y, p.z
             ));
         }
         // Quem está em volta acompanha um pouco, para não abrir degrau.

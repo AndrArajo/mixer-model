@@ -6,11 +6,13 @@ mod arrumar;
 mod corte;
 mod criar;
 mod deformar;
+mod desencostar;
 mod encaixar;
 mod entrada;
 mod escalar;
 mod espelhar;
 mod furos;
+mod logo;
 mod mover;
 mod parede;
 mod pecas;
@@ -27,8 +29,10 @@ mod volume;
 
 pub(crate) use apoio::na_reta;
 pub use apoio::{Direcao, Ima, Orientacao, Plano, Ponto};
+pub(crate) use encaixar::{deitado as pino_deitado, torneada};
 pub use escalar::{Eixo, Escalar};
 pub use pilha::{com_modificadores, copias};
+pub(crate) use refazer::reduzir;
 pub use registro::registrar;
 
 use crate::{

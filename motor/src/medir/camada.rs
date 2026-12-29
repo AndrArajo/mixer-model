@@ -179,6 +179,72 @@ pub fn escadas(m: &Malha, v: &Vizinhanca, perfil: &Perfil) -> Vec<Escada> {
     l
 }
 
+/// Um topo plano numa altura que não fecha em camadas: o fatiador arredonda, e o furo ou a
+/// tampa sai mais raso ou mais fundo do que o desenho.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ForaDaCamada {
+    pub altura_mm: f64,
+    pub area_mm2: f64,
+    /// As alturas mais perto que fecham, para baixo e para cima.
+    pub fecham_mm: [f64; 2],
+}
+
+impl ForaDaCamada {
+    pub fn em_texto(&self) -> String {
+        let [a, b] = self.fecham_mm;
+        format!(
+            "face de {:.0} mm² a {:.2} mm da mesa não fecha em camada: use {a:.2} ou {b:.2}",
+            self.area_mm2, self.altura_mm
+        )
+    }
+}
+
+/// As duas alturas mais perto que fecham com a camada, contando a primeira. Iguais quando a
+/// própria altura já fecha.
+pub fn alturas_que_fecham(altura: f64, perfil: &Perfil) -> [f64; 2] {
+    let (p, c) = (perfil.primeira_camada.altura_mm, perfil.camada_mm);
+    let n = (altura - p) / c;
+    // Um vigésimo de camada não se vê.
+    let certa = (n.round() - n).abs() < 0.05;
+    let l = if certa {
+        [n.round(); 2]
+    } else {
+        [n.floor(), n.ceil()]
+    };
+    // Arredondado ao centésimo de milésimo: 48 × 0,16 + 0,2 é 7,88, e não 7,880000000000001.
+    l.map(|n| ((p + n.max(0.0) * c) * 1e5).round() / 1e5)
+}
+
+/// Os topos planos de uma peça deitada que caem no meio de uma camada, do maior para o
+/// menor. Vale a mesma área mínima do aviso de degrau.
+pub fn fora_da_camada(m: &Malha, perfil: &Perfil) -> Vec<ForaDaCamada> {
+    let mut niveis: BTreeMap<i64, (f64, f64)> = BTreeMap::new();
+    let reta = perfil.degrau.inclinacao_min_graus.to_radians().cos();
+    for f in 0..m.triangulos.len() {
+        let (n, area) = normal_e_area(m, f);
+        if n.z < reta {
+            continue;
+        }
+        let z = m.cantos(f).iter().map(|p| p[2]).sum::<f64>() / 3.0;
+        let nivel = niveis.entry((z * 100.0).round() as i64).or_default();
+        *nivel = (nivel.0 + area, nivel.1 + area * z);
+    }
+    let mut l: Vec<ForaDaCamada> = (niveis.into_values())
+        .filter(|x| x.0 >= perfil.degrau.area_min_mm2)
+        .map(|(area_mm2, soma)| {
+            let altura_mm = soma / area_mm2;
+            ForaDaCamada {
+                altura_mm,
+                area_mm2,
+                fecham_mm: alturas_que_fecham(altura_mm, perfil),
+            }
+        })
+        .filter(|x| x.fecham_mm[0] != x.fecham_mm[1])
+        .collect();
+    l.sort_by(|a, b| b.area_mm2.total_cmp(&a.area_mm2));
+    l
+}
+
 /// Só estas faces, com os vértices que elas usam.
 fn pedaco(m: &Malha, faces: &[u32]) -> Malha {
     let mut novo = BTreeMap::new();

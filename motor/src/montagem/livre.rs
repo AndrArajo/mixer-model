@@ -30,10 +30,17 @@ impl Livre {
         if !(0.0..=100.0).contains(&self.distancia_mm) {
             return Err("distancia_mm precisa ser de 0 a 100".into());
         }
-        if self.distancia_mm == 0.0 && !matches!(self.de, Zona::Forma(Forma::Caixa { .. } | Forma::Esfera { .. })) {
-            return Err("para uma área da figura, diga distancia_mm; só uma caixa ou uma \
+        if self.distancia_mm == 0.0
+            && !matches!(
+                self.de,
+                Zona::Forma(Forma::Caixa { .. } | Forma::Esfera { .. })
+            )
+        {
+            return Err(
+                "para uma área da figura, diga distancia_mm; só uma caixa ou uma \
                         esfera serve sem ela"
-                .into());
+                    .into(),
+            );
         }
         Ok(())
     }
@@ -52,7 +59,11 @@ fn novos(antes: &Malha, depois: &Malha) -> Vec<DVec3> {
     let havia: std::collections::HashSet<_> =
         antes.triangulos.iter().map(|t| chave(antes, t)).collect();
     let mut l = Vec::new();
-    for t in depois.triangulos.iter().filter(|t| !havia.contains(&chave(depois, t))) {
+    for t in depois
+        .triangulos
+        .iter()
+        .filter(|t| !havia.contains(&chave(depois, t)))
+    {
         let c = t.map(|v| DVec3::from(depois.posicoes[v as usize].map(f64::from)));
         l.extend(c);
         l.push((c[0] + c[1] + c[2]) / 3.0);
@@ -72,14 +83,20 @@ pub fn invadiu(
     let mut motivos = Vec::new();
     for (nome, l) in livres {
         let vale = |peca: &str| {
-            l.pecas.is_empty() || l.pecas.iter().any(|p| depois.peca(p).is_ok_and(|i| depois.objetos[i].nome == peca))
+            l.pecas.is_empty()
+                || l.pecas
+                    .iter()
+                    .any(|p| depois.peca(p).is_ok_and(|i| depois.objetos[i].nome == peca))
         };
         let mudaram: Vec<(usize, Vec<DVec3>)> = (0..depois.objetos.len())
             .filter(|&i| vale(&depois.objetos[i].nome))
             .map(|i| {
                 let o = &depois.objetos[i];
                 let era = antes.objetos.iter().find(|a| a.nome == o.nome);
-                (i, novos(era.map_or(&Malha::default(), |a| &a.malha), &o.malha))
+                (
+                    i,
+                    novos(era.map_or(&Malha::default(), |a| &a.malha), &o.malha),
+                )
             })
             .filter(|x| !x.1.is_empty())
             .collect();
@@ -94,7 +111,11 @@ pub fn invadiu(
                 .map_err(|e| format!("zona livre {nome}: {e}"))?,
         };
         if let Some((i, p, falta)) = pior {
-            let motivo = if l.motivo.is_empty() { String::new() } else { format!(" ({})", l.motivo) };
+            let motivo = if l.motivo.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", l.motivo)
+            };
             motivos.push(format!(
                 "{} invadiu a zona livre {nome}{motivo}: {falta:.2} mm a mais do que pode, em \
                  {:.1},{:.1},{:.1}",
@@ -122,9 +143,16 @@ fn no_espaco(f: &Forma, folga: f64, antes: &Cena, mudaram: &[(usize, Vec<DVec3>)
         Forma::Esfera { centro, raio } => raio + folga - p.distance(DVec3::from(*centro)),
         _ => f64::NEG_INFINITY,
     };
-    let era: Vec<Arvore> = antes.objetos.iter().map(|o| Arvore::nova(&o.malha)).collect();
+    let era: Vec<Arvore> = antes
+        .objetos
+        .iter()
+        .map(|o| Arvore::nova(&o.malha))
+        .collect();
     // Material que já estava ali não invade nada.
-    let havia = |p: DVec3| era.iter().any(|a| a.dentro(p) || a.mais_perto(p, NADA).is_some());
+    let havia = |p: DVec3| {
+        era.iter()
+            .any(|a| a.dentro(p) || a.mais_perto(p, NADA).is_some())
+    };
     maior(mudaram.iter().flat_map(|(i, l)| {
         let l = l.iter().map(|p| (*i, *p, dentro(*p)));
         l.filter(|x| x.2 > NADA && !havia(x.1)).collect::<Vec<_>>()
@@ -133,18 +161,11 @@ fn no_espaco(f: &Forma, folga: f64, antes: &Cena, mudaram: &[(usize, Vec<DVec3>)
 
 /// A área pedida numa cena, sozinha, e o resto da figura sem ela.
 fn partir(l: &Livre, cena: &Cena, guia: &Guia) -> Result<[Malha; 2], String> {
-    let achada = guia.seguir(&l.de, &[], cena)?;
-    let onde = achada.zona.achar(cena, &guia.regioes, 0.0)?.onde(true);
     let (mut area, mut resto) = (Vec::new(), Vec::new());
-    for i in 0..cena.objetos.len() {
-        let m = &cena.objetos[i].malha;
-        let faces = onde.pedacos(cena, &[i]).ok().and_then(|l| Some(l.into_iter().next()?.1.faces));
+    for (o, faces) in cena.objetos.iter().zip(guia.faces(&l.de, cena)?) {
         let so = |quer: bool| {
-            let mut o = Obra::de(m);
-            o.mortas = match &faces {
-                Some(l) => l.iter().map(|&f| f != quer).collect(),
-                None => vec![quer; m.triangulos.len()],
-            };
+            let mut o = Obra::de(&o.malha);
+            o.mortas = faces.iter().map(|&f| f != quer).collect();
             o.compactar();
             o.malha()
         };
@@ -180,7 +201,10 @@ fn perto_da_area(
         // O que já estava ali e só foi cortado em mais faces não chegou perto de nada.
         let agora = novos_dela.par_iter().filter_map(|&p| {
             let f = falta(&area, p)?;
-            era_resto.mais_perto(p, NADA).is_none().then_some((*i, p, f))
+            era_resto
+                .mais_perto(p, NADA)
+                .is_none()
+                .then_some((*i, p, f))
         });
         let agora = maior(agora.collect::<Vec<_>>().into_iter());
         let o = &depois.objetos[*i];

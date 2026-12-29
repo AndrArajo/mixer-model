@@ -586,11 +586,13 @@ fn lugares(m: &Malha) -> (DVec3, DVec3) {
 
 /// Cada conserto no lugar em que ele serve: o vão, o cruzamento e o ponto mais alto são
 /// achados na figura inteira, e a conta vai num recorte de 8 mm em volta de cada um.
-fn consertos(versao: &str, peca: &str) {
+/// `dobra` fixa o cruzamento: o achado muda de lugar quando muda a conta que os lista.
+fn consertos(versao: &str, peca: &str, dobra: Option<[f64; 3]>) {
     const RAIO: f64 = 8.0;
     let Some(c) = cena(versao) else { return };
     let i = c.peca(peca).unwrap();
-    let (vao, cruza) = lugares(&c.malha_no_lugar(i));
+    let (vao, achado) = lugares(&c.malha_no_lugar(i));
+    let cruza = dobra.map_or(achado, DVec3::from);
     let topo = ponta(&c, i, DVec3::Z);
     let [no_vao, no_cruzamento, no_topo] =
         [vao, cruza, topo].map(|p| Contada::nova(em_volta(&c, p, RAIO)));
@@ -678,12 +680,13 @@ fn consertos(versao: &str, peca: &str) {
 
 #[test]
 fn consertos_na_eudes47() {
-    consertos("eudes47_v06", "Figura");
+    consertos("eudes47_v06", "Figura", None);
 }
 
 #[test]
 fn consertos_na_sololeving() {
-    consertos("sololeving_v215", "Figura.personagem");
+    let dobra = [-33.43179, -10.91938, 61.57218];
+    consertos("sololeving_v215", "Figura.personagem", Some(dobra));
 }
 
 /// Menos triângulos na figura inteira: ali já apareceu um defeito que um pedaço não mostrava.

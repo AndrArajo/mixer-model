@@ -23,6 +23,9 @@ pub struct Perfil {
     pub parede_min_mm: f64,
     #[schemars(range(min = 0.0, max = 50.0))]
     pub parede_recomendada_mm: f64,
+    /// Vão mais estreito do que isto a impressora costuma colar.
+    #[schemars(range(min = 0.05, max = 10.0))]
+    pub vao_min_mm: f64,
     #[schemars(range(min = 0.0, max = 50.0))]
     pub saliencia_min_diametro_mm: f64,
     #[schemars(range(min = 0.0, max = 90.0))]

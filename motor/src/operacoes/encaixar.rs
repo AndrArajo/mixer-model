@@ -1,7 +1,12 @@
 //! O encaixe entre peças: pinos soltos ou fixos com o furo deles, face de contato refeita
 //! e superfície assentada depois do corte.
 
-use super::{registro::operacao, solidos::com_nome, trocas::solido};
+use super::{
+    furos::{Bola, zona_das},
+    registro::operacao,
+    solidos::com_nome,
+    trocas::solido,
+};
 use crate::{
     Arvore, Cena, Malha, Mesa, Objeto,
     arquivos::npz::Tabelas,
@@ -21,7 +26,7 @@ use std::{collections::BTreeMap, f64::consts::TAU, path::Path};
 const LADOS: u32 = 48;
 
 /// Peça redonda em volta de Z, pelos raios em cada altura, de baixo para cima.
-fn torneada(perfil: &[(f64, f64)]) -> Obra {
+pub fn torneada(perfil: &[(f64, f64)]) -> Obra {
     let (mut p, mut t) = (Vec::new(), Vec::new());
     for &(r, z) in perfil {
         for k in 0..LADOS {
@@ -150,6 +155,21 @@ fn cabe(a: &Arvore, c: DVec3, n: DVec3, raio: f64, fundo: f64, parede: f64) -> b
     })
 }
 
+/// O furo começa este nada antes da face do contato, para não sobrar película.
+const ANTES: f64 = 0.05;
+
+/// A boca do furo sai da peça em toda a volta? Com o centro para dentro, ou o eixo torto em
+/// relação à face, sobra material tapando a entrada.
+fn boca_livre(a: &Arvore, c: DVec3, n: DVec3, raio: f64) -> bool {
+    let [x, y] = eixos(n);
+    let c = c - n * (ANTES + 0.01);
+    !a.dentro(c)
+        && (0..16).all(|k| {
+            let (s, co) = (TAU * f64::from(k) / 16.0).sin_cos();
+            !a.dentro(c + (x * co + y * s) * raio)
+        })
+}
+
 impl Pinos {
     fn achar(&self, cena: &Cena) -> Result<Vec<Certo>, String> {
         let (c, folga, _) = self.uso.as_ref().ok_or("falta a configuração dos pinos")?;
@@ -187,7 +207,7 @@ impl Pinos {
 }
 
 /// O pino solto, deitado com o lado chato na mesa, com as duas pontas chanfradas.
-fn deitado(raio: f64, comprido: f64, c: &encaixe::Pinos) -> Result<Obra, String> {
+pub fn deitado(raio: f64, comprido: f64, c: &encaixe::Pinos) -> Result<Obra, String> {
     let ch = c.chanfro_mm.min(raio * 0.8).min(comprido / 4.0);
     let perfil = if ch > 0.0 {
         vec![
@@ -245,19 +265,26 @@ operacao! {
         for (k, p) in l.iter().enumerate() {
             let furo = |para: DVec3| {
                 let fundo = p.entra + c.fundo_mm;
-                // Começa um nada antes da face, para não sobrar película.
                 let r = p.raio + p.folga;
-                (posta(torneada(&[(r, -0.05), (r, fundo)]), p.centro, para), fundo)
+                (posta(torneada(&[(r, -ANTES), (r, fundo)]), p.centro, para), fundo)
             };
             let lados: &[(usize, DVec3)] = &[(p.pecas[1], p.eixo), (p.pecas[0], -p.eixo)];
             for &(i, para) in &lados[..if p.solto { 2 } else { 1 }] {
                 let (o, fundo) = furo(para);
                 let m = cena.malha_no_lugar(i);
-                if !cabe(&Arvore::nova(&m), p.centro, para, p.raio + p.folga, fundo, c.parede_mm) {
+                let a = Arvore::nova(&m);
+                if !cabe(&a, p.centro, para, p.raio + p.folga, fundo, c.parede_mm) {
                     return Err(format!(
                         "o furo do pino {} não cabe em {}: falta material em volta dele ({} mm). \
                          Diminua o pino ou mude o centro",
                         k + 1, cena.objetos[i].nome, c.parede_mm
+                    ));
+                }
+                if !boca_livre(&a, p.centro, para, p.raio + p.folga) {
+                    return Err(format!(
+                        "a boca do furo do pino {} ficaria tapada em {}: ponha o centro na face \
+                         em que as peças se encontram, com o eixo reto nela",
+                        k + 1, cena.objetos[i].nome
                     ));
                 }
                 saem.entry(i).or_default().juntar(&o);
@@ -324,6 +351,10 @@ pub struct RefazerFaceNpz {
     /// A peça do outro lado do contato.
     #[serde(default = "coluna")]
     pub contra: String,
+    /// Os lugares do encaixe. Fora deles, nada pode mudar. Sem dizer, a peça inteira.
+    #[serde(default)]
+    #[schemars(length(max = 100))]
+    pub zonas: Vec<Bola>,
 }
 
 fn coluna() -> String {
@@ -337,7 +368,7 @@ operacao! {
     altera [Dado::Forma, Dado::Triangulos], exige [], ate 500.0;
 
     fn zona(&self) -> Option<Zona> {
-        Some(Zona::Tudo)
+        zona_das(&self.zonas, 0.0).or(Some(Zona::Tudo))
     }
 
     fn aplicar(&self, cena: &mut Cena, alvo: &[usize]) -> Result<(), String> {

@@ -5,7 +5,7 @@
     "fdm": {
       "descricao": "bico 0,4 mm",
       "bico_mm": 0.4, "camada_mm": 0.16, "linha_mm": 0.42,
-      "parede_min_mm": 1.2, "parede_recomendada_mm": 1.6, "saliencia_min_diametro_mm": 2.0,
+      "parede_min_mm": 1.2, "parede_recomendada_mm": 1.6, "vao_min_mm": 1.0, "saliencia_min_diametro_mm": 2.0,
       "overhang_graus": 45, "base_tolerancia_mm": 0.3, "area_contato_min_mm2": 80,
       "tombo_margem_mm": 0.5, "farelo_mm3": 0.01, "triangulos_max": 2000000,
       "entre_pecas_mm": 5,
@@ -25,7 +25,7 @@
       "herda": "fdm",
       "descricao": "bico 0,2 mm, PETG",
       "bico_mm": 0.2, "camada_mm": 0.1, "linha_mm": 0.22,
-      "parede_min_mm": 0.6, "parede_recomendada_mm": 0.8, "saliencia_min_diametro_mm": 1.0,
+      "parede_min_mm": 0.6, "parede_recomendada_mm": 0.8, "vao_min_mm": 0.5, "saliencia_min_diametro_mm": 1.0,
       "densidade_g_cm3": 1.27, "parede_fatiador_mm": 0.6,
       "primeira_camada": { "altura_mm": 0.12, "linha_mm": 0.25 },
       "logo": { "sobra_min_mm": 0.6 },

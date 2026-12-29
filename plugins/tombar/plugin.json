@@ -1,0 +1,25 @@
+{
+  "nome": "tombar",
+  "versao": "1.0.0",
+  "licenca": "MIT",
+  "descricao": "quantos graus a figura inclina antes de tombar, e para que lado",
+  "tipo": "medida",
+  "comando": ["python3", "tombar.py"],
+  "recebe": ["fisica"],
+  "devolve": [],
+  "usa_gpu": false,
+  "custa_dinheiro": false,
+  "manda_para_fora": false,
+  "tempo_limite_s": 60,
+  "parametros": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "peca": {
+        "type": "string",
+        "description": "Só esta peça, em pé sozinha. Sem isto, a figura inteira montada."
+      }
+    }
+  },
+  "exemplo": {}
+}

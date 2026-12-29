@@ -3,7 +3,7 @@
 
 use crate::{
     Arvore, Malha,
-    arquivos::npz::{Tabela, gravar},
+    arquivos::npz::{Tabela, da_malha, gravar},
     obra::Obra,
 };
 use glam::DVec3;
@@ -43,7 +43,9 @@ pub fn solido(
         .filter(|b| g(lugar(b.map(|c| c * BLOCO)) + DVec3::splat(meio_bloco)).abs() <= alcance)
         .collect();
     if perto.len() * (BLOCO * BLOCO * BLOCO) as usize > CUBINHOS_MAX {
-        return Err(format!("a fronteira é grande demais para {passo} mm: use um passo maior"));
+        return Err(format!(
+            "a fronteira é grande demais para {passo} mm: use um passo maior"
+        ));
     }
     // Seis tetraedros em volta da diagonal de cada cubinho: cubinhos vizinhos cortam a face
     // comum do mesmo jeito, e a malha fecha.
@@ -56,7 +58,9 @@ pub fn solido(
         [0, 5, 1, 7],
     ];
     type Aresta = [[i32; 3]; 2];
-    let pedacos: Vec<Vec<[(Aresta, [f64; 2]); 3]>> = perto
+    // Um canto da fronteira: a aresta em que ele fica e o valor em cada ponta dela.
+    type Canto = (Aresta, [f64; 2]);
+    let pedacos: Vec<Vec<[Canto; 3]>> = perto
         .par_iter()
         .map(|b| {
             let lado = BLOCO + 1;
@@ -82,7 +86,7 @@ pub fn solido(
                         for t in TETRAS {
                             let c = t.map(canto);
                             let v = c.map(|c| valor[em(c)]);
-                            let l = |i: usize, j: usize| -> (Aresta, [f64; 2]) {
+                            let l = |i: usize, j: usize| -> Canto {
                                 let (i, j) = if c[i] < c[j] { (i, j) } else { (j, i) };
                                 let na_grade = |k: usize| [0, 1, 2].map(|e| base[e] + c[k][e]);
                                 ([na_grade(i), na_grade(j)], [v[i], v[j]])
@@ -140,6 +144,54 @@ pub fn solido(
     Ok(m)
 }
 
+/// A área sem a tira de `passo` mm que encosta na outra. As duas dividem essa beira, e o
+/// ponto do espaço que a tivesse como o lugar mais perto ficaria sem dono.
+fn sem_a_beira(area: &Malha, outra: &Malha, passo: f64) -> Malha {
+    let outra = Arvore::nova(outra);
+    let perto = |p: DVec3, raio: f64| outra.mais_perto(p, raio).is_some();
+    let uma = |f: usize| {
+        let mut ficam = Vec::new();
+        let mut fila = vec![area.cantos(f).map(DVec3::from)];
+        while let Some(c) = fila.pop() {
+            let meio = (c[0] + c[1] + c[2]) / 3.0;
+            let raio = c.iter().map(|p| p.distance(meio)).fold(0.0, f64::max);
+            if !perto(meio, passo + raio) {
+                ficam.push(c);
+            } else if raio * 2.0 > passo {
+                let m = [0, 1, 2].map(|k| c[k].midpoint(c[(k + 1) % 3]));
+                fila.extend([
+                    [c[0], m[0], m[2]],
+                    [m[0], c[1], m[1]],
+                    [m[2], m[1], c[2]],
+                    m,
+                ]);
+            } else if !perto(meio, passo) {
+                ficam.push(c);
+            }
+        }
+        ficam
+    };
+    let l: Vec<[DVec3; 3]> = (0..area.triangulos.len())
+        .into_par_iter()
+        .flat_map_iter(uma)
+        .collect();
+    if l.is_empty() {
+        // Área mais estreita do que a tira: vale inteira.
+        return area.clone();
+    }
+    Malha {
+        posicoes: l
+            .iter()
+            .flatten()
+            .map(|p| crate::obra::em_f32(*p))
+            .collect(),
+        triangulos: (0..l.len() as u32)
+            .map(|f| [0, 1, 2].map(|k| f * 3 + k))
+            .collect(),
+        ..Malha::default()
+    }
+}
+
 /// Os cortadores de uma figura, com os nomes que `separar_pecas` espera.
 #[derive(Clone, Debug, Default)]
 pub struct Cortadores {
@@ -165,18 +217,36 @@ pub fn cortadores(
     };
     let caixa = m.medir();
     let sobra = DVec3::splat(2.0);
-    let caixa = [DVec3::from(caixa.minimo) - sobra, DVec3::from(caixa.maximo) + sobra];
-    let mut sai = Cortadores { folga, vertices: m.posicoes.len(), sem: vec![] };
+    let caixa = [
+        DVec3::from(caixa.minimo) - sobra,
+        DVec3::from(caixa.maximo) + sobra,
+    ];
+    let mut sai = Cortadores {
+        folga,
+        vertices: m.posicoes.len(),
+        sem: vec![],
+    };
     let longe = (caixa[1] - caixa[0]).length();
     let mut entre = |nomes: &[(&'static str, f64)], a: &Malha, b: &Malha| -> Result<(), String> {
         if a.triangulos.is_empty() || b.triangulos.is_empty() {
             return Err("uma das áreas está vazia".into());
         }
-        let (a, b) = (Arvore::nova(a), Arvore::nova(b));
+        let (a, b) = (sem_a_beira(a, b, passo), sem_a_beira(b, a, passo));
+        let (a, b) = (Arvore::nova(&a), Arvore::nova(&b));
         let d = |x: &Arvore, p: DVec3| x.mais_perto(p, longe).map_or(longe, |q| q.distancia);
+        let lado = |p: DVec3| (d(&b, p) - d(&a, p)) / 2.0;
+        let meio = solido(&lado, caixa, passo)?;
+        // A folga se mede a partir da fronteira já pronta: onde as duas áreas ficam quase à
+        // mesma distância, a diferença entre elas não diz quantos mm há até lá.
+        let fronteira = Arvore::nova(&meio);
         for &(nome, desvio) in nomes {
-            let f = |p: DVec3| (d(&b, p) - d(&a, p)) / 2.0 + desvio;
-            sai.sem.push((nome, solido(&f, caixa, passo)?));
+            let f = |p: DVec3| d(&fronteira, p).copysign(lado(p)) + desvio;
+            let m = if desvio == 0.0 {
+                meio.clone()
+            } else {
+                solido(&f, caixa, passo)?
+            };
+            sai.sem.push((nome, m));
         }
         Ok(())
     };
@@ -188,7 +258,11 @@ pub fn cortadores(
     }
     if proximos.is_some() {
         let dele = |f: usize| na(proximos, f) && !na(base, f);
-        entre(&[("P", 0.0)], &so(&dele), &so(&|f| !na(proximos, f) && !na(base, f)))?;
+        entre(
+            &[("P", 0.0)],
+            &so(&dele),
+            &so(&|f| !na(proximos, f) && !na(base, f)),
+        )?;
     }
     if sai.sem.is_empty() {
         return Err("diga a área da base ou a dos efeitos próximos".into());
@@ -199,14 +273,14 @@ pub fn cortadores(
 impl Cortadores {
     pub fn gravar(&self, arquivo: &Path) -> Result<(), String> {
         let mut t = BTreeMap::new();
-        let um = |x: f64| Tabela { forma: vec![1], numeros: vec![x] };
+        let um = |x: f64| Tabela {
+            forma: vec![1],
+            numeros: vec![x],
+        };
         t.insert("folga".to_owned(), um(self.folga));
         t.insert("nverts".to_owned(), um(self.vertices as f64));
         for (nome, m) in &self.sem {
-            let v = m.posicoes.iter().flatten().map(|x| f64::from(*x)).collect();
-            let f = m.triangulos.iter().flatten().map(|x| f64::from(*x)).collect();
-            t.insert(format!("{nome}_v"), Tabela { forma: vec![m.posicoes.len(), 3], numeros: v });
-            t.insert(format!("{nome}_f"), Tabela { forma: vec![m.triangulos.len(), 3], numeros: f });
+            t.extend(da_malha(m, &format!("{nome}_v"), &format!("{nome}_f")));
         }
         gravar(arquivo, &t)
     }

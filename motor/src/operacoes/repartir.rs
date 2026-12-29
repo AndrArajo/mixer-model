@@ -314,7 +314,8 @@ operacao! {
                 Pele::nova(&o.malha()).cascas().1.len()
             };
             let antes = quantas(&recebe);
-            let junta = com_nome(cena, k, combinar(&recebe, &vai.obra, Conta::Unir))?.obra;if quantas(&junta) > antes {
+            let junta = com_nome(cena, k, combinar(&recebe, &vai.obra, Conta::Unir))?.obra;
+            if quantas(&junta) > antes {
                 return Err(format!(
                     "o pedaço não encosta em {}: aumente a forma até passar da fronteira",
                     self.para
