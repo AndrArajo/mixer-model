@@ -12,9 +12,12 @@ mod julgar;
 mod medir;
 mod opcoes;
 mod pecas;
+mod pedir;
 mod plugin;
 mod principal;
+mod problemas;
 mod saber;
+mod saida;
 mod selecionar;
 mod trabalho;
 mod ver;
@@ -66,10 +69,15 @@ fn tres_pecas() -> Cena {
     c
 }
 
+/// A lista de problemas, só o texto.
+fn problemas(args: &[&str]) -> Result<String, crate::saida::Falha> {
+    crate::problemas::problemas(args).map(|r| r.0)
+}
+
 /// O erro precisa dizer isto.
 #[track_caller]
-fn recusa<T>(r: Result<T, String>, diz: &str) {
-    match r {
+fn recusa<T, E: std::fmt::Display>(r: Result<T, E>, diz: &str) {
+    match r.map_err(|e| e.to_string()) {
         Ok(_) => panic!("devia recusar com: {diz}"),
         Err(e) => assert!(e.contains(diz), "esperava \"{diz}\", veio \"{e}\""),
     }

@@ -66,6 +66,13 @@ pub struct Perfil {
     pub fatiador: BTreeMap<String, Value>,
     /// Do projeto: o motor guarda e entrega, sem interpretar.
     pub extra: Map<String, Value>,
+    /// Quanto cabe na impressora: largura, fundo e altura. Sem dizer, o tamanho não conta na
+    /// hora de propor cortes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mesa_mm: Option<[f64; 3]>,
+    /// Plug-in que faz um pedido no lugar do motor: `{"consertar": "figuras.remendo"}`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub jeitos: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]

@@ -3,8 +3,9 @@
 
 use crate::{
     config::{self, config_de, perfil_de},
-    figura::{Figura, analise_com, guia_de},
+    figura::{Figura, analise_autorizada, guia_de},
     opcoes::{Opcoes, numeros},
+    plugin::autorizacao,
     trabalho::{abrir, curto, json_de, olhar, uso, zona},
 };
 use glam::DVec3;
@@ -412,14 +413,15 @@ pub fn livre(args: &[&str]) -> Result<String, String> {
 }
 
 pub fn imprimir(args: &[&str]) -> Result<String, String> {
-    let o = Opcoes::ler(args, &["perfil", "plano"], &["tudo"])?;
+    let o = Opcoes::ler(args, &["perfil", "plano", "autorizar"], &["tudo"])?;
     let [alvo] = o.livres[..] else {
         return uso("imprimir NOME[/vNN] | ARQUIVO [--perfil P] [--plano ARQ.json] [--tudo]");
     };
     let arquivo = arquivo_de(alvo)?;
     let config = config_de(&arquivo)?;
     let nome = perfil_de(&arquivo, o.valor("perfil"), &config);
-    let r = analise_com(&arquivo, &nome, &config)?.relatorio;
+    let autorizado = autorizacao(o.valor("autorizar"))?;
+    let r = analise_autorizada(&arquivo, &nome, &config, autorizado)?.relatorio;
     let perfil = config.perfil(&nome)?;
     let l = diagnosticar(&r, &perfil, if o.tem("tudo") { usize::MAX } else { 3 });
     let impede = l.iter().filter(|a| a.impede).count();

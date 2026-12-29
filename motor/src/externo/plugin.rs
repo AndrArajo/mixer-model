@@ -1,20 +1,22 @@
 //! Plug-ins: programas à parte, em qualquer linguagem. O plug-in só propõe; quem
 //! confere e aplica é o motor.
 //!
-//! Cada um é uma pasta em `plugins/` com a ficha `plugin.json`. O motor escreve o
-//! pedido numa pasta, chama o programa com o caminho dela e lê o `resposta.json`
-//! que ele deixar lá.
+//! Cada um é uma pasta em `plugins/` com a ficha `plugin.json` (`ficha.rs`). O motor
+//! escreve o pedido numa pasta, chama o programa com o caminho dela e lê o
+//! `resposta.json` que ele deixar lá.
 
 use crate::{
     Arvore, Cena, Objeto, arquivos,
     camadas::Config,
-    contrato::Dado,
     esforco::{Cargas, Pior, empacotar_fisica, pintar_valores},
-    esquema,
     formas::esfera,
+    guia::Guia,
     insumos::{Escolha, Insumo, Pacote, empacotar},
     mapas::diferenca,
+    perfil::Perfil,
+    plano::Plano,
     regiao::Forma,
+    regra::Examinador,
     sessao::{Proposta, Resultado, Sessao},
     trabalho::{self, Evento, Trabalho, gravar_json},
     zona::{MARGEM, Zona},
@@ -23,10 +25,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     fs::{self, File},
+    io::ErrorKind,
     os::unix::process::CommandExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     time::{Duration, Instant},
+};
+
+pub use super::{
+    examinador::{Olhar, Visto},
+    ficha::{Autorizacao, Ficha, Plugin, Tipo, achar, achar_em, listar},
 };
 
 /// Saída de texto maior do que isto é programa descontrolado.
@@ -38,75 +46,11 @@ const RODANDO: &str = "rodando";
 /// Quem criar este arquivo na pasta do pedido manda parar.
 const CANCELAR: &str = "cancelar";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Tipo {
-    /// Devolve forma ou cor.
-    Operacao,
-    /// Devolve para onde chegar, sem mudar a figura.
-    Alvo,
-    /// Devolve uma nota.
-    Medida,
-    /// Lê ou grava um formato de arquivo.
-    Arquivo,
-}
-
-/// Tudo aqui é obrigatório, menos o que tem um padrão óbvio: quem escreve o
-/// plug-in precisa dizer se usa GPU, se custa e se manda dados para fora.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Ficha {
-    pub nome: String,
-    pub versao: String,
-    pub licenca: String,
-    pub descricao: String,
-    pub tipo: Tipo,
-    /// Programa e argumentos. A pasta do pedido vai no fim.
-    pub comando: Vec<String>,
-    pub recebe: Vec<Insumo>,
-    /// O que a proposta pode mudar. Vazio nos tipos que não mudam a figura.
-    pub devolve: Vec<Dado>,
-    pub usa_gpu: bool,
-    pub custa_dinheiro: bool,
-    pub manda_para_fora: bool,
-    pub tempo_limite_s: u64,
-    #[serde(default = "dez")]
-    pub mudanca_max_mm: f64,
-    /// Esquema JSON dos parâmetros, com os limites.
-    #[serde(default)]
-    pub parametros: Value,
-    /// Parâmetros para o `plugin testar`.
-    #[serde(default)]
-    pub exemplo: Value,
-    /// Extensões que lê e que grava, no tipo arquivo.
-    #[serde(default)]
-    pub le: Vec<String>,
-    #[serde(default)]
-    pub grava: Vec<String>,
-}
-
-fn dez() -> f64 {
-    10.0
-}
-
-/// O que o dono da figura deixou, só para esta vez.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Autorizacao {
-    pub mandar_para_fora: bool,
-    pub gastar_dinheiro: bool,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct Plugin {
-    pub ficha: Ficha,
-    pub pasta: PathBuf,
-}
-
 /// O que o programa deixou em `resposta.json`. Os nomes são de arquivos na pasta
 /// do pedido.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields, default)]
-struct Resposta {
+pub(super) struct Resposta {
     erro: Option<String>,
     malha: Option<String>,
     imagem: Option<String>,
@@ -118,6 +62,10 @@ struct Resposta {
     /// Um valor por vértice de cada peça de `fisica.json`: `{"Peça": [1.0, null, ...]}`.
     valores: Option<String>,
     pior: Option<Pior>,
+    /// Do tipo pedido: as operações que o fazem.
+    plano: Option<Value>,
+    /// Do detector e do validador. Lista vazia é "olhei, e não há nada".
+    pub(super) problemas: Option<Vec<Visto>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -140,116 +88,11 @@ pub struct Alvo {
     pub maior_distancia_mm: f64,
 }
 
-/// Cada pasta de `raiz` com `plugin.json`, em ordem. Sem a pasta, a lista é vazia.
-pub fn listar(raiz: &Path) -> Vec<(String, Result<Plugin, String>)> {
-    let itens = fs::read_dir(raiz).into_iter().flatten();
-    let mut l: Vec<PathBuf> = itens
-        .filter_map(|i| Some(i.ok()?.path()))
-        .filter(|p| p.join("plugin.json").is_file())
-        .collect();
-    l.sort();
-    l.into_iter()
-        .map(|p| {
-            let nome = p.file_name().unwrap_or_default().to_string_lossy();
-            (nome.into_owned(), Plugin::abrir(&p))
-        })
-        .collect()
-}
-
-pub fn achar(raiz: &Path, nome: &str) -> Result<Plugin, String> {
-    achar_em(&[raiz.into()], nome)
-}
-
-/// Na primeira das pastas que tiver um com esse nome.
-pub fn achar_em(raizes: &[PathBuf], nome: &str) -> Result<Plugin, String> {
-    let l: Vec<_> = raizes.iter().flat_map(|r| listar(r)).collect();
-    let nomes: Vec<String> = l.iter().map(|p| p.0.clone()).collect();
-    let onde: Vec<String> = raizes.iter().map(|r| r.display().to_string()).collect();
-    match l.into_iter().find(|p| p.0 == nome) {
-        Some((_, p)) => p,
-        None if nomes.is_empty() => Err(format!("não há plug-in em {}", onde.join(", "))),
-        None => Err(format!(
-            "não há o plug-in {nome}. Existem: {}",
-            nomes.join(", ")
-        )),
-    }
-}
-
 impl Plugin {
-    pub fn abrir(pasta: &Path) -> Result<Self, String> {
-        let a = pasta.join("plugin.json");
-        let erro = |e: String| format!("{}: {e}", a.display());
-        let b = fs::read(&a).map_err(|e| erro(e.to_string()))?;
-        let f: Ficha = serde_json::from_slice(&b).map_err(|e| erro(e.to_string()))?;
-        let nome = pasta.file_name().unwrap_or_default().to_string_lossy();
-        let certo = |c: bool, diz: &str| if c { Ok(()) } else { Err(erro(diz.into())) };
-        certo(f.nome == nome, "o nome precisa ser o da pasta")?;
-        certo(
-            !f.versao.is_empty() && !f.licenca.is_empty(),
-            "falta versão ou licença",
-        )?;
-        certo(!f.comando.is_empty(), "falta o comando")?;
-        certo(
-            (1..=3600).contains(&f.tempo_limite_s),
-            "tempo_limite_s vai de 1 a 3600",
-        )?;
-        certo(
-            f.mudanca_max_mm > 0.0 && f.mudanca_max_mm <= 1000.0,
-            "mudanca_max_mm vai até 1000",
-        )?;
-        certo(
-            f.devolve.is_empty() != (f.tipo == Tipo::Operacao),
-            "operação diz o que devolve (forma, triangulos, cor); os outros tipos deixam vazio",
-        )?;
-        certo(
-            !f.devolve.contains(&Dado::Pecas),
-            "plug-in não cria nem apaga peças",
-        )?;
-        certo(
-            (f.le.is_empty() && f.grava.is_empty()) != (f.tipo == Tipo::Arquivo),
-            "le e grava são do tipo arquivo, e só dele",
-        )?;
-        Ok(Self {
-            ficha: f,
-            pasta: pasta.into(),
-        })
-    }
-
-    /// Para o histórico: basta para saber de onde a mudança veio.
-    fn assinatura(&self, parametros: &Value) -> Value {
-        let f = &self.ficha;
-        json!({"nome": f.nome, "versao": f.versao, "licenca": f.licenca, "parametros": parametros})
-    }
-
-    /// Confere o pedido antes de escrever ou mandar qualquer coisa.
-    fn liberar(&self, tipo: Tipo, parametros: &Value, a: Autorizacao) -> Result<(), String> {
-        let f = &self.ficha;
-        if f.tipo != tipo {
-            return Err(format!("{} é do tipo {:?}, não {tipo:?}", f.nome, f.tipo).to_lowercase());
-        }
-        esquema::conferir(parametros, &f.parametros).map_err(|e| format!("{}: {e}", f.nome))?;
-        let mut pede = Vec::new();
-        if f.manda_para_fora && !a.mandar_para_fora {
-            pede.push("manda o modelo para fora desta máquina (--autorizar fora)");
-        }
-        if f.custa_dinheiro && !a.gastar_dinheiro {
-            pede.push("custa dinheiro (--autorizar dinheiro)");
-        }
-        if pede.is_empty() {
-            Ok(())
-        } else {
-            let pede = pede.join(" e ");
-            Err(format!(
-                "{} não rodou: {pede}. Só o dono da figura autoriza",
-                f.nome
-            ))
-        }
-    }
-
     /// Roda o programa em outro processo e espera a resposta. Se ele travar, passar
     /// do tempo ou for cancelado, ele e os filhos dele são encerrados.
-    fn rodar(&self, pasta: &Path, pedido: &Value) -> Result<Resposta, String> {
-        let nome = &self.ficha.nome;
+    pub(super) fn rodar(&self, pasta: &Path, pedido: &Value) -> Result<Resposta, String> {
+        let nome = &self.nome();
         let erro = |e: std::io::Error| format!("{nome}: {e}");
         gravar_json(&pasta.join("pedido.json"), pedido)?;
         let pasta = pasta.canonicalize().map_err(erro)?;
@@ -321,7 +164,7 @@ impl Plugin {
 
     /// Arquivo que o programa deixou, sem sair da pasta do pedido.
     fn arquivo(&self, pasta: &Path, nome: Option<&String>, que: &str) -> Result<PathBuf, String> {
-        let plugin = &self.ficha.nome;
+        let plugin = self.nome();
         let nome = nome.ok_or(format!("{plugin}: a resposta não trouxe {que}"))?;
         let a = pasta.join(nome);
         let dentro = |a: &Path| {
@@ -339,13 +182,205 @@ impl Plugin {
     }
 }
 
-/// Pasta nova para um pedido, dentro do trabalho.
-fn pasta_do_pedido(t: &Trabalho, nome: &str) -> Result<PathBuf, String> {
-    let raiz = t.pasta.join(PEDIDOS);
-    (1..10_000)
-        .map(|n| raiz.join(format!("{n:03}_{nome}")))
-        .find(|p| !p.exists())
-        .ok_or_else(|| "pedidos demais neste trabalho".into())
+/// Pasta nova para um pedido, dentro do trabalho. Dois pedidos ao mesmo tempo nunca ficam
+/// com a mesma.
+pub(super) fn pasta_do_pedido(trabalho: &Path, nome: &str) -> Result<PathBuf, String> {
+    let raiz = trabalho.join(PEDIDOS);
+    let erro = |p: &Path, e: std::io::Error| format!("{}: {e}", p.display());
+    fs::create_dir_all(&raiz).map_err(|e| erro(&raiz, e))?;
+    for n in 1..10_000 {
+        let p = raiz.join(format!("{n:03}_{nome}"));
+        match fs::create_dir(&p) {
+            Ok(()) => return Ok(p),
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(erro(&p, e)),
+        }
+    }
+    Err("pedidos demais neste trabalho".into())
+}
+
+/// O que o programa de fora fica sabendo do trabalho em que roda.
+pub struct Meio<'a> {
+    /// A pasta do trabalho.
+    pub pasta: &'a Path,
+    pub versao: String,
+    pub guia: &'a Guia,
+    pub config: &'a Config,
+    pub perfil: &'a Perfil,
+    pub autorizado: Autorizacao,
+    /// O que prende a figura e o que age nela, para quem recebe `fisica`.
+    pub cargas: &'a Cargas,
+}
+
+/// O que a pessoa pediu ao programa.
+struct Pedida<'a> {
+    tipo: Tipo,
+    /// Como foi escrita.
+    zona: &'a Zona,
+    /// A mesma área, já procurada na figura, quando alguém já procurou.
+    achada: Option<&'a Zona>,
+    parametros: &'a Value,
+}
+
+impl Plugin {
+    fn pedido(&self, p: &Pedida) -> Value {
+        self.com_oferta(json!({
+            "plugin": self.ficha.nome,
+            "tipo": p.tipo,
+            "zona": p.zona.em_json(),
+            "parametros": p.parametros,
+        }))
+    }
+
+    /// Um programa que oferece várias coisas precisa saber qual delas é esta.
+    pub(super) fn com_oferta(&self, mut pedido: Value) -> Value {
+        if !self.ficha.oferta.is_empty() {
+            pedido["oferta"] = json!(self.ficha.oferta);
+        }
+        pedido
+    }
+
+    /// Empacota a área, roda o programa e devolve o que ele respondeu.
+    fn chamar(
+        &self,
+        cena: &Cena,
+        p: &Pedida,
+        m: &Meio,
+    ) -> Result<(PathBuf, Resposta, Option<Pacote>), String> {
+        self.liberar(p.tipo, p.parametros, m.autorizado)?;
+        let recebe = &self.ficha.recebe;
+        let fisica = recebe.contains(&Insumo::Fisica);
+        if !fisica && !m.cargas.vazias() {
+            return Err(format!(
+                "{} não recebe área fixa, força nem queda",
+                self.nome()
+            ));
+        }
+        let pasta = pasta_do_pedido(m.pasta, &self.nome())?;
+        // Quem só quer o corpo da figura não precisa de área nenhuma.
+        let so_fisica = p.tipo == Tipo::Medida && *recebe == [Insumo::Fisica];
+        let montar = || -> Result<Option<Pacote>, String> {
+            let pacote = if so_fisica {
+                None
+            } else {
+                let zona = match p.achada {
+                    Some(z) => z.clone(),
+                    None => m.guia.trocar(p.zona, cena)?,
+                };
+                let escolha = Escolha {
+                    versao: &m.versao,
+                    zona: &zona,
+                    regioes: &m.guia.regioes,
+                    partes: recebe,
+                    vistas: &[],
+                    lado: 512,
+                };
+                Some(empacotar(cena, &escolha, &pasta)?)
+            };
+            if fisica {
+                let c = m.config.encaixes()?.conferir;
+                empacotar_fisica(cena, m.perfil, &c, Some((m.cargas, m.guia)), &pasta)?;
+            }
+            Ok(pacote)
+        };
+        let pacote = montar().inspect_err(|_| {
+            // Área errada não deixa pasta vazia para trás. Com algo dentro, ela fica.
+            let _ = fs::remove_dir(&pasta);
+        })?;
+        // O programa recebe também o perfil, com o bloco `extra` de quem configurou.
+        let mut pedido = self.pedido(p);
+        pedido["perfil"] = json!(m.perfil);
+        let r = self.rodar(&pasta, &pedido)?;
+        Ok((pasta, r, pacote))
+    }
+
+    /// Tipo operação: a figura com o que o programa devolveu já no lugar. Quem chama confere.
+    fn mudada(&self, cena: &Cena, p: &Pedida, m: &Meio) -> Result<Cena, String> {
+        let (pasta, r, pacote) = self.chamar(cena, p, m)?;
+        let pacote = pacote.ok_or("a proposta ficou sem o recorte")?;
+        let mut cena = cena.clone();
+        if r.malha.is_some() || r.imagem.is_none() {
+            let a = self.arquivo(&pasta, r.malha.as_ref(), "malha")?;
+            let volta = arquivos::ler(&a, None)?.cena;
+            cena = pacote.encaixe.aplicar(&cena, &volta.objetos[0].malha)?;
+        }
+        if r.imagem.is_some() {
+            let a = self.arquivo(&pasta, r.imagem.as_ref(), "imagem")?;
+            let i = pacote.imagem.ok_or("a peça não tem textura para trocar")?;
+            cena.imagens[i].dados = fs::read(&a).map_err(|e| e.to_string())?;
+        }
+        Ok(cena)
+    }
+
+    /// A operação de fora no meio de um plano. O programa só vê as peças `alvo`. A zona vem
+    /// como foi pedida e como o guia a achou.
+    pub fn mudar(
+        &self,
+        cena: &mut Cena,
+        alvo: &[usize],
+        (zona, achada): (&Zona, &Zona),
+        parametros: &Value,
+        m: &Meio,
+    ) -> Result<(), String> {
+        let visivel: Vec<bool> = cena.objetos.iter().map(|o| o.visivel).collect();
+        for (i, o) in cena.objetos.iter_mut().enumerate() {
+            o.visivel &= alvo.contains(&i);
+        }
+        let p = Pedida {
+            tipo: Tipo::Operacao,
+            zona,
+            achada: Some(achada),
+            parametros,
+        };
+        let r = self.mudada(cena, &p, m);
+        if let Ok(nova) = r.as_ref() {
+            cena.clone_from(nova);
+        }
+        for (o, v) in cena.objetos.iter_mut().zip(visivel) {
+            o.visivel = v;
+        }
+        r.map(|_| ())
+    }
+}
+
+/// O que o plano de um plug-in pode dizer. O resto, como aceitar parede fina ou mudar a
+/// configuração, é de quem é dono da figura.
+const DO_PLANO: [&str; 5] = ["operacoes", "rotulo", "descricao", "zona", "zona_margem_mm"];
+
+impl Plugin {
+    /// Tipo pedido: o plano que o programa montou, ainda sem conferir operação nenhuma.
+    pub fn planejar(
+        &self,
+        cena: &Cena,
+        zona: &Zona,
+        parametros: &Value,
+        m: &Meio,
+    ) -> Result<Value, String> {
+        let p = Pedida {
+            tipo: Tipo::Pedido,
+            zona,
+            achada: None,
+            parametros,
+        };
+        let (_, r, _) = self.chamar(cena, &p, m)?;
+        let nome = self.nome();
+        let v = r
+            .plano
+            .ok_or(format!("{nome}: a resposta não trouxe o plano"))?;
+        let v = match v {
+            Value::Array(_) => json!({ "operacoes": v }),
+            v => v,
+        };
+        let o = v
+            .as_object()
+            .ok_or(format!("{nome}: o plano precisa ser um objeto"))?;
+        match o.keys().find(|k| !DO_PLANO.contains(&k.as_str())) {
+            Some(k) => Err(format!(
+                "{nome}: o plano dele traz {k}, que só o dono da figura decide"
+            )),
+            None => Ok(v),
+        }
+    }
 }
 
 /// Um pedido a um plug-in sobre a figura de uma sessão.
@@ -359,79 +394,44 @@ pub struct Chamado<'a> {
 }
 
 impl Chamado<'_> {
-    fn pedido(&self) -> Value {
-        json!({
-            "plugin": self.plugin.ficha.nome,
-            "tipo": self.plugin.ficha.tipo,
-            "zona": self.zona.em_json(),
-            "parametros": self.parametros,
+    fn pedida(&self, tipo: Tipo) -> Pedida<'_> {
+        Pedida {
+            tipo,
+            zona: &self.zona,
+            achada: None,
+            parametros: &self.parametros,
+        }
+    }
+
+    fn com_meio<T>(
+        &self,
+        s: &Sessao,
+        faz: impl FnOnce(&Meio) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let t = &s.trabalho;
+        faz(&Meio {
+            pasta: &t.pasta,
+            versao: s.lugar(),
+            guia: &t.guia()?,
+            config: &t.config,
+            perfil: &t.config.perfil(&t.ficha.perfil)?,
+            autorizado: self.autorizado,
+            cargas: &self.cargas,
         })
     }
 
-    /// Empacota a área, roda o programa e devolve o que ele respondeu.
     fn rodar(&self, s: &Sessao, tipo: Tipo) -> Result<(PathBuf, Resposta, Option<Pacote>), String> {
-        let p = self.plugin;
-        p.liberar(tipo, &self.parametros, self.autorizado)?;
-        let pasta = pasta_do_pedido(&s.trabalho, &p.ficha.nome)?;
-        let guia = s.trabalho.guia()?;
-        let perfil = s.trabalho.config.perfil(&s.trabalho.ficha.perfil)?;
-        let fisica = p.ficha.recebe.contains(&Insumo::Fisica);
-        if !fisica && !self.cargas.vazias() {
-            return Err(format!(
-                "{} não recebe área fixa, força nem queda",
-                p.ficha.nome
-            ));
-        }
-        // Quem só quer o corpo da figura não precisa de área nenhuma.
-        let so_fisica = tipo == Tipo::Medida && p.ficha.recebe == [Insumo::Fisica];
-        let pacote = if so_fisica {
-            None
-        } else {
-            let escolha = Escolha {
-                versao: &s.lugar(),
-                zona: &guia.trocar(&self.zona, s.cena())?,
-                regioes: &guia.regioes,
-                partes: &p.ficha.recebe,
-                vistas: &[],
-                lado: 512,
-            };
-            Some(empacotar(s.cena(), &escolha, &pasta)?)
-        };
-        if fisica {
-            let c = s.trabalho.config.encaixes()?.conferir;
-            let cargas = Some((&self.cargas, &guia));
-            empacotar_fisica(s.cena(), &perfil, &c, cargas, &pasta)?;
-        }
-        // O programa recebe também o perfil, com o bloco `extra` de quem configurou.
-        let mut pedido = self.pedido();
-        pedido["perfil"] = json!(perfil);
-        let r = p.rodar(&pasta, &pedido)?;
-        Ok((pasta, r, pacote))
+        self.com_meio(s, |m| self.plugin.chamar(s.cena(), &self.pedida(tipo), m))
     }
 
     /// Tipo operação: a proposta passa pela mesma conferência, trava e zona.
     pub fn propor(&self, s: &mut Sessao) -> Result<Resultado, String> {
-        let p = self.plugin;
-        let montar = || {
-            let (pasta, r, pacote) = self.rodar(s, Tipo::Operacao)?;
-            let pacote = pacote.ok_or("a proposta ficou sem o recorte")?;
-            let mut cena = s.cena().clone();
-            if r.malha.is_some() || r.imagem.is_none() {
-                let a = p.arquivo(&pasta, r.malha.as_ref(), "malha")?;
-                let volta = arquivos::ler(&a, None)?.cena;
-                cena = pacote.encaixe.aplicar(&cena, &volta.objetos[0].malha)?;
-            }
-            if r.imagem.is_some() {
-                let a = p.arquivo(&pasta, r.imagem.as_ref(), "imagem")?;
-                let i = pacote.imagem.ok_or("a peça não tem textura para trocar")?;
-                cena.imagens[i].dados = fs::read(&a).map_err(|e| e.to_string())?;
-            }
-            Ok(cena)
-        };
-        let (pedido, assinatura) = (self.pedido(), p.assinatura(&self.parametros));
-        match montar() {
+        let (p, pedida) = (self.plugin, self.pedida(Tipo::Operacao));
+        let feito = self.com_meio(s, |m| p.mudada(s.cena(), &pedida, m));
+        let (pedido, assinatura) = (p.pedido(&pedida), p.assinatura(&self.parametros));
+        match feito {
             Ok(cena) => s.propor(Proposta {
-                nome: p.ficha.nome.clone(),
+                nome: p.nome(),
                 cena,
                 zona: self.zona.clone(),
                 margem: MARGEM,
@@ -440,31 +440,31 @@ impl Chamado<'_> {
                 pedido,
                 plugin: Some(assinatura),
             }),
-            Err(e) => Err(s.falhou(&p.ficha.nome, e, &pedido, assinatura)),
+            Err(e) => Err(s.falhou(&p.nome(), e, &pedido, assinatura)),
         }
     }
 
     /// Tipo medida: uma nota, que fica no histórico.
     pub fn medir(&self, s: &mut Sessao) -> Result<Nota, String> {
-        let p = &self.plugin.ficha;
+        let nome = self.plugin.nome();
         let (pasta, r, _) = self.rodar(s, Tipo::Medida)?;
         let valor = r.nota.filter(|n| n.is_finite());
         if let Some(x) = &r.pior {
             s.cena()
                 .peca(&x.peca)
-                .map_err(|e| format!("{}: pior: {e}", p.nome))?;
+                .map_err(|e| format!("{nome}: pior: {e}"))?;
         }
         let mapas = if r.valores.is_some() {
             let a = self.plugin.arquivo(&pasta, r.valores.as_ref(), "valores")?;
             let l = pintar_valores(s.cena(), &a, &r.unidade, &pasta)
-                .map_err(|e| format!("{}: {e}", p.nome))?;
+                .map_err(|e| format!("{nome}: {e}"))?;
             let onde = pasta.file_name().unwrap_or_default().to_string_lossy();
             l.iter().map(|n| format!("{PEDIDOS}/{onde}/{n}")).collect()
         } else {
             vec![]
         };
         let nota = Nota {
-            valor: valor.ok_or(format!("{}: a resposta não trouxe a nota", p.nome))?,
+            valor: valor.ok_or(format!("{nome}: a resposta não trouxe a nota"))?,
             unidade: r.unidade,
             texto: r.texto,
             pior: r.pior,
@@ -495,7 +495,8 @@ impl Chamado<'_> {
         if maior > f.mudanca_max_mm {
             return Err(format!(
                 "{}: o alvo fica a {maior:.1} mm da figura, e o limite é {} mm",
-                f.nome, f.mudanca_max_mm
+                self.plugin.nome(),
+                f.mudanca_max_mm
             ));
         }
         let nome = pasta.file_name().unwrap_or_default().to_string_lossy();
@@ -528,7 +529,7 @@ impl Plugin {
         fs::copy(entrada, pasta.join(&copia)).map_err(erro)?;
         let r = self.rodar(
             pasta,
-            &json!({"tipo": "arquivo", "acao": "ler", "entrada": copia}),
+            &self.com_oferta(json!({"tipo": "arquivo", "acao": "ler", "entrada": copia})),
         )?;
         let feito = self.arquivo(pasta, r.arquivo.as_ref(), "arquivo")?;
         Ok(arquivos::ler(&feito, None)?.cena)
@@ -586,7 +587,7 @@ impl Plugin {
             "tipo": "arquivo", "acao": "gravar", "entrada": "cena.ply",
             "saida": format!("saida.{extensao}"), "pecas": pecas, "perfil": perfil,
         });
-        let r = self.rodar(pasta, &pedido)?;
+        let r = self.rodar(pasta, &self.com_oferta(pedido))?;
         let feito = self.arquivo(pasta, r.arquivo.as_ref(), "arquivo")?;
         fs::copy(feito, saida).map(|_| ()).map_err(erro)
     }
@@ -601,7 +602,7 @@ impl Plugin {
             Ok(e)
         } else {
             let l = aceitas.join(", ");
-            Err(format!("{} não {verbo} .{e}, só: {l}", self.ficha.nome))
+            Err(format!("{} não {verbo} .{e}, só: {l}", self.nome()))
         }
     }
 
@@ -664,7 +665,36 @@ impl Plugin {
             Tipo::Medida => c
                 .medir(&mut s)
                 .map(|n| format!("deu nota {} {}", n.valor, n.unidade)),
-            _ => c
+            Tipo::Pedido => {
+                let monta = |m: &Meio| self.planejar(s.cena(), &c.zona, &c.parametros, m);
+                let mut plano = c.com_meio(&s, monta)?;
+                if plano["zona"].is_null() {
+                    plano["zona"] = c.zona.em_json();
+                }
+                let r = s.tentar(&Plano::ler_com(&plano, &s.trabalho.config)?)?;
+                if r.motivos.is_empty() {
+                    let l: Vec<&str> = r.medidas.iter().map(|m| m.0.as_str()).collect();
+                    Ok(format!("montou um plano que passa: {}", l.join(", ")))
+                } else {
+                    Err(format!("o plano dele não passa: {}", r.motivos.join("; ")))
+                }
+            }
+            Tipo::Detector | Tipo::Validador => {
+                let pedido = Examinador {
+                    nome: self.nome(),
+                    parametros: Some(c.parametros.clone()),
+                };
+                let config = Config::padrao();
+                let olhar = Olhar {
+                    pasta,
+                    perfil: &config.perfil(&config.perfil_padrao())?,
+                    regras: &config.regras()?,
+                    autorizado: a,
+                };
+                let l = self.examinar(&bola, &pedido, &olhar)?;
+                Ok(format!("olhou a bola e achou {} problema(s)", l.len()))
+            }
+            Tipo::Alvo | Tipo::Arquivo => c
                 .mirar(&mut s)
                 .map(|a| format!("mirou a até {:.2} mm", a.maior_distancia_mm)),
         }

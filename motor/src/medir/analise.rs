@@ -11,6 +11,7 @@ use crate::{
     grade::manchas,
     guia::Guia,
     impressao::{Apoio, Balanco, Espessura, Parede, Perfil, balanco_e_apoio, menor_na_area},
+    imprimir::Achado,
     primeira::Primeira,
     regra::{Forca, Regra},
     regras::{Avaliada, NaArea, avaliar, medida},
@@ -35,6 +36,9 @@ pub struct Relatorio {
     pub regras: BTreeMap<String, Regra>,
     /// Cada regra em cada peça.
     pub avaliadas: Vec<Avaliada>,
+    /// O que os plug-ins escolhidos na configuração acharam.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub achados: Vec<Achado>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -111,6 +115,38 @@ pub fn analisar_com(
     config: &Config,
     guia: &Guia,
 ) -> Result<(Relatorio, Vec<Detalhe>), String> {
+    let (r, d) = contar(cena, perfil, config, guia, &|_| None)?;
+    Ok((r, d.into_iter().flatten().collect()))
+}
+
+/// A análise de uma figura que mudou, sem refazer a conta das peças que continuam iguais.
+/// `antes` é a figura de que ela saiu e a análise dela, com o mesmo perfil e a mesma
+/// configuração.
+pub fn analisar_de_novo(
+    antes: (&Cena, &Relatorio),
+    cena: &Cena,
+    perfil: &str,
+    config: &Config,
+    guia: &Guia,
+) -> Result<Relatorio, String> {
+    let pronta = |o: &Objeto| {
+        let igual = |a: &&Objeto| {
+            a.nome == o.nome && a.mesa == o.mesa && a.soltas == o.soltas && a.malha == o.malha
+        };
+        antes.0.objetos.iter().find(igual)?;
+        antes.1.pecas.iter().find(|p| p.nome == o.nome).cloned()
+    };
+    Ok(contar(cena, perfil, config, guia, &pronta)?.0)
+}
+
+/// `pronta` devolve a conta de uma peça quando ela já foi feita; essa não ganha detalhe.
+fn contar(
+    cena: &Cena,
+    perfil: &str,
+    config: &Config,
+    guia: &Guia,
+    pronta: &dyn Fn(&Objeto) -> Option<Peca>,
+) -> Result<(Relatorio, Vec<Option<Detalhe>>), String> {
     let limites = config.perfil(perfil)?;
     let encaixes = config.encaixes()?;
     if cena.objetos.is_empty() {
@@ -125,6 +161,7 @@ pub fn analisar_com(
         avisos: Vec::new(),
         regras: regras.iter().cloned().collect(),
         avaliadas: Vec::new(),
+        achados: Vec::new(),
     };
     let mut areas = BTreeMap::new();
     for (nome, regra) in &regras {
@@ -141,7 +178,13 @@ pub fn analisar_com(
     }
     let mut detalhes = Vec::new();
     for o in &cena.objetos {
-        let (p, d) = peca(o, &limites, encaixes.pino.em_pe_diametro_min_mm);
+        let (p, mut d) = match pronta(o) {
+            Some(p) => (p, None),
+            None => {
+                let (p, d) = peca(o, &limites, encaixes.pino.em_pe_diametro_min_mm);
+                (p, Some(d))
+            }
+        };
         let varias = cena.objetos.len() > 1;
         let nome = if varias {
             format!("{}: ", p.nome)
@@ -155,10 +198,13 @@ pub fn analisar_com(
             let na_area = match areas.get(qual.as_str()) {
                 None => None,
                 Some(Err(_)) => continue,
-                Some(Ok(a)) => match medir_na_area(o, &d, regra, a, &limites) {
-                    None => continue,
-                    x => x,
-                },
+                Some(Ok(a)) => {
+                    let d = d.get_or_insert_with(|| Detalhe::medir(&o.malha));
+                    match medir_na_area(o, d, regra, a, &limites) {
+                        None => continue,
+                        x => x,
+                    }
+                }
             };
             let a = avaliar(qual, regra, &p, &limites, na_area)?;
             for t in &a.diz {
@@ -243,6 +289,33 @@ fn medir_na_area(
 }
 
 impl Relatorio {
+    /// Soma o que um plug-in achou. Ele vira também uma regra do critério, que passa quando
+    /// nada do que ele achou impede a impressão.
+    pub fn juntar(&mut self, quem: &str, l: Vec<Achado>) {
+        for p in &self.pecas {
+            let dela = l.iter().filter(|a| a.peca == p.nome && a.impede);
+            let diz: Vec<String> = dela.map(|a| a.problema.clone()).collect();
+            self.avaliadas.push(Avaliada {
+                regra: quem.into(),
+                peca: p.nome.clone(),
+                valor: diz.len() as f64,
+                limite: 0.0,
+                certo: diz.is_empty(),
+                forca: Forca::Impede,
+                diz,
+            });
+        }
+        for a in &l {
+            let forca = if a.impede {
+                Forca::Impede
+            } else {
+                Forca::Avisa
+            };
+            self.falar(forca, format!("{}: {} ({quem})", a.peca, a.problema));
+        }
+        self.achados.extend(l);
+    }
+
     fn falar(&mut self, forca: Forca, texto: String) {
         match forca {
             Forca::Impede => self.impede.push(texto),

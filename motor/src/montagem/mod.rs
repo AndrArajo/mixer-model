@@ -2,11 +2,14 @@
 //! invadir, os cortadores, o cupom de teste e o logo.
 
 pub mod caminho;
+pub mod conjunto;
 pub mod cortador;
+pub mod corte;
 pub mod cupom;
 pub mod entre;
 pub mod livre;
 pub mod logo;
+pub mod propor;
 
 use crate::Arvore;
 use glam::DVec3;

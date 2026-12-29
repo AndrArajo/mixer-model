@@ -23,7 +23,8 @@ chegam nas próximas etapas.
 | 5. Edição básica: tamanho, seleção, volume, corte, arrumação e modificadores | pronta |
 | 6. Sólidos e conserto: booleana, furos, espessura e vãos | pronta |
 | 7. Peças, encaixe e impressão, com a configuração de fora | pronta |
-| 8 a 15. Escultura, textura e uso no dia a dia | no [plano](PLANO.md) |
+| 8, parte 1. Pedidos simples, lista de problemas e plug-in no plano | pronta |
+| 8, parte 2, até a 15. Escrita curta, escultura, textura e uso no dia a dia | no [plano](PLANO.md) |
 
 - **Arquivos:** lê `.mixer`, `.stl`, `.obj`, `.glb` e `.ply`; grava esses e `.3mf`. O
   `.mixer` é o formato próprio, que guarda tudo.
@@ -33,6 +34,11 @@ chegam nas próximas etapas.
 - **Medidas de superfície:** aspereza, degrau em emenda, frestas e seção de um corte.
 - **Imagens:** seis vistas ou close, em cinza ou com textura, corte para ver por dentro e
   mapas de espessura, problemas e diferença. Um ponto da imagem vira posição na figura.
+- **Pedidos simples:** `pedir` com um verbo, a área e a medida: consertar, separar, unir, engrossar,
+  alisar, mover, encaixar e preparar. O que faltar vem do perfil e aparece na resposta. Dá para simular
+  antes, e o que não dá para fazer volta com as opções.
+- **Lista de problemas:** cada defeito ganha um código (P1, P2...), com lugar, medida, causa provável e
+  conserto. `consertar` arruma um, vários ou todos os seguros, e desfaz o que criar defeito novo.
 - **Áreas em palavras:** a figura é dividida em partes, que ganham nome uma vez e valem em
   todas as versões. Depois é só pedir, como `camisa + costas - gola`. O motor responde o que
   pegou, o lado e o tamanho, e devolve opções quando o pedido serve para mais de um lugar.
@@ -74,7 +80,8 @@ chegam nas próximas etapas.
   plug-in fazer conta de queda ou de esforço.
 - **Travas:** área aprovada ou editada à mão não muda sem ordem.
 - **Plug-ins:** programas à parte, em qualquer linguagem. Eles só propõem; o motor confere
-  e aplica. Veja o [guia](plugins/LEIA.md).
+  e aplica. Podem acrescentar operação, pedido, detector de problema e validação de impressão. Veja o
+  [guia](plugins/LEIA.md).
 
 ## Começar
 
@@ -98,7 +105,26 @@ Começar um trabalho com 120 mm de altura:
 ./dev mixer novo figura.stl --nome teste --altura 120
 ```
 
-Pedir uma mudança. O plano é um JSON, aqui salvo como `plano.json`, e sempre diz a `zona`,
+Ver os problemas, consertar os seguros e engrossar uma parte, simulando antes:
+
+```bash
+./dev mixer problemas teste
+```
+
+Para ler por programa, `problemas teste --json ARQ.json` traz em cada item `id` (P1, P2...), `codigo`
+(não muda de uma versão para a outra do `mixer`), `valor`, `limite`, `onde` e `texto`. `pedir`,
+`problemas` e `consertar` saem com 0 quando passa, 1 quando não passa e 2 em erro de uso ou de
+configuração.
+
+```bash
+./dev mixer consertar teste seguros
+```
+
+```bash
+./dev mixer pedir teste engrossar "braço direito" ate=1.6 --simular
+```
+
+O que o pedido simples não cobre se faz com as operações. O plano é um JSON, aqui salvo como `plano.json`, e sempre diz a `zona`,
 que é onde pode mexer:
 
 ```json
@@ -166,6 +192,10 @@ Escreva só o que muda. Este `perfis.json` cria um material a partir do padrão:
 ./dev mixer --config ~/minha-pasta config
 ```
 
+No perfil também cabem `mesa_mm`, o tamanho da mesa da impressora (`[220, 220, 250]`), que o `separar`
+usa para propor cortes, e `jeitos`, que troca o modo de fazer um pedido pelo de um plug-in
+(`{"consertar": "pasta.coisa"}`).
+
 O comando mostra o que mudou e de onde veio cada valor; `config conferir` acha erro antes de usar. O
 que o motor não conhece vai em `extra`: ele guarda e entrega ao plug-in e ao 3MF.
 
@@ -178,6 +208,7 @@ Todos começam com `./dev mixer`. Sem argumentos, o comando mostra como se usa.
 
 | Para | Comandos |
 |---|---|
+| Pedir | `pedir`, `problemas`, `consertar` |
 | Versões | `novo`, `corrigir`, `fechar-local`, `ensaiar`, `sessao`, `desfazer`, `refazer`, `versoes`, `estado`, `descartar`, `exportar` |
 | Julgar | `comparar`, `validar`, `revisar`, `criterio`, `travar`, `aceitar-zona`, `medida` |
 | Configurar | `config` |

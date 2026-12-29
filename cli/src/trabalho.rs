@@ -1,6 +1,6 @@
 //! Comandos que criam, mudam e entregam versões.
 
-use crate::{config::ativa, figura::Figura, opcoes::Opcoes, ver};
+use crate::{config::ativa, figura::Figura, opcoes::Opcoes, pedir, plugin::autorizacao, ver};
 use motor::{
     Cena,
     arquivos::{self, Cima},
@@ -65,8 +65,8 @@ pub fn abrir(alvo: &str) -> Result<Trabalho, String> {
     Ok(t)
 }
 
-pub fn uso<T>(texto: &str) -> Result<T, String> {
-    Err(format!("uso: mixer {texto}"))
+pub fn uso<T, E: From<String>>(texto: &str) -> Result<T, E> {
+    Err(format!("uso: mixer {texto}").into())
 }
 
 /// Um JSON escrito na linha de comando ou dentro de um arquivo.
@@ -269,12 +269,20 @@ pub fn veredito(r: &Resultado, texto: String) -> Result<String, String> {
 }
 
 pub fn corrigir(args: &[&str]) -> Result<String, String> {
-    const USO: &str = "corrigir NOME[/vNN] PLANO.json | --op JSON [--area \"camisa - gola\"] [--espera \"um pedaço, até 15 mm\"] [--rotulo R] [--detalhe]\n     \
+    const USO: &str = "corrigir NOME[/vNN] PLANO.json | --op JSON [--area \"camisa - gola\"] [--espera \"um pedaço, até 15 mm\"] [--rotulo R] [--autorizar fora,dinheiro] [--detalhe]\n     \
          mixer corrigir NOME --mao ARQUIVO --zona JSON --motivo TEXTO   (mudança feita fora)";
     let o = Opcoes::ler(
         args,
         &[
-            "op", "rotulo", "mao", "zona", "regiao", "area", "espera", "motivo",
+            "op",
+            "rotulo",
+            "mao",
+            "zona",
+            "regiao",
+            "area",
+            "espera",
+            "motivo",
+            "autorizar",
         ],
         &["detalhe"],
     )?;
@@ -300,10 +308,13 @@ pub fn corrigir(args: &[&str]) -> Result<String, String> {
             _ => return Err(format!("o plano já diz a {campo}: tire --{campo}")),
         };
     }
+    let autorizado = autorizacao(o.valor("autorizar"))?;
     let t = abrir(alvo)?;
     let plano = Plano::ler_com(&valor, &t.config)?;
     avisar(&t);
-    let (r, texto) = executar(Sessao::abrir(t)?, &plano, o.valor("rotulo"))?;
+    let mut s = Sessao::abrir(t)?;
+    s.autorizado = autorizado;
+    let (r, texto) = executar(s, &plano, o.valor("rotulo"))?;
     let texto = if o.tem("detalhe") {
         format!("{texto}\n{}", detalhe(&r))
     } else {
@@ -633,10 +644,10 @@ fn trocar(plano: &Value, caminho: &str, novo: &str) -> Result<Value, String> {
 
 pub fn ensaiar(args: &[&str]) -> Result<String, String> {
     const CABEM: usize = 6;
-    let o = Opcoes::ler(args, &["variar", "mais", "imagem"], &[])?;
+    let o = Opcoes::ler(args, &["variar", "mais", "imagem", "autorizar"], &[])?;
     let &[alvo, plano] = &o.livres[..] else {
         return uso(
-            "ensaiar NOME PLANO.json [--variar op.campo=v1,v2]... [--mais P2.json,P3.json] [--imagem ARQ.png]",
+            "ensaiar NOME PLANO.json [--variar op.campo=v1,v2]... [--mais P2.json,P3.json] [--imagem ARQ.png] [--autorizar fora,dinheiro]",
         );
     };
     let mut opcoes = vec![(String::new(), json_de(plano)?)];
@@ -661,6 +672,7 @@ pub fn ensaiar(args: &[&str]) -> Result<String, String> {
         ));
     }
     let mut s = Sessao::abrir(abrir(alvo)?)?;
+    s.autorizado = autorizacao(o.valor("autorizar"))?;
     let planos = opcoes
         .iter()
         .map(|o| Plano::ler_com(&o.1, &s.trabalho.config))
@@ -672,9 +684,10 @@ pub fn ensaiar(args: &[&str]) -> Result<String, String> {
     fs::create_dir_all(&pasta).map_err(|e| format!("{}: {e}", pasta.display()))?;
     let mut l = Vec::new();
     let mut cenas = vec![("antes".to_owned(), s.cena().clone())];
-    for (i, ((nome, plano), r)) in opcoes.iter().zip(feitos).enumerate() {
+    for (i, ((nome, _), (plano, r))) in opcoes.iter().zip(planos.iter().zip(feitos)).enumerate() {
         let letra = char::from(b'A' + i as u8);
-        gravar_json(&pasta.join(format!("{letra}.json")), plano)?;
+        let guardado = plano.guardado(&s.registro);
+        gravar_json(&pasta.join(format!("{letra}.json")), &guardado)?;
         let fim = match r {
             Err(e) => format!("não começou: {}", curto(&e, 160)),
             Ok(r) if !r.motivos.is_empty() => {
@@ -701,18 +714,23 @@ pub fn ensaiar(args: &[&str]) -> Result<String, String> {
 }
 
 const AJUDA_DA_SESSAO: &str = "\
+pedir VERBO \"ÁREA\" campo=valor [--simular]
 corrigir PLANO.json|JSON   aplica e confere     desfazer · refazer
 gravar [rótulo]            cria a versão        onde · info · sair";
 
 /// A figura fica na memória e os comandos vêm um por linha.
 pub fn sessao(args: &[&str], entrada: impl BufRead, mut saida: impl Write) -> Result<(), String> {
-    let &[alvo] = args else {
-        return uso("sessao NOME   (depois, um comando por linha; `ajuda` mostra quais)");
+    let o = Opcoes::ler(args, &["autorizar"], &[])?;
+    let &[alvo] = &o.livres[..] else {
+        return uso(
+            "sessao NOME [--autorizar fora,dinheiro]   (depois, um comando por linha; `ajuda` mostra quais)",
+        );
     };
     let t = abrir(alvo)?;
     let havia = t.estado.rascunho.is_some();
     avisar(&t);
     let mut s = Sessao::continuar(t)?;
+    s.autorizado = autorizacao(o.valor("autorizar"))?;
     let mut diz = |t: String| {
         let r = writeln!(saida, "{t}").and_then(|()| saida.flush());
         r.map_err(|e| e.to_string())
@@ -740,6 +758,10 @@ pub fn sessao(args: &[&str], entrada: impl BufRead, mut saida: impl Write) -> Re
                         t
                     }
                 }),
+            "pedir" => {
+                let l = pedir::palavras(resto);
+                pedir::na_sessao(&mut s, &l.iter().map(String::as_str).collect::<Vec<_>>())
+            }
             "desfazer" => s.desfazer(),
             "refazer" => s.refazer(),
             "gravar" => s.gravar(Some(resto).filter(|r| !r.is_empty())),

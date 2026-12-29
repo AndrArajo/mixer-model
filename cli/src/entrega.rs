@@ -2,7 +2,7 @@
 
 use crate::{
     config::ativa,
-    figura::analise_com,
+    figura::analise_autorizada,
     opcoes::Opcoes,
     plugin::{autorizacao, pastas},
     trabalho::{curto, olhar, separar, uso},
@@ -70,13 +70,19 @@ pub fn exportar(args: &[&str]) -> Result<String, String> {
         Some(a) => a.digital(&t.ficha.perfil)? != t.config.digital(&t.ficha.perfil)?,
         None => false,
     };
-    let config = antiga.unwrap_or_else(|| t.config.clone());
+    // O validador que passou a valer depois também olha a versão de antes.
+    let config = match antiga {
+        Some(a) => a.com_examinadores_de(&t.config)?,
+        None => t.config.clone(),
+    };
+    let autorizado = autorizacao(o.valor("autorizar"))?;
     let perfil = t.ficha.perfil.clone();
     // Antes da análise, que demora: sem a medida confirmada não há o que fazer.
     let (mut impede, mut linhas) = (vec![], vec![]);
     if sem_confirmar(&t.medidas()?).is_empty() {
         let a = t.arquivo(&versao)?;
-        let r = analise_com(&a.to_string_lossy(), &perfil, &config)?.relatorio;
+        let r = analise_autorizada(&a.to_string_lossy(), &perfil, &config, autorizado)?;
+        let r = r.relatorio;
         let cena = t.cena(&versao)?;
         let deitada = cena.objetos.iter().any(|o| o.mesa.is_some());
         linhas = cuidados(&r, &config.perfil(&perfil)?, deitada);
@@ -90,7 +96,7 @@ pub fn exportar(args: &[&str]) -> Result<String, String> {
         forcar: o.valor("forcar"),
         config: &config,
         escritores: &escritores,
-        autorizado: autorizacao(o.valor("autorizar"))?,
+        autorizado,
         separadas: o.tem("separadas"),
         cuidados: if formatos.contains(&"3mf") {
             &linhas

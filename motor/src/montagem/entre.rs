@@ -143,13 +143,28 @@ pub struct Contato {
 
 /// O contato entre as peças `i` e `j`, se há algum: faces de frente uma para a outra a menos
 /// de `encosta_mm`.
-pub fn contato(cena: &Cena, [i, j]: [usize; 2], c: &Conferir) -> Option<Contato> {
+pub fn contato(cena: &Cena, pecas: [usize; 2], c: &Conferir) -> Option<Contato> {
+    let l = toques(cena, pecas, c);
+    let area: f64 = l.iter().map(|a| a.area).sum();
+    let centro: DVec3 = l.iter().map(|a| a.p * a.area).sum();
+    let direcao: DVec3 = l.iter().map(|a| a.n * a.area).sum();
+    (area > 0.0).then(|| Contato {
+        pecas: pecas.map(|i| cena.objetos[i].nome.clone()),
+        area_mm2: area,
+        centro_mm: (centro / area).to_array(),
+        direcao: direcao.normalize_or_zero().to_array(),
+    })
+}
+
+/// Os pontos em que as duas se encostam, com a normal da primeira para a segunda. Cada lado
+/// conta pela metade.
+fn toques(cena: &Cena, [i, j]: [usize; 2], c: &Conferir) -> Vec<Amostra> {
     let malhas = [cena.malha_no_lugar(i), cena.malha_no_lugar(j)];
     if !vizinhas(&malhas[0], &malhas[1], c.encosta_mm) {
-        return None;
+        return vec![];
     }
     let arvores = [Arvore::nova(&malhas[0]), Arvore::nova(&malhas[1])];
-    let (mut area, mut centro, mut direcao) = (0.0, DVec3::ZERO, DVec3::ZERO);
+    let mut todos = Vec::new();
     for k in 0..2 {
         let [a, b] = caixa(&malhas[1 - k], c.encosta_mm);
         let l = no_meio(&arvores[k], a, b);
@@ -157,19 +172,41 @@ pub fn contato(cena: &Cena, [i, j]: [usize; 2], c: &Conferir) -> Option<Contato>
             let q = arvores[1 - k].mais_perto(a.p, c.encosta_mm);
             q.is_some_and(|q| arvores[1 - k].normal(q.face).dot(a.n) < -0.5)
         };
-        let sinal = if k == 0 { 0.5 } else { -0.5 };
-        for a in l.par_iter().filter(toca).collect::<Vec<_>>() {
-            area += a.area / 2.0;
-            centro += a.p * (a.area / 2.0);
-            direcao += a.n * (a.area * sinal);
-        }
+        let sinal = if k == 0 { 1.0 } else { -1.0 };
+        let l: Vec<&Amostra> = l.par_iter().filter(toca).collect();
+        todos.extend(l.into_iter().map(|a| Amostra {
+            p: a.p,
+            n: a.n * sinal,
+            area: a.area / 2.0,
+        }));
     }
-    (area > 0.0).then(|| Contato {
-        pecas: [i, j].map(|i| cena.objetos[i].nome.clone()),
-        area_mm2: area,
-        centro_mm: (centro / area).to_array(),
-        direcao: direcao.normalize_or_zero().to_array(),
-    })
+    todos
+}
+
+/// A face plana em que as duas se encostam, se há uma: os pontos dela, cada um com a área que
+/// ele representa, e para onde ela olha, da primeira para a segunda.
+pub fn face_plana(
+    cena: &Cena,
+    pecas: [usize; 2],
+    c: &Conferir,
+) -> Option<(Vec<(DVec3, f64)>, DVec3)> {
+    /// Fora do plano mais do que isto, em mm, é outra face.
+    const FORA: f64 = 0.05;
+    let l = toques(cena, pecas, c);
+    let n = l
+        .iter()
+        .map(|a| a.n * a.area)
+        .sum::<DVec3>()
+        .try_normalize()?;
+    let mut alturas: Vec<(f64, f64)> = l.iter().map(|a| (a.p.dot(n), a.area)).collect();
+    let total: f64 = alturas.iter().map(|a| a.1).sum();
+    let meio = fatia(&mut alturas, 0.5);
+    let l = l
+        .iter()
+        .filter(|a| a.n.dot(n) > 0.95 && (a.p.dot(n) - meio).abs() < FORA);
+    let l: Vec<(DVec3, f64)> = l.map(|a| (a.p, a.area)).collect();
+    // Se quase nada está no plano do meio, o contato é curvo ou são vários.
+    (l.iter().map(|a| a.1).sum::<f64>() > total * 0.7).then_some((l, n))
 }
 
 /// Distância entre os pontos medidos, em mm.
@@ -300,7 +337,7 @@ const CEGAS_MAX: f64 = 0.01;
 /// O volume que as duas dividem: a soma de colunas finas em pé, cada uma com o trecho em que
 /// está dentro das duas. Serve para malha de qualquer tamanho, e que se cruze consigo mesma.
 /// Junto, em que parte das colunas não deu para saber onde é dentro de cada peça.
-fn cruza(arvores: &[Arvore; 2]) -> (f64, [f64; 2]) {
+pub(super) fn cruza(arvores: &[Arvore; 2]) -> (f64, [f64; 2]) {
     /// A coluna mais fina, e quantas no máximo.
     const LADO: f64 = 0.05;
     const COLUNAS: f64 = 5e5;

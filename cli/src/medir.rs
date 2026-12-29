@@ -2,8 +2,11 @@
 
 use crate::{
     config::{config_de, perfil_de},
-    figura::{Figura, analise_com, arquivo_de_regioes, nao_existe, pasta_da_analise},
+    figura::{
+        Figura, analise_autorizada, analise_com, arquivo_de_regioes, nao_existe, pasta_da_analise,
+    },
     opcoes::{Opcoes, numeros},
+    plugin::autorizacao,
     ver,
 };
 use motor::{
@@ -49,15 +52,16 @@ pub fn pre_analisar(args: &[&str]) -> Result<String, String> {
 }
 
 pub fn analisar(args: &[&str]) -> Result<String, String> {
-    let o = Opcoes::ler(args, &["perfil", "imagem"], &["sem-imagem"])?;
+    let o = Opcoes::ler(args, &["perfil", "imagem", "autorizar"], &["sem-imagem"])?;
     let arquivo = uma(
         &o,
-        "analisar ARQUIVO [--perfil NOME] [--imagem ARQ.png] [--sem-imagem]",
+        "analisar ARQUIVO [--perfil NOME] [--imagem ARQ.png] [--sem-imagem] [--autorizar fora,dinheiro]",
     )?;
     let t = Instant::now();
     let config = config_de(arquivo)?;
     let perfil = &perfil_de(arquivo, o.valor("perfil"), &config);
-    let a = analise_com(arquivo, perfil, &config)?;
+    let autorizado = autorizacao(o.valor("autorizar"))?;
+    let a = analise_autorizada(arquivo, perfil, &config, autorizado)?;
     let (r, pronta) = (&a.relatorio, a.nova.is_none());
     // Imagem só quando pedida ou quando algo passa do limite.
     let pedida = o.valor("imagem");

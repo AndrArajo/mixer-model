@@ -27,7 +27,7 @@ pub fn plugin(p: &Pasta, tipo: &str, script: &str, muda: Value) -> Plugin {
     Plugin::abrir(&p.0.join("plugins/x")).unwrap()
 }
 
-fn escrever(p: &Pasta, nome: &str, tipo: &str, script: &str, muda: Value) {
+pub fn escrever(p: &Pasta, nome: &str, tipo: &str, script: &str, muda: Value) {
     let mut f = json!({
         "nome": nome, "versao": "1", "licenca": "MIT", "descricao": "teste", "tipo": tipo,
         "comando": ["sh", "rodar.sh"], "recebe": ["recorte"],
@@ -47,7 +47,7 @@ fn escrever(p: &Pasta, nome: &str, tipo: &str, script: &str, muda: Value) {
     );
 }
 
-fn responde(json: &str) -> String {
+pub fn responde(json: &str) -> String {
     format!("echo '{json}' > resposta.json")
 }
 

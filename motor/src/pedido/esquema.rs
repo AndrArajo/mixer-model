@@ -1,6 +1,7 @@
 //! Confere um JSON contra o esquema publicado pelo contrato e explica o esquema
 //! em português. O manual e os limites saem do mesmo lugar, então não divergem.
 
+use crate::camadas::perto;
 use serde_json::{Map, Value};
 
 /// Diz o primeiro valor que o esquema não aceita.
@@ -98,8 +99,10 @@ fn objeto(o: &Map<String, Value>, e: &Value, raiz: &Value, onde: &str) -> Result
             Some(c) => no(v, c, raiz, &caminho(k))?,
             None if e["additionalProperties"] == false => {
                 let l: Vec<&str> = campos.keys().map(String::as_str).collect();
+                let dica = perto(k, l.iter().copied());
+                let dica = dica.map_or(String::new(), |x| format!(" Quis dizer {x}?"));
                 return Err(format!(
-                    "não conheço {}. Aceito: {}",
+                    "não conheço {}.{dica} Aceito: {}",
                     caminho(k),
                     l.join(", ")
                 ));
@@ -206,7 +209,10 @@ pub fn explicar(esquema: &Value) -> Vec<String> {
                 "opcional"
             };
             let texto = texto.replace('\n', " ");
-            format!("{k} ({falta}): {}. {texto}", forma(c, esquema))
+            let unidade = c["unidade"]
+                .as_str()
+                .map_or(String::new(), |u| format!(" {u}"));
+            format!("{k} ({falta}): {}{unidade}. {texto}", forma(c, esquema))
                 .trim_end()
                 .to_owned()
         })

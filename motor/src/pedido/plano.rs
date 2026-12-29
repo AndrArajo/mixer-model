@@ -3,6 +3,7 @@
 use crate::{
     Cena,
     camadas::Config,
+    contrato::Registro,
     recibo::Expectativa,
     zona::{MARGEM, Zona},
 };
@@ -10,7 +11,7 @@ use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 
 /// Campos dos planos antigos que só serviam para quem lia ou para o Blender.
-const SO_PARA_LER: [&str; 7] = [
+const SO_PARA_LER: [&str; 8] = [
     "quadro",
     "modelos",
     "zona_motivo",
@@ -18,6 +19,7 @@ const SO_PARA_LER: [&str; 7] = [
     "sem_ensaio",
     "nota",
     "de",
+    "pedido",
 ];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -35,6 +37,8 @@ pub struct Plano {
     /// O que a conferência recusaria e foi aceito por escrito, com o motivo.
     pub aceitar: BTreeMap<String, String>,
     pub operacoes: Vec<Pedido>,
+    /// Nome e versão dos plug-ins com que o plano foi feito. Com outra versão, ele não roda.
+    pub usa: BTreeMap<String, String>,
     /// O que não foi entendido e não faz falta.
     pub avisos: Vec<String>,
     /// Como veio, para o histórico.
@@ -61,11 +65,7 @@ impl Plano {
 
     /// Como [`Plano::ler`], com os perfis de quem configurou.
     pub fn ler_com(v: &Value, config: &Config) -> Result<Self, String> {
-        let inteiro = match v {
-            Value::Array(_) => json!({ "operacoes": v }),
-            Value::Object(o) if o.contains_key("op") => json!({ "operacoes": [v] }),
-            _ => v.clone(),
-        };
+        let inteiro = inteiro(v);
         let o = inteiro
             .as_object()
             .ok_or("o plano precisa ser um objeto JSON")?;
@@ -79,6 +79,7 @@ impl Plano {
             config: None,
             aceitar: BTreeMap::new(),
             operacoes: Vec::new(),
+            usa: BTreeMap::new(),
             avisos: Vec::new(),
             original: v.clone(),
         };
@@ -95,6 +96,10 @@ impl Plano {
                 "perfil" => p.perfil = Some(texto(k, v)?),
                 "config" => p.config = Some(v.clone()),
                 "aceitar" => p.aceitar = aceites(v)?,
+                "usa" => {
+                    p.usa = serde_json::from_value(v.clone())
+                        .map_err(|_| "usa é {\"plug-in\": \"versão\"}")?;
+                }
                 "operacoes" => {
                     let l = v.as_array().ok_or("operacoes precisa ser uma lista")?;
                     p.operacoes = l.iter().map(Pedido::ler).collect::<Result<_, _>>()?;
@@ -121,6 +126,32 @@ impl Plano {
         }
     }
 
+    /// Como veio, com a versão dos plug-ins que ele usa: aberto depois, dá o mesmo resultado ou
+    /// diz que o plug-in mudou.
+    pub fn guardado(&self, registro: &Registro) -> Value {
+        let usa = registro.versoes(self.operacoes.iter().map(|o| o.op.as_str()));
+        if usa.is_empty() {
+            return self.original.clone();
+        }
+        let mut v = inteiro(&self.original);
+        v["usa"] = json!(usa);
+        v
+    }
+
+    /// Recusa o plano feito com outra versão de um plug-in que ele usa.
+    pub fn conferir_versoes(&self, registro: &Registro) -> Result<(), String> {
+        let tem = registro.versoes(self.operacoes.iter().map(|o| o.op.as_str()));
+        for (nome, versao) in &tem {
+            if let Some(pedida) = self.usa.get(nome).filter(|v| *v != versao) {
+                return Err(format!(
+                    "o plano foi feito com {nome} {pedida}, e aqui há o {versao}. Instale o \
+                     {pedida} ou, para aceitar o {versao}, tire {nome} do campo usa"
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// `escalar + engrossar`, para dar nome ao que não tem rótulo.
     pub fn nome(&self) -> String {
         if !self.rotulo.is_empty() {
@@ -129,6 +160,15 @@ impl Plano {
         let mut l: Vec<&str> = self.operacoes.iter().map(|o| o.op.as_str()).collect();
         l.dedup();
         l.join(" + ")
+    }
+}
+
+/// Uma lista de operações ou uma operação só também são um plano.
+fn inteiro(v: &Value) -> Value {
+    match v {
+        Value::Array(_) => json!({ "operacoes": v }),
+        Value::Object(o) if o.contains_key("op") => json!({ "operacoes": [v] }),
+        _ => v.clone(),
     }
 }
 

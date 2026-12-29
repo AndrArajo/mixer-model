@@ -5,7 +5,7 @@ use crate::{
     Arvore, Cena, Malha, Objeto, Vizinhanca,
     analise::lugar,
     contrato::Dado,
-    defeitos::{AREA_NULA, Cascas, Defeitos, Papel},
+    defeitos::{AREA_NULA, Cascas, Defeitos, Grupos, Papel},
     formas,
     impressao::Espessura,
     regiao::Regiao,
@@ -21,6 +21,11 @@ use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 pub const PARADO: f64 = 1e-3;
 /// Só conta como parede afinada o que perdeu mais do que isto, em mm.
 const AFINOU: f64 = 0.05;
+/// Cosseno do ângulo, 45 graus, a partir do qual a beira de um corte não conta como parede fina.
+const CUNHA: f64 = std::f64::consts::FRAC_1_SQRT_2;
+/// Parte da área do corte que pode virar lasca sem recusar: num corte de figura com dobras,
+/// sempre sobra uma pontinha.
+const LASCA: f64 = 0.1;
 /// Área de parede afinada, ou de face esmagada, que já recusa, em mm².
 pub(crate) const AREA_RUIM: f64 = 1.0;
 
@@ -306,7 +311,7 @@ fn julgar_peca(
     peca: &str,
     (velha, nova): (Option<&Objeto>, Option<&Objeto>),
     resto: &Malha,
-    travas: &Travadas,
+    (regras, travas): (&Regras, &Travadas),
     c: &mut Conferencia,
 ) {
     let Some(o) = velha.or(nova) else { return };
@@ -334,6 +339,16 @@ fn julgar_peca(
                 "a peça nova {peca} não está fechada: {} arestas de borda e {ruins} ruins",
                 d.arestas_de_borda
             ));
+        }
+        let corta = regras.altera.contains(&Dado::Corte);
+        if let Some(minimo) = regras.parede_min_mm.filter(|_| corta) {
+            let (t, arvore) = (Arvore::nova(resto), Arvore::nova(&o.malha));
+            let (k, cascas) = (Cascas::nova(&t), Cascas::nova(&arvore));
+            let d = Diferenca::nova(resto, &o.malha);
+            let depois = Espessura::nova(&arvore, &cascas);
+            let (lasca, beira) = rente_ao_corte((&t, &k), &o.malha, &d, &depois, minimo);
+            c.motivos.extend(lasca.map(|t| format!("{peca}: {t}")));
+            c.avisos.extend(beira.map(|t| format!("{peca}: {t}")));
         }
     }
 }
@@ -388,7 +403,7 @@ pub fn conferir_copias(
             } else {
                 juntas(depois, &nb)
             };
-            julgar_peca(&peca, dos_dois, &resto, &travas, &mut c);
+            julgar_peca(&peca, dos_dois, &resto, (regras, &travas), &mut c);
             continue;
         }
         let a = ia.map_or(&vazia, |i| &antes.objetos[i].malha);
@@ -693,6 +708,18 @@ fn julgar_forma(
         return;
     };
     let depois = Espessura::nova(&arvore, &cascas);
+    let separa = !d.mesma_ligacao && regras.altera.contains(&Dado::Corte);
+    if separa {
+        let (t, k) = antes.get_or_insert_with(|| {
+            let t = Arvore::nova(a);
+            let k = Cascas::nova(&t);
+            (t, k)
+        });
+        let (lasca, beira) = rente_ao_corte((t, k), b, d, &depois, minimo);
+        lasca.into_iter().for_each(&mut recusa);
+        c.avisos.extend(beira.map(|t| format!("{peca}: {t}")));
+    }
+    let mut recusa = |t: String| c.motivos.push(format!("{peca}: {t}"));
     let finos: Vec<(u32, f64)> = d
         .vertices
         .par_iter()
@@ -718,6 +745,17 @@ fn julgar_forma(
                 t.mais_perto(q, PARADO).is_some()
             };
             if voltas.iter().any(copia) {
+                return false;
+            }
+            // Ao separar em peças, a beira do corte é uma quina, e não uma parede: perto dela a
+            // medida sai logo ali do lado. Só não vale quando o corte passa rente à superfície.
+            let beira = || {
+                let q = t.mais_perto(ponto(b, v), minimo)?;
+                let n = depois.normal(v)?;
+                let abre = n.dot(t.normal(q.face)) > -CUNHA;
+                Some(q.distancia > PARADO && abre)
+            };
+            if separa && beira().unwrap_or(false) {
                 return false;
             }
             let antes = if d.mesma_ligacao {
@@ -748,23 +786,113 @@ fn julgar_forma(
         .collect::<Vec<_>>()
         .into_iter()
         .collect();
-    let area: f64 = (0..b.triangulos.len() as u32)
+    if let Some(t) = quanto_afinou(b, &afinou, minimo) {
+        recusa(format!("afinou a parede: {t}"));
+    }
+}
+
+/// `12.0 mm² abaixo de 1.2 mm, até 0.40 mm em x,y,z`, quando a área já pesa.
+fn quanto_afinou(b: &Malha, afinou: &BTreeMap<u32, f64>, minimo: f64) -> Option<String> {
+    let area: f64 = (0..b.triangulos.len())
         .map(|f| {
-            let n = b.triangulos[f as usize]
-                .iter()
-                .filter(|v| afinou.contains_key(v))
-                .count();
-            let [p, q, r] = b.cantos(f as usize).map(DVec3::from);
-            (q - p).cross(r - p).length() / 6.0 * n as f64
+            let n = b.triangulos[f].iter();
+            tamanho(b, f) / 3.0 * n.filter(|v| afinou.contains_key(v)).count() as f64
         })
         .sum();
-    let pior = afinou.iter().min_by(|x, y| x.1.total_cmp(y.1));
-    if let Some((&v, mm)) = pior.filter(|_| area > AREA_RUIM) {
-        recusa(format!(
-            "afinou a parede: {area:.1} mm² abaixo de {minimo} mm, até {mm:.2} mm em {}",
-            xyz(ponto(b, v))
-        ));
+    let (&v, mm) = afinou.iter().min_by(|x, y| x.1.total_cmp(y.1))?;
+    (area > AREA_RUIM).then(|| {
+        let onde = xyz(ponto(b, v));
+        format!("{area:.1} mm² abaixo de {minimo} mm, até {mm:.2} mm em {onde}")
+    })
+}
+
+fn tamanho(m: &Malha, f: usize) -> f64 {
+    let [p, q, r] = m.cantos(f).map(DVec3::from);
+    (q - p).cross(r - p).length() / 2.0
+}
+
+/// A parede que ficou entre o corte e a superfície que já existia, medida por ela: a face reta
+/// de um corte só tem vértice na beira, e sozinha não mostra a lasca que deixou.
+///
+/// Devolve o motivo da recusa e o aviso. É lasca o lugar em que mais da metade da face do corte
+/// ficou fina, e ela recusa quando pesa no corte inteiro. O resto só avisa: a beira, que afina
+/// até zero em todo corte que atravessa uma superfície inclinada, e a pontinha solta.
+fn rente_ao_corte(
+    (t, k): (&Arvore, &Cascas),
+    b: &Malha,
+    d: &Diferenca,
+    depois: &Espessura,
+    minimo: f64,
+) -> (Option<String>, Option<String>) {
+    let faces: Vec<usize> = (0..b.triangulos.len())
+        .into_par_iter()
+        .filter(|&f| d.iguais[f].is_none() && t.mais_perto(meio(b, f as u32), PARADO).is_none())
+        .collect();
+    if faces.is_empty() {
+        return (None, None);
     }
+    let corte = Malha {
+        posicoes: b.posicoes.clone(),
+        triangulos: faces.iter().map(|&f| b.triangulos[f]).collect(),
+        ..Default::default()
+    };
+    // As faces do corte que se ligam são um lugar só.
+    let mut grupos = Grupos::novo(corte.posicoes.len());
+    for x in &corte.triangulos {
+        grupos.unir(x[0], x[1]);
+        grupos.unir(x[1], x[2]);
+    }
+    let partes: Vec<u32> = corte.triangulos.iter().map(|x| grupos.raiz(x[0])).collect();
+    let era = Espessura::nova(t, k);
+    let arvore = Arvore::nova(&corte);
+    let novos: BTreeSet<u32> = d.vertices.iter().copied().collect();
+    let fino = |v: u32| {
+        let (p, n) = (ponto(b, v), depois.normal(v)?);
+        let q = arvore.raio(p - n * PARADO, -n, minimo - PARADO)?;
+        let mm = q.distancia + PARADO;
+        // Na quina do corte as duas faces abrem; onde é fino, uma fica de costas para a outra.
+        let deitado = n.dot(q.normal).abs();
+        let antes = t.mais_perto(p, PARADO)?;
+        let antes = era.em(
+            antes.ponto,
+            t.normal(antes.face),
+            k.da_face[antes.face as usize],
+        );
+        let afinou = antes.is_none_or(|antes| mm < antes - AFINOU);
+        (deitado >= CUNHA && afinou).then_some((v, (mm, deitado, partes[q.face as usize])))
+    };
+    let finos: BTreeMap<u32, (f64, f64, u32)> = (0..b.posicoes.len() as u32)
+        .into_par_iter()
+        .filter(|v| !novos.contains(v))
+        .filter_map(fino)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .collect();
+    // Quanto de cada lugar do corte tem parede fina na frente.
+    let mut lugares: BTreeMap<u32, [f64; 2]> = BTreeMap::new();
+    for (f, parte) in partes.iter().enumerate() {
+        lugares.entry(*parte).or_default()[1] += tamanho(&corte, f);
+    }
+    for f in 0..b.triangulos.len() {
+        for (_, deitado, parte) in b.triangulos[f].iter().filter_map(|v| finos.get(v)) {
+            lugares.entry(*parte).or_default()[0] += tamanho(b, f) / 3.0 * deitado;
+        }
+    }
+    let e_lasca = |parte: &u32| lugares[parte][0] > lugares[parte][1] / 2.0;
+    let area = |l: &dyn Fn(&u32) -> bool| {
+        let l = lugares.iter().filter(|x| l(x.0));
+        l.map(|x| x.1[1]).sum::<f64>()
+    };
+    let pesa = area(&e_lasca) > area(&|_| true) * LASCA;
+    let so = |recusa: bool| {
+        let l = finos.iter().filter(|x| (pesa && e_lasca(&x.1.2)) == recusa);
+        let l = l.map(|(v, x)| (*v, x.0)).collect();
+        quanto_afinou(b, &l, minimo)
+    };
+    (
+        so(true).map(|t| format!("afinou a parede: o corte deixou uma lasca, {t}")),
+        so(false).map(|t| format!("na beira do corte sobrou parede fina: {t}")),
+    )
 }
 
 /// Diferenças de imagem já calculadas: várias peças usam a mesma textura.

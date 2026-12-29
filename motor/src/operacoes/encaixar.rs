@@ -143,7 +143,7 @@ struct Certo {
 
 /// O furo cabe na peça, com parede em volta? `n` vai para dentro dela. Perto da boca não se
 /// mede: ali a parede acaba na face do contato.
-fn cabe(a: &Arvore, c: DVec3, n: DVec3, raio: f64, fundo: f64, parede: f64) -> bool {
+pub(crate) fn cabe(a: &Arvore, c: DVec3, n: DVec3, raio: f64, fundo: f64, parede: f64) -> bool {
     let [x, y] = eixos(n);
     let de = parede.min(fundo / 2.0);
     (0..=6).all(|i| {

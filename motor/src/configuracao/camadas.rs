@@ -4,7 +4,7 @@
 use super::{
     encaixe::Encaixes,
     perfil::Perfil,
-    regra::{Forca, Regra},
+    regra::{Examinador, Forca, Regra},
 };
 use crate::{arquivos::digital, esquema, medir::regras};
 use serde::de::DeserializeOwned;
@@ -23,6 +23,9 @@ pub const FORMATO: u64 = 1;
 pub const PASTA: &str = "mixer";
 /// A camada mais forte.
 pub const PEDIDO: &str = "pedido";
+
+/// Os plug-ins que olham a figura, em `regras.json`, ao lado das regras.
+pub const EXAMINADORES: [&str; 2] = ["detectores", "validadores"];
 
 const DE_FABRICA: [(&str, &str); 3] = [
     ("perfis", include_str!("../../padroes/perfis.json")),
@@ -81,13 +84,18 @@ fn distancia(a: &str, b: &str) -> usize {
     linha[b.len()]
 }
 
+/// O nome que existe e que mais se parece com o que foi escrito, se algum se parecer.
+pub fn perto<'a>(nome: &str, existem: impl Iterator<Item = &'a str>) -> Option<&'a str> {
+    let (d, x) = existem.map(|x| (distancia(nome, x), x)).min()?;
+    (d <= 2.max(nome.chars().count() / 3)).then_some(x)
+}
+
 /// "Quis dizer X?", quando há um nome parecido; senão, a lista.
 pub fn parecido<'a>(nome: &str, existem: impl Iterator<Item = &'a str>) -> String {
     let l: Vec<&str> = existem.collect();
-    let perto = l.iter().map(|x| (distancia(nome, x), *x)).min();
-    match perto {
-        Some((d, x)) if d <= 2.max(nome.chars().count() / 3) => format!("Quis dizer {x}?"),
-        _ => format!("Existem: {}", l.join(", ")),
+    match perto(nome, l.iter().copied()) {
+        Some(x) => format!("Quis dizer {x}?"),
+        None => format!("Existem: {}", l.join(", ")),
     }
 }
 
@@ -175,8 +183,16 @@ fn abrir_arquivo(nome: &str, v: Value) -> Result<Value, String> {
         return Ok(json!({ "encaixes": o }));
     }
     let padrao = o.remove("padrao").map(|p| ("padrao".to_owned(), p));
+    let mut de_fora = Map::new();
+    if nome == "regras" {
+        for k in EXAMINADORES {
+            de_fora.extend(o.remove(k).map(|l| (k.to_owned(), l)));
+        }
+    }
     let dentro = match o.remove(nome) {
         Some(d) if o.is_empty() => d,
+        // Dá para escolher só os plug-ins e ficar com as regras de antes.
+        None if o.is_empty() && !de_fora.is_empty() => json!({}),
         // O formato de antes do número: um perfil ao lado do outro, cada um completo.
         None if nome == "perfis" && formato.is_none() => {
             for (_, p) in o.iter_mut() {
@@ -200,6 +216,9 @@ fn abrir_arquivo(nome: &str, v: Value) -> Result<Value, String> {
     if let (Some((k, p)), "perfis") = (padrao, nome) {
         fim[k] = p;
     }
+    for (k, l) in de_fora {
+        fim[k] = l;
+    }
     Ok(fim)
 }
 
@@ -210,6 +229,20 @@ fn de_fabrica() -> &'static str {
         let v: Value = serde_json::from_str(DE_FABRICA[0].1).unwrap_or_default();
         v["padrao"].as_str().unwrap_or_default().to_owned()
     })
+}
+
+/// A lista de plug-ins de um dos grupos, sem repetir.
+fn examinadores(grupo: &str, v: &Value) -> Result<Vec<Examinador>, String> {
+    let l = v.as_array().map(Vec::as_slice);
+    let l = if v.is_null() { Some(&[][..]) } else { l };
+    let l = l.ok_or(format!("{grupo} precisa ser uma lista"))?.iter();
+    let l: Vec<Examinador> = l
+        .map(|x| Examinador::ler(x).map_err(|e| format!("{grupo}: {e}")))
+        .collect::<Result<_, _>>()?;
+    match (1..l.len()).find(|&i| l[..i].iter().any(|x| x.nome == l[i].nome)) {
+        Some(i) => Err(format!("{grupo}: {} está duas vezes", l[i].nome)),
+        None => Ok(l),
+    }
 }
 
 /// O que está errado numa camada, sozinha.
@@ -240,10 +273,12 @@ fn problemas(v: &Value) -> Vec<String> {
             "perfis" => lista(&a.perfil, &mut l),
             "regras" => lista(&a.regra, &mut l),
             "encaixes" => parcial(v, &a.encaixes, &a.encaixes, k, &mut l),
-            _ => l.push(format!(
-                "não conheço {k}. {}",
-                parecido(k, ["padrao", "perfis", "encaixes", "regras"].into_iter())
-            )),
+            k if EXAMINADORES.contains(&k) => l.extend(examinadores(k, v).err()),
+            _ => {
+                let existem = ["padrao", "perfis", "encaixes", "regras"].into_iter();
+                let perto = parecido(k, existem.chain(EXAMINADORES));
+                l.push(format!("não conheço {k}. {perto}"));
+            }
         }
     }
     l
@@ -546,6 +581,39 @@ impl Config {
         l.map(|n| Ok((n.clone(), self.regra(&n)?))).collect()
     }
 
+    /// Os plug-ins que olham a figura além das regras do motor: `detectores` ou `validadores`.
+    pub fn examinadores(&self, grupo: &str) -> Result<Vec<Examinador>, String> {
+        examinadores(grupo, &self.valores[grupo])
+    }
+
+    /// Os plug-ins de `outra` que não estão nesta entram também: uma versão antiga não escapa
+    /// do validador que passou a valer depois dela.
+    pub fn com_examinadores_de(&self, outra: &Self) -> Result<Self, String> {
+        let mut v = json!({});
+        for k in EXAMINADORES {
+            let mut l = self.examinadores(k)?;
+            let mais = outra.examinadores(k)?.into_iter();
+            let mais: Vec<_> = mais
+                .filter(|x| l.iter().all(|y| y.nome != x.nome))
+                .collect();
+            if !mais.is_empty() {
+                l.extend(mais);
+                v[k] = json!(l);
+            }
+        }
+        self.com("exame", &v)
+    }
+
+    /// Mais uma pasta de plug-ins, a mais fraca de todas. Pasta que não existe não muda nada, e
+    /// a que já está na lista não entra de novo.
+    pub fn com_plugins(mut self, pasta: &Path) -> Self {
+        let real = |p: &Path| p.canonicalize().ok();
+        if pasta.is_dir() && !self.plugins.iter().any(|p| real(p) == real(pasta)) {
+            self.plugins.insert(0, pasta.into());
+        }
+        self
+    }
+
     /// As pastas de plug-in de quem configurou, da mais forte para a mais fraca.
     pub fn plugins(&self) -> impl Iterator<Item = &Path> {
         self.plugins.iter().rev().map(PathBuf::as_path)
@@ -574,14 +642,21 @@ impl Config {
 
     /// Os valores que uma versão usa, prontos para guardar com ela: um perfil só, inteiro.
     pub fn guardada(&self, perfil: &str) -> Result<Value, String> {
-        Ok(json!({
+        let mut v = json!({
             "formato": FORMATO,
             "motor": env!("CARGO_PKG_VERSION"),
             "padrao": perfil,
             "perfis": { perfil: self.perfil(perfil)? },
             "encaixes": self.encaixes()?,
             "regras": self.regras()?.into_iter().collect::<BTreeMap<_, _>>(),
-        }))
+        });
+        for k in EXAMINADORES {
+            let l = self.examinadores(k)?;
+            if !l.is_empty() {
+                v[k] = json!(l);
+            }
+        }
+        Ok(v)
     }
 
     /// Volta os valores que [`Config::guardada`] deu. Campo que o motor ganhou depois vem de

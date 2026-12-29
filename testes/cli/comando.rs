@@ -75,6 +75,12 @@ fn cada_comando_chega_no_lugar_certo() {
         ("juntar", "uso: mixer juntar"),
         ("info", "uso: mixer info"),
         ("importar", "uso: mixer importar"),
+        ("pedir", "uso: mixer pedir"),
+        ("problemas", "uso: mixer problemas"),
+        ("consertar", "uso: mixer consertar"),
+        ("imprimir", "uso: mixer imprimir"),
+        ("montagem", "uso: mixer montagem"),
+        ("primeira", "uso: mixer primeira"),
     ] {
         let (certo, _, erro) = mixer(&[comando]);
         assert!(!certo && erro.contains(diz), "{comando}: {erro}");
@@ -197,4 +203,48 @@ fn fio_completo_pela_linha_de_comando() {
     assert!(certo, "{erro}");
     let stl = saida.trim().rsplit(' ').next().unwrap();
     assert!(mixer(&["info", stl]).1.contains("44.0 × 44.0 × 44.0 mm"));
+}
+
+/// 0 passa, 1 não passa, 2 erro de uso ou de configuração, nos comandos novos.
+#[test]
+fn o_codigo_de_saida_dos_pedidos() {
+    let codigo = |args: &[&str]| {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_mixer"));
+        c.args(args).output().unwrap().status.code().unwrap()
+    };
+    let p = Pasta::nova("comando-codigo");
+    let (inteira, furada) = (p.em("inteira.mixer"), p.em("furada.mixer"));
+    let mut m = formas::cubo(20.0);
+    arquivos::gravar(&Cena::de("Figura", m.clone()), inteira.as_ref()).unwrap();
+    m.triangulos.pop();
+    arquivos::gravar(&Cena::de("Figura", m), furada.as_ref()).unwrap();
+    let (boa, ruim) = (p.em("boa"), p.em("ruim"));
+    assert_eq!(codigo(&["novo", &inteira, "--nome", &boa]), 0);
+    assert_eq!(codigo(&["novo", &furada, "--nome", &ruim]), 0);
+
+    assert_eq!(codigo(&["problemas", &boa]), 0);
+    assert_eq!(codigo(&["problemas", &ruim]), 1);
+    assert_eq!(codigo(&["problemas", &ruim, "P1"]), 0);
+    // Um pino mais largo que o corte não cabe, e um valor fora do campo é erro de uso.
+    let cima = r#"{"caixa": [[-20, -20, 10], [20, 20, 30]]}"#;
+    let separar = |d: &str| codigo(&["pedir", &boa, "separar", cima, "nome=Figura.cima", d]);
+    assert_eq!(separar("diametro=19"), 1);
+    assert_eq!(separar("diametro=900"), 2);
+    for uso in [
+        &["pedir", &boa, "engrosar"][..],
+        &["pedir"],
+        &["consertar", &ruim, "P99"],
+        &["problemas", "nao-existe"],
+        &["problemas", &boa, "--config", "nao-existe"],
+    ] {
+        assert_eq!(codigo(uso), 2, "{uso:?}");
+    }
+    // Os da v0.7.0 continuam como eram.
+    for antigo in [
+        &["voar"][..],
+        &["analisar"],
+        &["info", "--config", "nao-existe"],
+    ] {
+        assert_eq!(codigo(antigo), 1, "{antigo:?}");
+    }
 }

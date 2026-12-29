@@ -502,6 +502,10 @@ fn toda_operacao_tem_par_no_blender() {
             "só troca os triângulos de cima pelos do arquivo",
         ),
         ("trocar_peca_npz", "só põe a malha do arquivo no lugar"),
+        (
+            "destacar",
+            "corta só na emenda de uma área: conferida pelo volume das duas peças",
+        ),
     ];
     let r = Registro::default();
     let faltam: Vec<&str> = r

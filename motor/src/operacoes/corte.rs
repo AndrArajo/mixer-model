@@ -16,10 +16,10 @@ use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Vértice a menos disto do corte, em mm, já está nele.
-const NELE: f64 = 1e-5;
+pub(super) const NELE: f64 = 1e-5;
 
 /// Parte as faces de `sel` onde `d` troca de sinal. No fim, `d` é zero em cima do corte.
-fn cortar(o: &mut Obra, sel: &[bool], d: &mut Vec<f64>) {
+pub(super) fn partir_no_plano(o: &mut Obra, sel: &[bool], d: &mut Vec<f64>) {
     d.iter_mut()
         .filter(|d| d.abs() < NELE)
         .for_each(|d| *d = 0.0);
@@ -37,14 +37,14 @@ fn cortar(o: &mut Obra, sel: &[bool], d: &mut Vec<f64>) {
 }
 
 /// De que lado do corte a face está.
-fn lado(o: &Obra, d: &[f64], f: usize) -> f64 {
+pub(super) fn lado(o: &Obra, d: &[f64], f: usize) -> f64 {
     let l = o.t[f].map(|v| d[v as usize]);
     l.into_iter()
         .fold(0.0, |m: f64, x| if x.abs() > m.abs() { x } else { m })
 }
 
 /// Tampa laços no mesmo plano, separando quem é contorno e quem é furo.
-fn tampar_plano(o: &mut Obra, l: Vec<Vec<u32>>, n: DVec3) -> Result<(), String> {
+pub(super) fn tampar_plano(o: &mut Obra, l: Vec<Vec<u32>>, n: DVec3) -> Result<(), String> {
     let [x, y] = eixos(n);
     let plano = |o: &Obra, v: u32| [o.p[v as usize].dot(x), o.p[v as usize].dot(y)];
     let area = |o: &Obra, l: &[u32]| {
@@ -129,7 +129,7 @@ fn por_plano(
     if menor > -NELE || maior < NELE {
         return Err(NAO_PASSA.into());
     }
-    cortar(o, sel, &mut d);
+    partir_no_plano(o, sel, &mut d);
     let sinal = match tirar {
         Tirar::Nada => return Ok(d),
         Tirar::Cima => 1.0,

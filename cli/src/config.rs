@@ -3,6 +3,7 @@
 
 use crate::{
     opcoes::Opcoes,
+    plugin::PLUGINS,
     trabalho::{curto, json_de, separar as achar_trabalho, uso},
 };
 use motor::{
@@ -81,7 +82,7 @@ fn pasta() -> Result<Option<(PathBuf, &'static str)>, String> {
 
 /// Motor, projeto e o que veio na linha de comando. A do trabalho entra quando ele é aberto.
 pub fn ativa() -> Result<Config, String> {
-    let mut c = Config::padrao();
+    let mut c = Config::padrao().com_plugins(Path::new(PLUGINS));
     if let Some((p, _)) = pasta()? {
         c = c.com_pasta("projeto", &p)?;
     }

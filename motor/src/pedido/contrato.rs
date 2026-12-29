@@ -1,14 +1,28 @@
 //! O contrato: cada operação declara nome, parâmetros, limites, o que altera e o
 //! que exige. O manual e a conferência saem daqui, nunca de um texto à parte.
 
+use super::verbos::{Mesa, Montado, Preparar, Pronto, Recusa, Verbo, da_casa, de_fora};
 use crate::{
-    Cena, Vizinhanca, camadas::Config, encaixe::Encaixes, esquema, onde::Onde, perfil::Perfil,
+    Cena, Vizinhanca,
+    camadas::{Config, parecido},
+    encaixe::Encaixes,
+    esquema,
+    onde::Onde,
+    perfil::Perfil,
+    plugin::{Plugin, Tipo, listar},
     zona::Zona,
 };
 use glam::DAffine3;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::{Path, PathBuf},
+};
+
+/// A saída de quem pediu um plug-in que não está aqui.
+const INSTALE: &str = "Ponha a pasta dele em plugins/ ou na pasta plugins/ da configuração";
 
 /// O que uma operação pode mudar. O que mudar sem estar declarado é recusado.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -26,6 +40,8 @@ pub enum Dado {
     Arranjo,
     /// Deixar a malha aberta de propósito. Sem isto, furo novo é recusado.
     Abertura,
+    /// Dividir a peça por um corte. A parede é medida dos dois lados dele, também na peça nova.
+    Corte,
 }
 
 /// O que precisa ser verdade antes de a operação começar.
@@ -195,26 +211,64 @@ impl<O: Operacao> Pronta for O {
 
 type Montar = fn(&Value, &Uso) -> Result<Box<dyn Pronta>, String>;
 
-/// As operações que um plano pode usar, na ordem em que foram registradas.
-pub struct Registro(Vec<(Contrato, Montar)>);
+/// Quem faz: o próprio motor ou um programa de fora.
+enum Quem {
+    Casa(Montar),
+    Fora(Box<Plugin>),
+}
+
+/// Tudo o que um plano pode usar, da casa e de fora, na ordem em que foi registrado.
+pub struct Registro {
+    operacoes: Vec<(Contrato, Quem)>,
+    /// Os pedidos simples do motor.
+    pedidos: Vec<(Verbo, Preparar)>,
+    /// O que os plug-ins oferecem e não é operação.
+    ofertas: Vec<Plugin>,
+    /// Plug-in que está na pasta mas não dá para usar, e por quê.
+    defeitos: Vec<(String, String)>,
+}
 
 /// Um pedido que já passou pelo contrato e só falta aplicar.
 pub struct Chamada<'a> {
     pub contrato: &'a Contrato,
-    operacao: Box<dyn Pronta>,
+    feita: Feita<'a>,
+}
+
+enum Feita<'a> {
+    Casa(Box<dyn Pronta>),
+    Fora(&'a Plugin, Value),
 }
 
 impl Chamada<'_> {
     pub fn zona(&self) -> Option<Zona> {
-        self.operacao.zona()
+        match &self.feita {
+            Feita::Casa(o) => o.zona(),
+            Feita::Fora(..) => None,
+        }
     }
 
+    /// O plug-in não diz por pedido: vale o que a ficha dele promete não passar.
     pub fn folga(&self) -> f64 {
-        self.operacao.folga().min(self.contrato.mudanca_max_mm)
+        let maior = self.contrato.mudanca_max_mm;
+        match &self.feita {
+            Feita::Casa(o) => o.folga().min(maior),
+            Feita::Fora(..) => maior,
+        }
     }
 
     pub fn copias(&self) -> Vec<DAffine3> {
-        self.operacao.copias()
+        match &self.feita {
+            Feita::Casa(o) => o.copias(),
+            Feita::Fora(..) => vec![],
+        }
+    }
+
+    /// O plug-in e os parâmetros dele, quando é um que faz.
+    pub fn de_fora(&self) -> Option<(&Plugin, &Value)> {
+        match &self.feita {
+            Feita::Casa(_) => None,
+            Feita::Fora(p, v) => Some((p, v)),
+        }
     }
 
     pub fn aplicar(&self, cena: &mut Cena, alvo: &[usize]) -> Result<(), String> {
@@ -222,16 +276,29 @@ impl Chamada<'_> {
     }
 
     pub fn aplicar_em(&self, cena: &mut Cena, alvo: &[usize], onde: &Onde) -> Result<(), String> {
-        self.operacao.aplicar_em(cena, alvo, onde)
+        match &self.feita {
+            Feita::Casa(o) => o.aplicar_em(cena, alvo, onde),
+            Feita::Fora(..) => Err("é de um plug-in, e só roda dentro de um trabalho".into()),
+        }
     }
 }
 
 impl Default for Registro {
     fn default() -> Self {
-        let mut r = Self(Vec::new());
+        let mut r = Self {
+            operacoes: vec![],
+            pedidos: da_casa(),
+            ofertas: vec![],
+            defeitos: vec![],
+        };
         crate::operacoes::registrar(&mut r);
         r
     }
+}
+
+/// O nome da pasta do plug-in, que é o começo do nome composto.
+fn dono(nome: &str) -> &str {
+    nome.split_once('.').map_or(nome, |n| n.0)
 }
 
 impl Registro {
@@ -254,19 +321,199 @@ impl Registro {
             o.configurar(uso)?;
             Ok(Box::new(o))
         };
-        self.0.retain(|o| o.0.nome != O::NOME);
-        self.0.push((contrato, montar));
+        self.operacoes.retain(|o| o.0.nome != O::NOME);
+        self.operacoes.push((contrato, Quem::Casa(montar)));
+    }
+
+    /// As operações do motor e tudo o que há nas pastas de plug-in da configuração.
+    pub fn de(config: &Config) -> Self {
+        let mut r = Self::default();
+        let pastas: Vec<PathBuf> = config.plugins().map(Path::to_path_buf).collect();
+        r.de_fora(&pastas);
+        r
+    }
+
+    /// Acrescenta o que há nas pastas. Dois plug-ins com o mesmo nome: nenhum vale, porque o
+    /// motor não adivinha qual dos dois a pessoa quis.
+    fn de_fora(&mut self, pastas: &[PathBuf]) {
+        let achados = pastas.iter().flat_map(|p| listar(p));
+        let mut donos: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
+        let mut bons = Vec::new();
+        for (nome, p) in achados {
+            match p {
+                Err(e) => self.defeitos.push((dono(&nome).into(), e)),
+                Ok(p) => {
+                    let l = donos.entry(p.ficha.nome.clone()).or_default();
+                    if !l.contains(&p.pasta) {
+                        l.push(p.pasta.clone());
+                    }
+                    bons.push(p);
+                }
+            }
+        }
+        for (nome, l) in donos.iter().filter(|d| d.1.len() > 1) {
+            let l: Vec<String> = l.iter().map(|p| p.display().to_string()).collect();
+            let diz = format!(
+                "há mais de um plug-in {nome}: {}. Tire ou renomeie os outros",
+                l.join(" e ")
+            );
+            self.defeitos.push((nome.clone(), diz));
+        }
+        bons.retain(|p| donos[&p.ficha.nome].len() == 1);
+        for p in bons {
+            if p.ficha.tipo == Tipo::Operacao {
+                self.operacoes.push((p.contrato(), Quem::Fora(Box::new(p))));
+            } else {
+                self.ofertas.push(p);
+            }
+        }
+    }
+
+    /// O que os plug-ins oferecem de um tipo.
+    pub fn ofertas(&self, tipo: Tipo) -> impl Iterator<Item = &Plugin> {
+        let operacoes = self.operacoes.iter().filter_map(|o| match &o.1 {
+            Quem::Fora(p) => Some(&**p),
+            Quem::Casa(_) => None,
+        });
+        operacoes
+            .chain(&self.ofertas)
+            .filter(move |p| p.ficha.tipo == tipo)
+    }
+
+    /// Os plug-ins à mão, pelo nome da pasta, com os que têm defeito.
+    pub fn plugins(&self) -> Vec<String> {
+        let feitos = self.operacoes.iter().filter_map(|o| match &o.1 {
+            Quem::Fora(p) => Some(&p.ficha.nome),
+            Quem::Casa(_) => None,
+        });
+        let l = feitos.chain(self.ofertas.iter().map(|p| &p.ficha.nome));
+        let l = l.chain(self.defeitos.iter().map(|d| &d.0)).cloned();
+        l.collect::<BTreeSet<_>>().into_iter().collect()
+    }
+
+    /// Plug-in que está na pasta e não dá para usar, e por quê.
+    pub fn defeitos(&self) -> &[(String, String)] {
+        &self.defeitos
+    }
+
+    /// Os pedidos simples, os do motor e os de fora.
+    pub fn verbos(&self) -> Vec<Verbo> {
+        let casa = self.pedidos.iter().map(|v| v.0.clone());
+        casa.chain(self.ofertas(Tipo::Pedido).map(de_fora))
+            .collect()
+    }
+
+    pub fn verbo(&self, nome: &str) -> Result<Verbo, String> {
+        let l = self.verbos();
+        if let Some(v) = l.iter().find(|v| v.nome == nome) {
+            return Ok(v.clone());
+        }
+        if let Some(e) = self.falta(nome) {
+            return Err(e);
+        }
+        if nome.contains('.') {
+            return Err(self.oferta(Tipo::Pedido, nome).err().unwrap_or_default());
+        }
+        let perto = parecido(nome, l.iter().map(|v| v.nome.as_str()));
+        let desce = match self.achar(nome) {
+            Ok(_) => format!(" {nome} é uma operação: use corrigir"),
+            Err(_) => String::new(),
+        };
+        Err(format!("não conheço o pedido {nome}. {perto}{desce}"))
+    }
+
+    /// O plug-in que monta o plano deste pedido, quando é de fora.
+    pub fn verbo_de_fora(&self, nome: &str) -> Option<&Plugin> {
+        self.ofertas(Tipo::Pedido).find(|p| p.composto() == nome)
+    }
+
+    fn preparar(&self, nome: &str, campos: &Value) -> Result<Pronto, String> {
+        let v = self.pedidos.iter().find(|v| v.0.nome == nome);
+        v.ok_or(format!("{nome} não é um pedido do motor"))?.1(campos)
+    }
+
+    /// Um pedido do motor, já conferido, vira operações.
+    pub(crate) fn montar(&self, nome: &str, campos: &Value, m: &Mesa) -> Result<Montado, Recusa> {
+        (self.preparar(nome, campos)?.montar)(m)
+    }
+
+    /// O mesmo pedido com menos força, do mais forte ao mais fraco.
+    pub(crate) fn menores(
+        &self,
+        nome: &str,
+        campos: &Value,
+        u: &Uso,
+    ) -> Result<Vec<Value>, String> {
+        Ok((self.preparar(nome, campos)?.menores)(u))
+    }
+
+    /// O plug-in pelo nome composto ou, se ele só oferece uma coisa, pelo da pasta.
+    pub fn oferta(&self, tipo: Tipo, nome: &str) -> Result<&Plugin, String> {
+        let certo = |p: &&Plugin| p.composto() == nome || p.nome() == nome;
+        self.ofertas(tipo).find(certo).ok_or_else(|| {
+            let l: Vec<String> = self.ofertas(tipo).map(Plugin::nome).collect();
+            let l: Vec<&str> = l.iter().map(String::as_str).collect();
+            let tipo = tipo.em_texto();
+            self.falta(nome).unwrap_or_else(|| {
+                if l.is_empty() {
+                    format!("não há plug-in {nome} do tipo {tipo}. {INSTALE}")
+                } else {
+                    let perto = parecido(nome, l.into_iter());
+                    format!("não há plug-in {nome} do tipo {tipo}. {perto}")
+                }
+            })
+        })
+    }
+
+    /// Por que o plug-in dono do nome não serve, se ele estiver com defeito.
+    fn falta(&self, nome: &str) -> Option<String> {
+        let d = self.defeitos.iter().find(|d| d.0 == dono(nome))?;
+        Some(format!("{nome} não dá para usar: {}", d.1))
+    }
+
+    /// Nome e versão dos plug-ins que estas operações usam.
+    pub fn versoes<'a>(&self, ops: impl Iterator<Item = &'a str>) -> BTreeMap<String, String> {
+        let mut l = BTreeMap::new();
+        for op in ops {
+            if let Ok((_, Quem::Fora(p))) = self.achar(op) {
+                l.insert(p.ficha.nome.clone(), p.ficha.versao.clone());
+            }
+        }
+        l
     }
 
     pub fn contratos(&self) -> impl Iterator<Item = &Contrato> {
-        self.0.iter().map(|o| &o.0)
+        self.operacoes.iter().map(|o| &o.0)
     }
 
-    fn achar(&self, nome: &str) -> Result<&(Contrato, Montar), String> {
-        self.0.iter().find(|o| o.0.nome == nome).ok_or_else(|| {
-            let l: Vec<&str> = self.contratos().map(|c| c.nome.as_str()).collect();
-            format!("não conheço a operação {nome}. Existem: {}", l.join(", "))
-        })
+    fn achar(&self, nome: &str) -> Result<&(Contrato, Quem), String> {
+        let achada = self.operacoes.iter().find(|o| o.0.nome == nome);
+        achada.ok_or_else(|| self.sem(nome))
+    }
+
+    /// O erro de uma operação que não existe, com o que fazer.
+    fn sem(&self, nome: &str) -> String {
+        if let Some(e) = self.falta(nome) {
+            return e;
+        }
+        let dele = format!("{}.", dono(nome));
+        let l: Vec<&str> = self.contratos().map(|c| c.nome.as_str()).collect();
+        let perto: Vec<&str> = l.iter().copied().filter(|n| n.starts_with(&dele)).collect();
+        if !perto.is_empty() {
+            return format!(
+                "não conheço a operação {nome}. Esse plug-in tem: {}",
+                perto.join(", ")
+            );
+        }
+        if nome.contains('.') {
+            return format!(
+                "não conheço a operação {nome}: não há o plug-in {}. {INSTALE} ou tire essa \
+                 operação do plano",
+                dono(nome)
+            );
+        }
+        let perto = parecido(nome, l.into_iter());
+        format!("não conheço a operação {nome}. {perto}")
     }
 
     pub fn contrato(&self, nome: &str) -> Result<&Contrato, String> {
@@ -285,10 +532,13 @@ impl Registro {
         parametros: &Value,
         uso: &Uso,
     ) -> Result<Chamada<'_>, String> {
-        let (contrato, montar) = self.achar(nome)?;
+        let (contrato, quem) = self.achar(nome)?;
         let erro = |e: String| format!("{nome}: {e}");
         esquema::conferir(parametros, &contrato.parametros).map_err(erro)?;
-        let operacao = montar(parametros, uso).map_err(erro)?;
-        Ok(Chamada { contrato, operacao })
+        let feita = match quem {
+            Quem::Casa(montar) => Feita::Casa(montar(parametros, uso).map_err(erro)?),
+            Quem::Fora(p) => Feita::Fora(p, parametros.clone()),
+        };
+        Ok(Chamada { contrato, feita })
     }
 }

@@ -25,8 +25,10 @@ Tamanho de cada etapa: P (pequena), M (média), G (grande). É comparação entr
 | 7 | Peças, encaixes, montagem e impressão | G | 62% |
 | 8 | Comandos simples: consertar, separar e unir com um pedido; escrita curta e arquivo da figura | G | – |
 | 8B | Peças por fórmula: medida com nome, contorno, giro e rosca | G | – |
+| 8C | Testes mais rápidos: medir de novo os unitários e os gerais, e cortar a espera | M | – |
 | 9 | Escultura | G | 65% |
 | 10 | Escultura guiada por números, e plug-in de render diferencial | G | – |
+| 10B | Repositório privado: o André muda no GitHub, e o que baixa de lá passa a usar chave | P | – |
 | 11 | Textura | G | 86% |
 | 12 | Rosto, cabeça, corpo e cabelo, como plug-in | G | 100% |
 | 13 | Porta para a tela, scripts e Claude; a tela é outro projeto | M | – |
@@ -34,6 +36,7 @@ Tamanho de cada etapa: P (pequena), M (média), G (grande). É comparação entr
 | 15 | Segunda leva da base do Blender | G | – |
 | 16 | Fatiador como plug-in, num projeto novo: `mixer-fatiador-plugin` | M | – |
 | 17 | CAD (`build123d`, STEP) como plug-in, num projeto novo: `mixer-cad-plugin` | M | – |
+| 18 | Provar na impressora: cupom de folga, pinos e uma peça inteira | P | – |
 
 \* Acumulado sobre os 1.331 usos de operação gravados nos planos do `imaginu-3d`. Mostra a ordem de importância, não a qualidade.
 
@@ -227,7 +230,7 @@ A lista completa, com os nomes do Blender, está em "Base do Blender" no fim.
 
 ## Etapa 7: peças e impressão (G)
 
-Roda do começo ao fim sem o André (pedido dele). Na dúvida, vale a escolha mais segura e que dá para desfazer, e ela vai escrita no relatório. Imprimir o cupom fica para depois e não segura a etapa: até lá vale a folga de 0,3 mm.
+Roda do começo ao fim sem o André (pedido dele). Na dúvida, vale a escolha mais segura e que dá para desfazer, e ela vai escrita no relatório. Imprimir o cupom fica para a etapa 18 e não segura nenhuma outra: até lá vale a folga de 0,3 mm.
 
 **Configurar de fora (vem primeiro)**
 
@@ -294,7 +297,8 @@ O `imaginu-3d-geometria` (peças sob medida) passa a conferir e exportar pelo mo
 - **Montagem:** a simulação testa linha reta ou trechos dados, e não giro, como o de uma rosca.
 - **Revisão no fim:** seis falhas achadas e corrigidas, cada uma com teste: peça aberta ou do avesso na conta do volume dividido; faces só perto dadas como encaixe; furo de pino sem boca; regra de malha afrouxada por valer só numa peça; versão antiga com perfil próprio que não abria; e olho de letra fechado no logo.
 - **Geometria:** folgas, volume, massa e contato iguais aos de lá. A parede difere, porque lá se tolera 0,5% da superfície fina; o motivo está no `PROMPT_GEOMETRIA.md`.
-- **Falta:** imprimir o cupom e publicar a `v0.7.0` no GitHub, que só sai com o ok do André. Até o cupom, vale a folga de 0,3 mm.
+- **Publicada:** a `v0.7.0` saiu no GitHub em 29/12/2026, como versão de teste.
+- **Falta:** imprimir o cupom, que ficou para a etapa 18. Até lá, vale a folga de 0,3 mm.
 
 ## Etapa 8: comandos simples (G)
 
@@ -312,35 +316,87 @@ Feita em duas partes, uma conversa para cada. A primeira já serve sozinha.
 ### Parte 1: comandos, problemas e plug-ins
 
 **Pedidos**
-- [ ] 8.1 Três níveis: pedido, operação (as 99) e edição de vértice e face. Quem chama começa pelo pedido e só desce se precisar.
-- [ ] 8.2 Primeiros verbos: consertar, separar, unir, engrossar, alisar, mover, encaixar e preparar para imprimir. As etapas seguintes acrescentam os seus, como esculpir e pintar.
-- [ ] 8.3 Nada escondido: sem modo, objeto ativo ou seleção esquecida. Todo pedido leva a área e a unidade.
-- [ ] 8.4 Valor que faltar vem do perfil de impressão. Parâmetro desconhecido é recusado, com sugestão do nome certo.
-- [ ] 8.5 Simular: dizer o que mudaria, o risco e as alternativas, sem criar versão.
-- [ ] 8.6 Erro com saída: "não fiz, a parede ficaria com 0,9 mm; opções: engrossar antes ou reduzir para 0,4 mm".
+- [x] 8.1 Três níveis: pedido, operação (as 99) e edição de vértice e face. Quem chama começa pelo pedido e só desce se precisar.
+- [x] 8.2 Primeiros verbos: consertar, separar, unir, engrossar, alisar, mover, encaixar e preparar para imprimir. As etapas seguintes acrescentam os seus, como esculpir e pintar.
+- [x] 8.3 Nada escondido: sem modo, objeto ativo ou seleção esquecida. Todo pedido leva a área e a unidade.
+- [x] 8.4 Valor que faltar vem do perfil de impressão. Parâmetro desconhecido é recusado, com sugestão do nome certo.
+- [x] 8.5 Simular: dizer o que mudaria, o risco e as alternativas, sem criar versão.
+- [x] 8.6 Erro com saída: "não fiz, a parede ficaria com 0,9 mm; opções: engrossar antes ou reduzir para 0,4 mm".
 
 **Achar e consertar problemas**
-- [ ] 8.7 Lista de problemas com código (P1, P2...). Cada um já vem com área, medida, gravidade, causa provável e conserto sugerido. Quem chama não precisa selecionar nada.
-- [ ] 8.8 `consertar` um, vários ou todos os seguros, medir de novo e recusar o conserto que cria problema novo.
-- [ ] 8.9 Repetir até zerar ou até sobrar só o que pede decisão sua.
+- [x] 8.7 Lista de problemas com código (P1, P2...). Cada um já vem com área, medida, gravidade, causa provável e conserto sugerido. Quem chama não precisa selecionar nada.
+- [x] 8.8 `consertar` um, vários ou todos os seguros, medir de novo e recusar o conserto que cria problema novo.
+- [x] 8.9 Repetir até zerar ou até sobrar só o que pede decisão sua.
 
 **Separar em partes**
-- [ ] 8.10 Propor as partes pelo mapa da figura: cor, material, tamanho da mesa, balanço e corte escondido. Cada corte vem com área de contato, espessura e se vai aparecer.
-- [ ] 8.11 Separar com tampa dos dois lados, folga, pino e textura mantida.
-- [ ] 8.12 Conferir a montagem: peças fechadas, volume somado, folga, zonas livres e caminho de encaixe, com as contas da etapa 7.
+- [x] 8.10 Propor as partes pelo mapa da figura: cor, material, tamanho da mesa, balanço e corte escondido. Cada corte vem com área de contato, espessura e se vai aparecer.
+- [x] 8.11 Separar com tampa dos dois lados, folga, pino e textura mantida.
+- [x] 8.12 Conferir a montagem: peças fechadas, volume somado, folga, zonas livres e caminho de encaixe, com as contas da etapa 7.
 
 **Expandir por plug-in**
 
 Hoje o plug-in só entra por `plugin rodar`: não cabe num plano em JSON nem aparece no `ref` e no `decidir`.
 
-- [ ] 8.14 Operação de plug-in dentro do plano, com nome composto, como `"op": "figuras.trocar_cabeca"`. Vale em `corrigir`, `ensaiar`, `sessao`, `desfazer`, `ref`, `decidir` e `mapa`, com os mesmos limites e a mesma resposta. Pode misturar com as do motor no mesmo plano, e ou passa tudo ou nada muda.
-- [ ] 8.15 Pedido novo: o plug-in devolve um plano de operações, em vez de malha pronta, e o motor confere e executa. Assim ele reaproveita as do motor sem copiar nada.
-- [ ] 8.16 Outro jeito para um pedido que já existe: `consertar P7 com=NOME`. O jeito do motor é o padrão; o de fora só vale quando pedido ou escolhido no perfil do trabalho.
-- [ ] 8.17 Detector de problema: acrescenta itens à lista da 8.7, com código próprio, área, medida e conserto sugerido. Também pode acrescentar regra ao critério, nunca tirar.
-- [ ] 8.34 Validação de impressão por plug-in: a mesma conferência que hoje o motor faz (`analisar`, `imprimir` e a trava do `exportar`) pode chamar também um ou mais validadores de fora, escolhidos na configuração de quem usa. O validador recebe as peças já deitadas, o perfil e as regras, e devolve problemas no formato dos do motor: peça, lugar, medida, se impede ou avisa, e conserto sugerido. Eles entram na mesma lista e na mesma resposta. As regras de impressão do motor podem ser desligadas na configuração e ficar por conta do plug-in; as que protegem a malha, nunca. Validador que falta, trava ou responde errado vira erro com saída, e nunca "passou".
-- [ ] 8.18 Um registro só para tudo que é da casa e de fora. Nome repetido é recusado, plug-in ausente ou parado vira erro com saída, e o plano guarda nome e versão do que usou.
+- [x] 8.14 Operação de plug-in dentro do plano, com nome composto, como `"op": "figuras.trocar_cabeca"`. Vale em `corrigir`, `ensaiar`, `sessao`, `desfazer`, `ref`, `decidir` e `mapa`, com os mesmos limites e a mesma resposta. Pode misturar com as do motor no mesmo plano, e ou passa tudo ou nada muda.
+- [x] 8.15 Pedido novo: o plug-in devolve um plano de operações, em vez de malha pronta, e o motor confere e executa. Assim ele reaproveita as do motor sem copiar nada.
+- [x] 8.16 Outro jeito para um pedido que já existe: `consertar P7 com=NOME`. O jeito do motor é o padrão; o de fora só vale quando pedido ou escolhido no perfil do trabalho.
+- [x] 8.17 Detector de problema: acrescenta itens à lista da 8.7, com código próprio, área, medida e conserto sugerido. Também pode acrescentar regra ao critério, nunca tirar.
+- [x] 8.34 Validação de impressão por plug-in: a mesma conferência que hoje o motor faz (`analisar`, `imprimir` e a trava do `exportar`) pode chamar também um ou mais validadores de fora, escolhidos na configuração de quem usa. O validador recebe as peças já deitadas, o perfil e as regras, e devolve problemas no formato dos do motor: peça, lugar, medida, se impede ou avisa, e conserto sugerido. Eles entram na mesma lista e na mesma resposta. As regras de impressão do motor podem ser desligadas na configuração e ficar por conta do plug-in; as que protegem a malha, nunca. Validador que falta, trava ou responde errado vira erro com saída, e nunca "passou".
+- [x] 8.18 Um registro só para tudo que é da casa e de fora. Nome repetido é recusado, plug-in ausente ou parado vira erro com saída, e o plano guarda nome e versão do que usou.
 
 **Pronto quando (parte 1):** dez tarefas reais comuns saem com até 3 pedidos cada, os defeitos de teste somem sem criar outro, um plug-in de teste acrescenta um pedido, uma operação e um detector sem mudar uma linha do motor, sem ele tudo continua passando, e a sololeving é separada em peças fechadas com a folga certa.
+
+**Resultado (parte 1):** doze tarefas com a eudes47 e a sololeving saem com um ou dois pedidos cada, contando a simulação e a recusa. A cabeça da eudes47 sai com dois pinos. A sololeving v156 vira duas peças fechadas, com 0,30 mm de folga e sem pino: o de 5 mm não cabe nas pernas, e a recusa diz qual cabe. Na v214, base e coluna ganham os três pinos num pedido só. Um plug-in de teste acrescenta pedido, operação, detector e validador sem mudar o motor.
+
+- **Corte que afina:** é recusado quando deixa uma lasca que pesa mais de um décimo dele. A beira inclinada, que sempre afina, e a pontinha solta viram aviso com o lugar.
+- **Parede fina pelo código:** desde a `v0.7.0`, o conserto sugerido não dizia onde agir e mexia na peça inteira. Agora age só no lugar, com teste.
+- **Recusado de propósito:** o cabelo da sololeving em corte curvo, e engrossar até 1,6 mm a armação dos óculos da eudes47, que não tem para onde crescer.
+- **Tempo:** na figura inteira, de 10 a 70 s por pedido; consertar todos os seguros da eudes47 leva 3 min e meio.
+- **Provas:** o `./dev teste` inteiro passou nesta máquina em 29/12/2026. Antes, parte das provas rodou no Modal, com licença do André só naquele dia; o volume com os modelos foi apagado de lá.
+- **Contra a `v0.7.0` publicada:** nas duas figuras, nenhum campo de JSON sumiu e nenhum código de saída mudou.
+
+**Visto na conferência, para acertar depois da parte A (que muda a conta da parede):** `consertar seguros` leva 3 min 12 s na eudes47 v06 e 3 min 51 s na sololeving v215, onde para no limite de medições; e quase tudo o que impede é parede fina, decidida uma por uma. Falta um jeito de decidir várias de uma vez, com simulação antes.
+
+### Correções pedidas pelo projeto de geometria (A), logo depois da parte 1
+
+Pedido do André de 29/12/2026, depois de usar a `v0.7.0` em 27 versões, 46 peças, 87 encaixes e 125 zonas livres. Os sete itens foram reproduzidos na versão publicada; o número medido está em cada um. Cada item começa por um teste que falha com esse número. O que não está pedido não muda. Rodar `mixer casos` antes e depois e mostrar a diferença. Peça de lá não entra no Git: rosca e baioneta de teste são feitas por fórmula no próprio teste.
+
+- [ ] 8.39 **Parede (o mais grave: deixa passar peça fina).** A conta sai só dos vértices, pela diagonal da quina (`Espessura`, em `medir/impressao.rs`). Placa 30×30×0,7 de 8 vértices mede 1,212 e a de 1,0 mede 1,732; subdivididas, 0,700 e 1,000; anel de raios 4 e 7,6 com 0,7 de altura mede 0,98. Medir também dentro das faces, pela normal da face, com erro de até 0,02 mm em qualquer triangulação. Dar a porcentagem da ÁREA abaixo de cada limite, e deixar usar isso nas regras. A porcentagem de vértices continua no campo de hoje.
+- [ ] 8.40 **Rosca.** Com o eixo dado, face perpendicular a ele não entra na folga típica. A folga menor continua olhando os filetes até a ponta. Lupa M52×0,75 na fase certa: típica 0,37, "frouxo"; sem a ponta plana, 0,11. A M37, igual, dá 0,19.
+- [ ] 8.41 **Alcance** de `pecas-conferir`: por padrão, o máximo aceito mais 0,5 mm, ajustável por tipo, no lugar do 1,5 fixo. Folga real de 2,0 com faixa [0,3, 3,5] responde "não há duas peças perto"; baioneta com 0,20 e um vão de 1,4 ao lado dá típica 1,40, "frouxo".
+- [ ] 8.42 **Aperto permitido.** Se a faixa aceita folga negativa e a menor está dentro dela, o volume dividido não recusa. Pino com -0,04 em atrito [-0,05, 0,15] é recusado por 12,55 mm³. Fora da faixa, continua recusando.
+- [ ] 8.43 **Peça pequena.** A operação `mesa` recusa o calço de 60,6 mm² ("só 60.6 mm² planos encostam"). Contato pequeno vira aviso de brim; `mesa_errada` só quando o lado não assenta de fato.
+- [ ] 8.44 **Código de saída:** 0 passa, 1 não passa, 2 erro de uso ou de configuração. Hoje os três erros testados saem com 1. "Sem peças perto" grava o JSON com esse motivo; hoje não grava nada.
+- [ ] 8.45 **Argumentos:** aceitar `--z=-2,2`, e `--help` em cada comando.
+
+**Pronto quando (A):** os sete testes passam, `mixer casos` foi comparado e mostrado, as peças do projeto de geometria dão o mesmo que o validador de lá sem as compensações de `motor_mixer.py`, e o pacote novo está montado com notas e soma. Publicar só com o ok do André.
+
+### Arrumação do código, entre as duas partes
+
+Pedido do André. Só muda de lugar e divide: nada muda no que o motor faz. Começa depois que a parte 1 passar na conferência, e vai num commit só dela.
+
+- [ ] 8.35 Testes em pastas, iguais às do código: `testes/motor/area/`, `testes/motor/operacoes/`, `testes/motor/medir/` e as outras. Hoje são 81 arquivos soltos em `testes/motor`. O que todos usam (boneco, amostras, oficina) vai para `testes/motor/apoio/`, e os scripts do `./dev`, para `testes/scripts/`.
+- [ ] 8.36 O mesmo na `cli`, no código e nos testes, com os comandos separados por assunto.
+- [ ] 8.37 No motor, dividir arquivo que trata de mais de um assunto (olhar primeiro os com mais de 800 linhas) e a pasta `operacoes`, a maior. Só onde ajudar a achar; tamanho sozinho não é motivo. Os nomes públicos do `lib.rs` não mudam.
+- [ ] 8.38 Acertar o que aponta para os lugares antigos: `./dev rapido NOME`, a lista de testes que rodam sozinhos, `testes/mapa.py`, cobertura, `MAPA.md`, `README.md` e `CLAUDE.md` (que também não cita `montagem`, `configuracao` e `fatiador`).
+
+**Pronto quando:** a quantidade de testes e de verificações é a mesma de antes, nenhum teste foi afrouxado, o `./dev teste` inteiro passa com a mesma cobertura, o Git mostra os arquivos como movidos, para não perder o histórico, e a saída do `mixer` é igual à de antes nos dois modelos.
+
+### Conferência mais dinâmica, pedida pelo projeto de geometria (B)
+
+Mesmo pedido, depois da arrumação e nesta ordem. Só acrescenta: comando e campo de JSON de hoje não mudam. Se algum precisar mudar, avisar o André antes.
+
+- [ ] 8.46 `mixer conferir-projeto ARQ.json --json SAIDA.json`: peças (STL, material, orientação em graus ou lado da mesa), contrapartes, zonas livres e encaixes (peça, contraparte, tipo, eixo, passo e, opcionais, faixa, alcance e força). Uma saída e um veredito. Cada malha carregada uma vez, contas em paralelo, com limite de memória.
+- [ ] 8.47 Regra por encaixe, sem `--ajustar` com JSON na linha de comando: faixa, alcance e se "frouxo" impede ou avisa (em `livre` e `apoio`, avisa).
+- [ ] 8.48 Motivo com código estável, valor, limite, lugar e texto. Vale também para `impede` e `avisos`, e é o mesmo formato da lista de problemas (8.7).
+- [ ] 8.49 Rosca completa: com eixo e passo, achar a fase do macho ao longo de um passo (centro da maior faixa sem interferência), medir nela e devolver a fase e os fios engajados. Conferir com a M52: fase 0,075 e 4 fios.
+- [ ] 8.50 `montagem` com giro: rosca (gira e avança pelo passo) e baioneta (entra reto e gira).
+- [ ] 8.51 Massa maciça e massa impressa em campos separados. `massa_g` fica como está, e a resposta diz que ela já desconta o preenchimento.
+- [ ] 8.52 Camada por peça: com rosca, usar a camada de rosca do perfil na análise e no arquivo de cuidados.
+- [ ] 8.53 `analisar` e `exportar` direto de um STL, com `--perfil`, `--lado` e `--saida`, sem criar trabalho.
+- [ ] 8.54 `mixer vitrine`, no lugar do Blender: peça de cima, de baixo e meio-corte montado com a contraparte. No corte, cada peça mantém a sua cor. Aceitar vários STL com cor e nome, sem GLB, e poder desligar o rótulo "DIREÇÃO LIVRE".
+
+**Pronto quando (B):** as 27 versões do projeto de geometria são conferidas com `conferir-projeto` e dão o mesmo veredito do validador de lá, ou a diferença está explicada; uma rosca e uma baioneta montam girando, e uma que não encaixa é recusada; as imagens saem sem o Blender; e há versão nova, com notas, pacote linux-x86_64 e soma.
 
 ### Parte 2: escrita curta e arquivo da figura
 
@@ -368,12 +424,62 @@ Uma linha diz onde e o quê: `em "braço direito": decimar 50%`. Serve para gent
 - [ ] 8.32 Testar pela linha de comando, sem interface gráfica. `./dev mixer linha NOME 'em "capa": engrossar ate=1.2'` roda uma linha só; `./dev mixer linha NOME`, sem o pedido, abre um terminal que fica esperando a próxima, com o modelo já na memória. Nele, a tecla Tab completa (8.23), a seta para cima repete, pergunta do motor se responde com o número da opção, `simular` na frente não muda nada e `desfazer` volta. Mostra também o mesmo pedido em JSON quando pedido.
 - [ ] 8.33 Treino sem risco: `./dev mixer linha --treino` abre uma cópia descartável de uma figura de `casos` ou o boneco dos testes. No fim, grava num arquivo o que foi digitado, a resposta e o que não foi entendido, para corrigir a escrita com o uso de verdade.
 
+- [ ] 8.55 Tudo o que a parte 1 fez cabe na linha (pedido do André de 29/12/2026), sem precisar de outro comando nem de JSON:
+  - os oito pedidos da 8.2, com os mesmos campos, e os que vierem de plug-in: `em "cabeça": separar nome=Figura.cabeca folga=0.2`;
+  - a lista de problemas e o conserto pelo código: `mostrar problemas até 5`, `consertar P1 P3`, `consertar seguros`;
+  - simular, e a recusa com as opções, que se escolhem pelo número;
+  - a ação com a imagem de antes e depois na mesma linha: `em "capa": engrossar ate=1.6 com imagem`. Hoje são dois comandos: `pedir` e depois `comparar NOME --imagem ARQ.png`. O `ensaiar --imagem` faz num só, mas não grava versão. Sem `com imagem`, a resposta continua só em números.
+
+- [ ] 8.56 Avaliar o que mais a linha pode ter (pedido do André de 29/12/2026), antes de fechar a escrita:
+  - olhar cada comando do `mixer`, os planos salvos em `trabalhos/` e o que o projeto de geometria faz por script, e ver o que ainda obriga a sair da linha;
+  - para começar: conferir encaixe e montagem, travar área e zona livre, exportar, desfazer e trocar de versão, comparar versões, ver uma área em imagem, e ensaiar várias medidas para escolher uma;
+  - para cada ideia: um exemplo escrito, quantos pedidos poupa, o que custa fazer e o risco;
+  - levar a lista ao André com a recomendação. Só entra o que ele escolher; continuam de fora laço, função e regra de gosto.
+
+- [ ] 8.57 Operadores na condição e contas prontas (pedido do André de 29/12/2026):
+  - ligar condições com `e`, `ou`, `não` e parênteses: `em partes onde (parede < 0.8 ou furos > 0) e não em "rosto": consertar`. Ordem fixa: `não`, depois `e`, depois `ou`;
+  - comparar com `<`, `<=`, `>`, `>=`, `=`, `!=`, `entre 0.8 e 1.2` e `é um de "mão", "pé"`. Unidade errada para a medida é recusada;
+  - juntar os números da resposta: `contar`, `somar`, `menor`, `maior` e `média`, e também `por peça` e `em ordem de parede`: `mostrar contar, menor parede de partes por peça onde parede < 1.2`;
+  - conta simples num valor, `+ - * /`: `engrossar ate=parede_min + 0.4`. O plano guarda o número pronto e a conta que o deu;
+  - cuidado: na área, `e` já quer dizer juntar (`camisa e calça` são as duas), com `+`, `-`, `&` e parênteses. Na condição, `e` restringe. Os dois sentidos não se misturam na mesma parte da linha: o recibo diz em palavras o que foi entendido, e a frase que ficar com dois sentidos vira pergunta;
+  - são contas prontas do motor. Função escrita por quem usa, laço e variável que muda continuam de fora.
+
+- [ ] 8.58 Juntar e cruzar partes, e levar a medida de uma para a outra (pedido do André de 29/12/2026):
+  - `unir`, `cruzar` e `tirar` servem para área e para o resultado de uma busca: `(partes onde parede < 0.8) unir (partes onde furos > 0)`. É o que `+`, `&` e `-` já fazem nas áreas. A mesma parte não aparece duas vezes;
+  - cruzar duas listas por uma relação, como o `join`: `mostrar a.nome, b.nome, folga de partes a com partes b onde a encosta em b`. As relações são prontas: encosta, perto até X mm, par da direita e da esquerda, mesma peça. Par sem o outro lado aparece como "sem par", e não some;
+  - medir num lugar e aplicar no outro: `em "braço esquerdo": engrossar ate=parede de "braço direito"`. Vale também para altura, largura, diâmetro e posição. Quem escreve diz se é a menor, a média ou a típica; sem dizer, o motor usa a típica e avisa;
+  - antes de mexer, o recibo mostra a medida lida, onde foi lida e o que vai mudar: `braço direito: 3,2 mm (típica); braço esquerdo: 2,6 → 3,2`. O plano guarda o número e de onde veio;
+  - se o destino já passa da medida, `engrossar` não afina: o motor diz isso e pergunta. Área que falta, medida que não existe ali e regra que depende dela mesma são recusadas. Os limites da operação continuam valendo.
+
+- [ ] 8.59 Igualar e aumentar uma parte (pedido do André de 29/12/2026):
+  - `em "olho direito": igual a "olho esquerdo"`. Por baixo é o `espelhar_regiao`, que já existe e aceita espelho inclinado, mas hoje só pelo plano em JSON e com o plano do espelho escrito à mão. Falta achar o plano sozinho: o meio entre as duas partes, seguindo a cabeça quando ela está virada. Sem plano confiável, pergunta;
+  - ele copia só a forma. Dizer se a cor e a textura também vão (`com cor`), e avisar quando não foram;
+  - `em "mão direita": aumentar 10%` e `aumentar 0.5mm`, com o `escalar` e o `inflar` que já existem, a partir do ponto em que a parte se prende no resto, com a borda presa e a passagem suave;
+  - virar também pedido da 8.2, com os mesmos limites em mm: `./dev mixer pedir NOME igualar "olho direito" de="olho esquerdo"` (`com=` já é o plug-in);
+  - provar nos olhos e nas mãos da eudes47 e da sololeving, com imagem de antes e depois. Ainda não foi testado nos olhos, onde óculos e cabelo podem atrapalhar.
+
+- [ ] 8.60 Aumentar a área escolhida, quando falta um trecho (pedido do André de 29/12/2026). Já existe e vale na linha: `em "capa, crescer 3 mm": ...`, `crescer 3 mm até a costura` e `encolher 1 mm`. Falta:
+  - o recibo dizer o que ficou logo ao lado e parece da mesma parte: `ficou de fora: 12 mm² na barra, com a mesma cor. Incluir?`, com a opção pronta para escolher pelo número;
+  - guardar a área corrigida no nome, para não faltar de novo na próxima versão;
+  - não confundir com aumentar a forma (8.59): `crescer` dentro das aspas muda o que está escolhido; `aumentar` depois dos dois-pontos muda a figura.
+- [ ] 8.61 Fazer mesmo com a recusa, em versão nova (pedido do André de 29/12/2026): `em "capa": engrossar ate=1.2 aceitando parede "é só enfeite"`.
+  - quem pede diz qual aviso aceita e por quê. Hoje só o plano em JSON tem isso (`aceitar`), e só para a parede; o `pedir` não tem;
+  - sai sempre em versão nova, marcada como forçada, com o motivo no diário e na lista de versões. A versão boa de antes continua lá, e `desfazer` volta. O `exportar` continua travado nela, e só sai com o `--forcar "motivo"` que já existe;
+  - nunca dá para forçar: malha aberta ou quebrada, mexer fora da área pedida, área travada (essa tem o `aceitar-zona`) e valor fora do limite do campo;
+  - plug-in e pedido automático não forçam: só gente, escrevendo.
+
+- [ ] 8.62 Ponto exato na linha, quando for necessário (pedido do André de 29/12/2026): `em ponto 10,5,30: mover z=0.5`.
+  - escolher vértice, aresta ou face por coordenada, número ou grupo guardado no `selecionar`, e usar as operações que já existem: `puxar`, `extrudar`, `chanfrar`, `ligar_vertices`, `dissolver` e as outras;
+  - pôr um vértice numa posição escrita, sem arquivo `.npz`: `em vértice 1234: ir para 10,5,30`. Hoje só o `mover_vertices_npz` faz isso;
+  - número de vértice só vale na versão em que foi lido: se os triângulos mudaram, recusa e pede a coordenada. Coordenada longe da superfície ou entre dois pontos vira pergunta;
+  - a conferência é a mesma: malha, parede e área. Depois da edição, conferir que o mapa de partes e os nomes continuam certos, e avisar qual parte mudou.
+
 Fica para depois, sem refazer nada: perguntar entre versões, como `mostrar parede de "mão" em v03 até v07`, para achar onde um defeito nasceu. Fica de fora: laço, função, variável que muda e regra de gosto. Cada pedido tem um jeito só de ser escrito.
 
 **Medir a facilidade**
 - [ ] 8.13 Contar pedidos, tokens e erros por tarefa e comparar com o medido em 0.11.
 
-**Pronto quando (parte 2):** todo plano de teste vai de JSON para linha e volta igual, um pedido sem área é recusado, e o arquivo da figura, rodado duas vezes, não muda nada na segunda. Duas regras obrigatórias em conflito viram pergunta, uma desejável que não deu aparece na resposta com lugar e medida, e uma área diferente da esperada para o pedido antes de mexer. Tudo isso na eudes47 e na sololeving. No fim, você testa: um roteiro de dez pedidos para digitar no terminal, e o que você achar ruim de escrever muda antes de a etapa fechar.
+**Pronto quando (parte 2):** todo plano de teste e todo pedido da parte 1 vai de JSON para linha e volta igual, um pedido sem área é recusado, e o arquivo da figura, rodado duas vezes, não muda nada na segunda. Duas regras obrigatórias em conflito viram pergunta, uma desejável que não deu aparece na resposta com lugar e medida, e uma área diferente da esperada para o pedido antes de mexer. Tudo isso na eudes47 e na sololeving. No fim, você testa: um roteiro de dez pedidos para digitar no terminal, e o que você achar ruim de escrever muda antes de a etapa fechar.
 
 ## Etapa 8B: peças por fórmula (G)
 
@@ -402,6 +508,38 @@ A figura continua em triângulos: rosto e cabelo esculpidos não têm fórmula. 
 - [ ] 8B.14 Segundo prompt para o projeto de geometria, como o da 7.23: peça nova pode nascer no motor; as antigas continuam no `build123d`.
 
 **Pronto quando:** três peças já entregues do projeto de geometria (uma com rosca, uma com contorno esticado e uma com texto), refeitas por fórmula, ficam a até 0,02 mm do STL de lá; trocar uma medida é um pedido só, e a peça nova passa na conferência; os pinos da sololeving v215, por fórmula, dão a mesma folga de hoje; a eudes47 ganha uma base por fórmula e troca de diâmetro sem mudar a figura; e os arquivos antigos abrem iguais.
+
+## Etapa 8C: testes mais rápidos, de novo (M)
+
+Pedido do André. A primeira rodada, antes da etapa 7, baixou o `./dev teste` de 39 para 22 min e 33 s; a meta de 15 não foi atingida. A etapa 7 somou testes e o fatiador, e ele voltou a 27 min e 20 s. As etapas 8 e 8B somam mais, e a 9, a 10 e a 11 trazem conta pesada: vale rever antes delas.
+
+Ponto de partida, na medida de 22 min e 33 s:
+
+| Parte | Tempo |
+|---|---|
+| Unitários com cobertura | 543 s, dos quais 346 só compilando |
+| Sólidos reais | 495 s |
+| Edição real | 160 s |
+| Medidas, casos e fio reais | 71 s |
+| Áreas reais | 69 s |
+| Todo o resto | menos de 25 s |
+
+**Medir**
+- [ ] 8C.1 Refazer a tabela com a máquina parada: compilar e rodar separados, memória de pico, os vinte testes mais lentos e quanto cada arquivo novo somou desde a etapa 7. Fazer uma vez com o cache quente e uma com ele frio.
+- [ ] 8C.2 Dizer, de cada teste com mais de 10 s, o que ele prova que nenhum outro prova. Repetido vira candidato a juntar; único fica.
+
+**Unitários**
+- [ ] 8C.3 Compilar menos: não compilar tudo de novo para a cobertura quando só um arquivo mudou, e medir se separar o motor em bibliotecas menores compensa.
+- [ ] 8C.4 Unitário com mais de 2 s: forma menor, com a tolerância encolhendo junto, ou conta feita uma vez para vários. `vao::a_fresta_fecha_ou_abre` leva 78 s na cobertura.
+- [ ] 8C.5 `./dev rapido`: meta de até 30 s para um assunto, contando a compilação.
+
+**Gerais, com os modelos reais**
+- [ ] 8C.6 Recorte no lugar da figura inteira onde o resto dela não muda a resposta. Fica pelo menos uma prova com cada figura inteira por assunto.
+- [ ] 8C.7 Rodar só o que a mudança pode afetar, e dizer o que ficou de fora. O `./dev teste` inteiro continua existindo e continua obrigatório para fechar etapa.
+- [ ] 8C.8 Fatiador: guardar o resultado de arquivo que não mudou, pela soma dele, pelo fatiador e pela configuração.
+- [ ] 8C.9 Operação lenta é defeito do motor, não do teste: anotar cada uma, como o `cortar_plano` em contorno grande, e acertar as que também atrasam quem usa.
+
+**Pronto quando:** o `./dev teste` inteiro leva até 15 min nesta máquina, ou está escrito o que impede, com número; `./dev rapido NOME` leva até 30 s; nenhum teste ou verificação sumiu; defeitos postos de propósito, um por assunto, continuam sendo pegos; a cobertura não caiu; e a memória de pico não passa de 3 GB.
 
 ## Etapa 9: escultura (G)
 
@@ -516,6 +654,27 @@ Cada mapa entra com peso próprio e pode ser desligado. O motor já desenha prof
 
 **Pronto quando:** nas cinco áreas de teste da sololeving (vinco, orelha, lateral do cabelo, queixo e topo do cabelo), passam as 5 com alvo 3D só com o motor e 4 com vistas usando o plug-in, sem ninguém abrir imagem no meio; o alvo de IA reprovado em dezembro é recusado; a nota acerta 8 de cada 10 pares aprovado e recusado; e você aprova o resultado.
 
+## Etapa 10B: repositório privado (P)
+
+Hoje o repositório é público, e quem usa o motor baixa a versão por um endereço aberto. No privado esse endereço para de funcionar sem chave. Por isso o caminho com chave fica pronto e testado **antes** da troca, e quem já baixou não para: o programa instalado não consulta o GitHub.
+
+**Antes da troca**
+- [ ] 10B.1 Um atalho só para baixar: recebe o número da versão e a soma, usa a chave se houver, confere a soma e para se não bater. Sem chave ou com chave vencida, o erro diz o que fazer. Testar com um servidor de mentira, sem usar a chave real nos testes.
+- [ ] 10B.2 Lugar da chave: variável de ambiente ou arquivo fora de qualquer repositório, lido só por você. Ela nunca aparece na tela, no diário, num plano nem na resposta. Um teste confere.
+- [ ] 10B.3 Trocar os endereços abertos: `PROMPT_GEOMETRIA.md`, `README.md`, a decisão 9, a 14.9 e a instalação de plug-ins (10.29), que precisa aceitar repositório privado.
+- [ ] 10B.4 Passar o histórico do Git: conferir que não há chave, dado pessoal nem modelo de cliente. Privado não apaga o que já foi copiado enquanto era público.
+
+**O André faz**
+- [ ] 10B.5 Criar no GitHub uma chave só de leitura, só para este repositório e com data de validade, e guardar no lugar da 10B.2. Não mandar a chave em conversa nenhuma.
+- [ ] 10B.6 Mudar o repositório para privado, em Settings, no fim da página. O passo a passo, com o que o GitHub avisa na hora, vem escrito nesta etapa.
+- [ ] 10B.7 Decidir se os repositórios dos plug-ins (etapas 16 e 17) nascem privados, e qual licença o motor leva se um dia for entregue a alguém.
+
+**Depois da troca**
+- [ ] 10B.8 Provar numa pasta limpa: com a chave baixa e a soma confere; sem a chave, é recusado com a mensagem certa; e o endereço aberto não responde mais.
+- [ ] 10B.9 Entregar um texto curto para colar no projeto de geometria, que troca só o jeito de baixar. Lá, daqui, só se lê.
+
+**Pronto quando:** o repositório está privado, o motor baixa com a chave e falha com clareza sem ela, o projeto de geometria segue funcionando, e o envio de código daqui continua igual.
+
 ## Etapa 11: textura (G)
 
 É a etapa de maior risco: no projeto atual, textura foi motivo de 24 das 71 versões descartadas.
@@ -602,7 +761,7 @@ O motor não entra no `imaginu-3d`. São dois projetos: este publica versões no
 **Provar contra o antigo**
 - [ ] 14.1 Rodar os planos antigos em lote e listar o que ficou diferente. Há 401 planos salvos; começar pelos das versões entregues.
 - [ ] 14.2 Refazer a eudes47 e a sololeving do início ao fim só com o `mixer`.
-- [ ] 14.3 Comparar STL, peças e textura com o que foi entregue, e imprimir uma peça de prova.
+- [ ] 14.3 Comparar STL, peças e textura com o que foi entregue. A peça impressa de prova fica para a etapa 18.
 - [ ] 14.4 Fazer duas correções novas de cliente nos dois programas, lado a lado.
 - [ ] 14.5 Comparar tempo e tokens com o medido em 0.11.
 
@@ -612,7 +771,7 @@ O motor não entra no `imaginu-3d`. São dois projetos: este publica versões no
 - [ ] 14.8 Promessa entre os dois projetos: comandos, plano em JSON, arquivos de configuração e formato da resposta. Mudança que quebra plano antigo sobe o primeiro número da versão e vem escrita na lista. `mixer --version` diz qual está em uso.
 
 **Usar no `imaginu-3d`** (mudança feita lá, em conversa própria naquele projeto)
-- [ ] 14.9 Um arquivo guarda o número e a soma da versão escolhida. Um atalho pequeno baixa essa versão do GitHub uma vez, sem precisar de chave, confere a soma e roda no Docker, sem internet depois disso. **Se o repositório virar privado** (o André está pensando nisso), baixar passa a exigir uma chave do GitHub só de leitura, guardada fora do Git; vale também para o projeto de geometria (7.23) e para os plug-ins (10.29).
+- [ ] 14.9 Um arquivo guarda o número e a soma da versão escolhida. Um atalho pequeno baixa essa versão do GitHub uma vez, confere a soma e roda no Docker, sem internet depois disso. Com o repositório já privado (etapa 10B), usa a chave só de leitura de lá.
 - [ ] 14.10 Modelos, trabalhos e versões de cliente ficam na pasta do `imaginu-3d`. O motor recebe o caminho e não guarda nada do lado dele.
 - [ ] 14.11 Atualizar ou voltar é só trocar o número. O caminho antigo, com o Blender, continua disponível até você mandar tirar.
 
@@ -681,6 +840,18 @@ O projeto se chama **`mixer-cad-plugin`** e tem repositório próprio. O nome di
 - [ ] 17.9 Avaliar rodar os desenhos que já existem no projeto de geometria. Desenho é programa: só dentro do contêiner, sem internet, e com a pasta de lá só para leitura.
 
 **Pronto quando:** um STEP real do projeto de geometria entra, muda de medida e sai como STEP que abre em outro programa com a mesma medida, a até 0,01 mm; uma base por fórmula da eudes47 e o pino da sololeving v215 ganham canto arredondado depois de unidos, e passam na conferência; raio impossível é recusado; e sem o plug-in o motor segue funcionando. Criar o repositório no GitHub e publicar só com o ok do André.
+
+## Etapa 18: provar na impressora (P)
+
+Só o André pode fazer a parte de imprimir, quando quiser. Nenhuma outra etapa espera por esta. Até lá, a folga de 0,3 mm e os limites de pino e logo são valores de partida, não provados.
+
+- [ ] 18.1 Gerar o cupom de folga (7.7) para a impressora, o bico e o material em uso, com a posição e os cuidados de impressão.
+- [ ] 18.2 O André imprime, testa os encaixes e diz qual folga serviu. Ela vai para a pasta de configuração, por impressora e material, e não para o código.
+- [ ] 18.3 Provar o pino em pé e o pino solto (7.17): a partir de que diâmetro o pino em pé aguenta.
+- [ ] 18.4 Imprimir uma peça inteira: a base da sololeving v218, com os pinos e o logo, ou outra que o André escolher. Comparar degrau, primeira camada e logo com o que o motor previu.
+- [ ] 18.5 Cada diferença entre a previsão e a peça vira caso de teste, com foto só nesta máquina.
+
+**Pronto quando:** a folga que serviu na impressora está na configuração, a peça de prova monta com ela, e as previsões do motor que erraram foram corrigidas ou anotadas.
 
 ## Como cada operação é feita
 

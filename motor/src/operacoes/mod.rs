@@ -7,6 +7,7 @@ mod corte;
 mod criar;
 mod deformar;
 mod desencostar;
+mod destacar;
 mod encaixar;
 mod entrada;
 mod escalar;
@@ -29,7 +30,8 @@ mod volume;
 
 pub(crate) use apoio::na_reta;
 pub use apoio::{Direcao, Ima, Orientacao, Plano, Ponto};
-pub(crate) use encaixar::{deitado as pino_deitado, torneada};
+pub(crate) use destacar::destacar;
+pub(crate) use encaixar::{cabe, deitado as pino_deitado, torneada};
 pub use escalar::{Eixo, Escalar};
 pub use pilha::{com_modificadores, copias};
 pub(crate) use refazer::reduzir;

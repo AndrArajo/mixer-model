@@ -3,7 +3,8 @@
 use super::{bola, boneco, comum::Pasta, curta, diz, gravar, recusa};
 use crate::{
     plugin::{insumos, plugin, plugin_em},
-    trabalho::olhar,
+    saber::{decidir, mapa, referencia},
+    trabalho::{corrigir, desfazer, ensaiar, olhar, sessao},
 };
 use serde_json::{Value, json};
 use std::{fs, path::Path};
@@ -363,4 +364,83 @@ fn tombar_responde_em_graus() {
             "pior: 26.6 graus em Figura",
         ],
     );
+}
+
+/// Passos 8.14 e 8.18: a operação de fora pelos mesmos comandos das do motor.
+#[test]
+fn operacao_de_fora_nos_comandos_de_sempre() {
+    let p = Pasta::nova("p-plano");
+    let t = boneco(&p);
+    let mut alta = bola(10.0);
+    for q in &mut alta.objetos[0].malha.posicoes {
+        q[2] += if q[2] > 19.0 { 0.5 } else { 0.0 };
+    }
+    let ply = gravar(&p, "alta.ply", &alta);
+    let script = format!(r#"cp {ply} a.ply; echo '{{"malha": "a.ply"}}' > resposta.json"#);
+    // A pasta de plug-ins do próprio trabalho.
+    let raiz = Pasta(p.0.join("boneco/mixer"));
+    escrever(
+        &raiz,
+        "topo",
+        "operacao",
+        &script,
+        json!({"custa_dinheiro": true}),
+    );
+    let op = r#"{"op": "topo.topo", "zona": "tudo"}"#;
+    recusa(corrigir(&[&t, "--op", op]), "Só o dono da figura autoriza");
+    recusa(
+        corrigir(&[&t, "--op", op, "--autorizar", "tudo"]),
+        "só existe fora e dinheiro",
+    );
+    let r = ensaiar(&[&t, op, "--autorizar", "dinheiro"]).unwrap();
+    curta(&r);
+    diz(&r, &["A : aceita: ", "até 0.50 mm"]);
+    let guardado = fs::read_to_string(p.em("boneco/ensaios/001/A.json")).unwrap();
+    diz(&guardado, &["\"usa\"", "\"topo\": \"1.2\""]);
+    let r = corrigir(&[&t, "--op", op, "--autorizar", "dinheiro"]).unwrap();
+    diz(&r, &["topo.topo: ", "veredito: aceita", "v00 → v01"]);
+    let mut saida = Vec::new();
+    // Recusada não deixa passo: o desfazer volta uma versão, e o refazer a traz de novo.
+    let linhas = format!("corrigir {op}\ndesfazer\nrefazer\nsair\n");
+    sessao(
+        &[&t, "--autorizar", "dinheiro"],
+        linhas.as_bytes(),
+        &mut saida,
+    )
+    .unwrap();
+    diz(
+        &String::from_utf8(saida).unwrap(),
+        &["v01", "não mudou nada"],
+    );
+    diz(&desfazer(&[&t]).unwrap(), &["voltou para a v00"]);
+}
+
+/// O que há na pasta de quem configurou aparece no manual, na busca e no mapa.
+#[test]
+fn a_de_fora_aparece_no_manual() {
+    let p = Pasta::nova("p-manual");
+    escrever(
+        &p,
+        "chapeu",
+        "operacao",
+        "",
+        json!({"descricao": "põe chapéu", "serve_para": ["cartola"]}),
+    );
+    p.com("plugins/ruim/plugin.json", "{");
+    let pasta = p.0.to_str().unwrap();
+    crate::config::separar(&["--config", pasta]).unwrap();
+    diz(
+        &referencia(&["chapeu.chapeu"]).unwrap(),
+        &["chapeu.chapeu: põe chapéu", "altera: forma"],
+    );
+    diz(
+        &decidir(&["quero uma cartola"]).unwrap(),
+        &["chapeu.chapeu: põe chapéu · nunca usada aqui"],
+    );
+    let r = mapa(&[]).unwrap();
+    curta(&r);
+    diz(&r, &["chapeu.chapeu", "plug-ins: chapeu, ruim"]);
+    diz(&mapa(&["chapéu"]).unwrap(), &["operação chapeu.chapeu"]);
+    crate::config::separar(&[]).unwrap();
+    recusa(referencia(&["chapeu.chapeu"]), "não há o plug-in chapeu");
 }

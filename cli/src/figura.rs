@@ -4,11 +4,13 @@
 use crate::config::config_de;
 use motor::{
     Cena,
-    analise::{self, Detalhe, Relatorio, analisar_com},
+    analise::{self, Detalhe, Relatorio},
     arquivos,
     camadas::Config,
+    exame::{Exame, examinadores},
     guia::Guia,
     mapa::Mapa,
+    plugin::Autorizacao,
     regiao::{Regiao, Regioes, Selecao, ler_regioes},
 };
 use std::{
@@ -156,18 +158,22 @@ pub fn analise_de(arquivo: &str, perfil: &str) -> Result<Analise, String> {
     analise_com(arquivo, perfil, &config_de(arquivo)?)
 }
 
-/// A análise guardada, se ainda valer; senão analisa e guarda. Outra figura, outro número na
-/// configuração ou outra área com nome pedem conta nova.
-pub fn analise_com(arquivo: &str, perfil: &str, config: &Config) -> Result<Analise, String> {
-    let onde = pasta_da_analise(arquivo).join(format!("analise_{perfil}.json"));
+/// O número que muda quando a figura, a configuração ou uma área com nome muda, e as áreas.
+fn chave(arquivo: &str, perfil: &str, config: &Config) -> Result<(String, Guia), String> {
     let com_area = config.regras()?.iter().any(|r| r.1.area.is_some());
     let guia = if com_area {
         guia_de(arquivo)?
     } else {
         Guia::default()
     };
+    // Plug-in que mudou olha a figura de novo; um que falte já para aqui.
+    let mut de_fora = String::new();
+    for (p, x) in examinadores(config)? {
+        let pasta = impressao_digital(&p.pasta)?;
+        de_fora = format!("{de_fora} {}@{}:{pasta:016x}", x.nome, p.ficha.versao);
+    }
     let chave = format!(
-        "{:016x} {} {}",
+        "{:016x} {} {}{de_fora}",
         impressao_digital(Path::new(arquivo))?,
         config.digital(perfil)?,
         if com_area {
@@ -176,6 +182,48 @@ pub fn analise_com(arquivo: &str, perfil: &str, config: &Config) -> Result<Anali
             String::new()
         }
     );
+    Ok((chave, guia))
+}
+
+fn onde_guardar(arquivo: &str, perfil: &str) -> PathBuf {
+    pasta_da_analise(arquivo).join(format!("analise_{perfil}.json"))
+}
+
+fn guardar(onde: &Path, chave: &str, r: &Relatorio) -> Result<(), String> {
+    let erro = |e: std::io::Error| format!("{}: {e}", onde.display());
+    if let Some(p) = onde.parent() {
+        fs::create_dir_all(p).map_err(erro)?;
+    }
+    let texto = serde_json::to_string_pretty(&(chave, r)).map_err(|e| e.to_string())?;
+    fs::write(onde, texto).map_err(erro)
+}
+
+/// Guarda a análise que já foi feita de uma versão nova, para ninguém repetir a conta.
+pub fn guardar_analise(
+    arquivo: &str,
+    perfil: &str,
+    config: &Config,
+    r: &Relatorio,
+) -> Result<(), String> {
+    let (chave, _) = chave(arquivo, perfil, config)?;
+    guardar(&onde_guardar(arquivo, perfil), &chave, r)
+}
+
+/// A análise guardada, se ainda valer; senão analisa e guarda. Outra figura, outro número na
+/// configuração ou outra área com nome pedem conta nova.
+pub fn analise_com(arquivo: &str, perfil: &str, config: &Config) -> Result<Analise, String> {
+    analise_autorizada(arquivo, perfil, config, Autorizacao::default())
+}
+
+/// O mesmo, com o que o dono da figura deixa os plug-ins escolhidos fazerem.
+pub fn analise_autorizada(
+    arquivo: &str,
+    perfil: &str,
+    config: &Config,
+    autorizado: Autorizacao,
+) -> Result<Analise, String> {
+    let onde = onde_guardar(arquivo, perfil);
+    let (chave, guia) = chave(arquivo, perfil, config)?;
     if let Ok(b) = fs::read(&onde)
         && let Ok((c, r)) = serde_json::from_slice::<(String, Relatorio)>(&b)
         && c == chave
@@ -188,13 +236,15 @@ pub fn analise_com(arquivo: &str, perfil: &str, config: &Config) -> Result<Anali
         });
     }
     let f = Figura::abrir(arquivo, None)?;
-    let (r, detalhes) = analisar_com(&f.cena, perfil, config, &guia)?;
-    let erro = |e: std::io::Error| format!("{}: {e}", onde.display());
-    if let Some(p) = onde.parent() {
-        fs::create_dir_all(p).map_err(erro)?;
-    }
-    let texto = serde_json::to_string_pretty(&(chave, &r)).map_err(|e| e.to_string())?;
-    fs::write(&onde, texto).map_err(erro)?;
+    let exame = Exame {
+        config,
+        perfil,
+        guia: &guia,
+        pasta: &pasta_da_analise(arquivo),
+        autorizado,
+    };
+    let (r, detalhes) = exame.com_detalhes(&f.cena)?;
+    guardar(&onde, &chave, &r)?;
     Ok(Analise {
         relatorio: r,
         guardada_em: onde,

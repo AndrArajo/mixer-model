@@ -95,6 +95,7 @@ pub fn registrar(r: &mut Registro) {
     r.registrar::<super::solidos::Booleana>();
     r.registrar::<super::solidos::Dividir>();
     r.registrar::<super::solidos::FecharNpz>();
+    r.registrar::<super::destacar::Destacar>();
     r.registrar::<super::repartir::SepararPecas>();
     r.registrar::<super::repartir::SepararAcimaDeZ>();
     r.registrar::<super::repartir::TransferirVolume>();

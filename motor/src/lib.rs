@@ -31,10 +31,11 @@ pub use geometria::{
 };
 pub use imagem::{desenho, etiquetas, mapas, olhar, tela};
 pub use medir::{analise, camada, defeitos, fisica, impressao, primeira, regras, superficie};
-pub use montagem::{caminho, cortador, cupom, entre, livre, logo};
-pub use pedido::{conferencia, contrato, esquema, plano};
+pub use montagem::{caminho, conjunto, cortador, corte, cupom, entre, livre, logo, propor};
+pub use pedido::{conferencia, contrato, esquema, plano, verbos};
 pub use versoes::{
-    biblioteca, cuidados, data, exportar, imprimir, medida, revisao, sessao, trabalho,
+    biblioteca, consertar, cuidados, data, exame, exportar, imprimir, medida, pedir, problemas,
+    revisao, sessao, trabalho,
 };
 
 pub use geometria::arvore::{Arvore, Batida, Perto, ponto_no_triangulo};

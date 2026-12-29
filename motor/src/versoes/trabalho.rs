@@ -108,6 +108,9 @@ pub struct Tentativa {
     /// Ficha e parâmetros, quando quem propôs foi um plug-in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plugin: Option<Value>,
+    /// O mesmo de cada operação de fora que um plano usou.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plugins: Vec<Value>,
     /// Só experiência, sem intenção de gravar.
     #[serde(default)]
     pub ensaio: bool,

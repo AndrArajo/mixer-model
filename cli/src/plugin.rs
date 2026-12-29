@@ -26,9 +26,10 @@ use std::{
 pub const PLUGINS: &str = "plugins";
 
 /// Onde procurar plug-in, do mais forte para o mais fraco: o trabalho, o projeto e o motor.
+/// Só as pastas que existem.
 pub fn pastas(c: &Config, raiz: &Path) -> Vec<PathBuf> {
-    let l = c.plugins().map(Path::to_path_buf);
-    l.chain([raiz.to_path_buf()]).collect()
+    let c = c.clone().com_plugins(raiz);
+    c.plugins().map(Path::to_path_buf).collect()
 }
 
 pub fn insumos(args: &[&str]) -> Result<String, String> {
@@ -266,10 +267,8 @@ fn listar(raizes: &[PathBuf]) -> String {
         })
         .collect();
     if l.is_empty() {
-        {
-            let l: Vec<String> = raizes.iter().map(|r| r.display().to_string()).collect();
-            format!("nenhum plug-in em {}", l.join(", "))
-        }
+        let l: Vec<String> = raizes.iter().map(|r| r.display().to_string()).collect();
+        format!("nenhum plug-in em {}", l.join(", "))
     } else {
         l.join("\n")
     }
@@ -338,5 +337,14 @@ fn rodar(c: &Chamado, alvo: &str, rotulo: Option<&str>) -> Result<String, String
             ))
         }
         Tipo::Arquivo => uso("plugin rodar NOME ENTRADA SAIDA"),
+        Tipo::Pedido => Err(format!(
+            "{} é um pedido: use pedir NOME {} \"ÁREA\"",
+            c.plugin.nome(),
+            c.plugin.composto()
+        )),
+        Tipo::Detector | Tipo::Validador => Err(format!(
+            "{} olha a figura quando está em detectores ou validadores, em regras.json",
+            c.plugin.nome()
+        )),
     }
 }

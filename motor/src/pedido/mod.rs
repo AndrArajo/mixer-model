@@ -4,3 +4,4 @@ pub mod conferencia;
 pub mod contrato;
 pub mod esquema;
 pub mod plano;
+pub mod verbos;

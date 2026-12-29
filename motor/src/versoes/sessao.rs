@@ -5,18 +5,20 @@ use crate::{
     Cena, Objeto,
     camadas::Config,
     conferencia::{Conferencia, Copias, Regras, Trava, conferir_arranjo, conferir_copias},
-    contrato::{Contrato, Dado, Registro, Uso},
+    contrato::{Chamada, Contrato, Dado, Registro, Uso},
+    esforco::Cargas,
     guia::Guia,
     livre::invadiu,
     operacoes::{com_modificadores, copias},
     plano::Plano,
+    plugin::{Autorizacao, Meio, Tipo},
     trabalho::{Evento, Fim, Passo, Rascunho, Tentativa, Trabalho},
-    zona::Zona,
+    zona::{MARGEM, Zona},
 };
 use glam::DAffine3;
 use rayon::prelude::*;
 use serde_json::Value;
-use std::{collections::BTreeMap, time::Instant};
+use std::{collections::BTreeMap, path::Path, time::Instant};
 
 /// O que um pedido deu.
 #[derive(Clone, Debug)]
@@ -47,9 +49,35 @@ pub struct Proposta {
     pub plugin: Option<Value>,
 }
 
+/// Os programas de fora que participaram de uma tentativa, para o histórico.
+#[derive(Default)]
+struct Fora {
+    /// Quem propôs a mudança inteira.
+    plugin: Option<Value>,
+    /// Quem fez uma operação do plano.
+    plugins: Vec<Value>,
+}
+
+impl Fora {
+    fn de(plugin: Option<Value>) -> Self {
+        Self {
+            plugin,
+            plugins: vec![],
+        }
+    }
+}
+
+/// Onde a sessão estava, para voltar.
+pub struct Marca {
+    passos: usize,
+    cena: Option<Cena>,
+}
+
 pub struct Sessao {
     pub trabalho: Trabalho,
     pub registro: Registro,
+    /// O que o dono da figura deixa os plug-ins fazerem. Nunca vem de dentro de um plano.
+    pub autorizado: Autorizacao,
     cena: Cena,
     /// Guardar cada passo no disco, para recuperar se o programa cair.
     salvar_sempre: bool,
@@ -62,6 +90,10 @@ struct Contexto<'a> {
     travas: BTreeMap<String, Trava>,
     perfil: &'a str,
     config: &'a Config,
+    /// Para o que roda fora do motor.
+    pasta: &'a Path,
+    lugar: String,
+    autorizado: Autorizacao,
 }
 
 impl Contexto<'_> {
@@ -87,6 +119,20 @@ impl Contexto<'_> {
             .iter()
             .map(|p| self.registro.chamar_com(&p.op, &p.parametros, &uso))
             .collect::<Result<Vec<_>, _>>()?;
+        plano.conferir_versoes(self.registro)?;
+        for (p, parametros) in chamadas.iter().filter_map(Chamada::de_fora) {
+            p.liberar(Tipo::Operacao, parametros, self.autorizado)?;
+        }
+        let cargas = Cargas::default();
+        let meio = Meio {
+            pasta: self.pasta,
+            versao: self.lugar.clone(),
+            guia: &self.guia,
+            config: &config,
+            perfil: &uso.perfil,
+            autorizado: self.autorizado,
+            cargas: &cargas,
+        };
         let mut atual = cena.clone();
         let mut posta = atual.toda_no_lugar();
         for (p, chamada) in plano.operacoes.iter().zip(&chamadas) {
@@ -117,7 +163,11 @@ impl Contexto<'_> {
                 alcance.dar_folga(chamada.folga());
             }
             let arranjo: Vec<_> = atual.objetos.iter().map(Objeto::sem_malha).collect();
-            if let Err(e) = chamada.aplicar_em(&mut atual, &alvo, &alcance.onde(dita)) {
+            let feito = match chamada.de_fora() {
+                Some((p, v)) => p.mudar(&mut atual, &alvo, (&zona, &achada.zona), v, &meio),
+                None => chamada.aplicar_em(&mut atual, &alvo, &alcance.onde(dita)),
+            };
+            if let Err(e) = feito {
                 r.motivos.push(format!("{op}: {e}"));
                 break;
             }
@@ -282,8 +332,9 @@ impl Sessao {
 
     fn com_rascunho(trabalho: Trabalho, salvar_sempre: bool) -> Result<Self, String> {
         let mut s = Self {
+            registro: Registro::de(&trabalho.config),
             trabalho,
-            registro: Registro::default(),
+            autorizado: Autorizacao::default(),
             cena: Cena::default(),
             salvar_sempre,
         };
@@ -320,6 +371,9 @@ impl Sessao {
             travas: self.trabalho.travas()?,
             perfil: &self.trabalho.ficha.perfil,
             config: &self.trabalho.config,
+            pasta: &self.trabalho.pasta,
+            lugar: self.lugar(),
+            autorizado: self.autorizado,
         })
     }
 
@@ -327,20 +381,28 @@ impl Sessao {
     /// continua como estava e o resultado diz por quê.
     pub fn corrigir(&mut self, plano: &Plano) -> Result<Resultado, String> {
         let r = self.contexto()?.executar(&self.cena, plano);
-        let r = self.registrar(r, &plano.nome(), &plano.original, None, false)?;
+        let de_fora = self.de_fora(plano);
+        let pedido = plano.guardado(&self.registro);
+        let r = self.registrar(r, &plano.nome(), &pedido, de_fora, false)?;
         self.aceitar(r, &plano.descricao, plano.config.as_ref())
     }
 
     /// O mesmo caminho para o que veio de fora: ninguém escapa da conferência.
     pub fn propor(&mut self, p: Proposta) -> Result<Resultado, String> {
         let r = self.contexto()?.propor(&self.cena, &p);
-        let r = self.registrar(r, &p.nome, &p.pedido, p.plugin, false)?;
+        let r = self.registrar(r, &p.nome, &p.pedido, Fora::de(p.plugin), false)?;
         self.aceitar(r, "", None)
     }
 
     /// Anota um pedido de fora que não chegou a virar proposta. Devolve o erro.
     pub fn falhou(&mut self, nome: &str, erro: String, pedido: &Value, plugin: Value) -> String {
-        let r = self.registrar(Err(erro.clone()), nome, pedido, Some(plugin), false);
+        let r = self.registrar(
+            Err(erro.clone()),
+            nome,
+            pedido,
+            Fora::de(Some(plugin)),
+            false,
+        );
         r.err().unwrap_or(erro)
     }
 
@@ -348,7 +410,13 @@ impl Sessao {
     pub fn ensaiar(&mut self, planos: &[Plano]) -> Result<Vec<Result<Resultado, String>>, String> {
         // Cada ensaio precisa de umas três cópias da figura e das árvores de busca.
         const CABEM: usize = 4_000_000;
-        let juntos = (CABEM / self.cena.triangulos().max(1)).clamp(1, 4);
+        // Programa de fora pode ocupar a máquina inteira: com ele, um ensaio por vez.
+        let fora = |p: &Plano| !p.guardado(&self.registro)["usa"].is_null();
+        let juntos = if planos.iter().any(fora) {
+            1
+        } else {
+            (CABEM / self.cena.triangulos().max(1)).clamp(1, 4)
+        };
         let contexto = self.contexto()?;
         let mut feitos = Vec::new();
         for lote in planos.chunks(juntos) {
@@ -358,8 +426,35 @@ impl Sessao {
         Ok(planos
             .iter()
             .zip(feitos)
-            .map(|(p, r)| self.registrar(r, &p.nome(), &p.original, None, true))
+            .map(|(p, r)| {
+                let (pedido, de_fora) = (p.guardado(&self.registro), self.de_fora(p));
+                self.registrar(r, &p.nome(), &pedido, de_fora, true)
+            })
             .collect())
+    }
+
+    /// Quem de fora um plano chama, com os parâmetros de cada um.
+    fn de_fora(&self, plano: &Plano) -> Fora {
+        let l = plano.operacoes.iter().filter_map(|o| {
+            let p = self.registro.oferta(Tipo::Operacao, &o.op).ok()?;
+            Some(p.assinatura(&o.parametros))
+        });
+        Fora {
+            plugin: None,
+            plugins: l.collect(),
+        }
+    }
+
+    /// Aplica sem ficar com o resultado: quem chama olha a figura e decide. A tentativa vai
+    /// para o histórico como ensaio.
+    pub fn tentar(&mut self, plano: &Plano) -> Result<Resultado, String> {
+        let l = self.ensaiar(std::slice::from_ref(plano))?;
+        l.into_iter().next().ok_or("nenhum ensaio")?
+    }
+
+    /// Fica com um ensaio que passou, como mais um passo.
+    pub fn ficar(&mut self, r: Resultado, plano: &Plano) -> Result<Resultado, String> {
+        self.aceitar(r, &plano.descricao, plano.config.as_ref())
     }
 
     /// Anota a tentativa, tenha dado certo ou não.
@@ -368,7 +463,7 @@ impl Sessao {
         r: Result<Resultado, String>,
         nome: &str,
         pedido: &Value,
-        plugin: Option<Value>,
+        fora: Fora,
         ensaio: bool,
     ) -> Result<Resultado, String> {
         let numero = self.trabalho.tentativas().map(|t| t.numero).max();
@@ -387,7 +482,8 @@ impl Sessao {
             numero,
             base: self.trabalho.estado.atual.clone(),
             pedido: pedido.clone(),
-            plugin,
+            plugin: fora.plugin,
+            plugins: fora.plugins,
             ensaio,
             resultado,
             motivos,
@@ -454,6 +550,67 @@ impl Sessao {
         }
         self.carregar()?;
         Ok(self.lugar())
+    }
+
+    /// Um ponto para voltar com [`Sessao::voltar_a`].
+    pub fn marcar(&self) -> Marca {
+        let passos = self.passos().len();
+        // Sem rascunho no disco, só a memória tem a figura daquele ponto.
+        let so_aqui = passos > 0 && !self.salvar_sempre;
+        Marca {
+            passos,
+            cena: so_aqui.then(|| self.cena.clone()),
+        }
+    }
+
+    /// Volta ao ponto marcado e esquece os passos dados depois dele.
+    pub fn voltar_a(&mut self, marca: Marca) -> Result<(), String> {
+        let Marca {
+            passos: marca,
+            cena,
+        } = marca;
+        if self.passos().len() <= marca {
+            return Ok(());
+        }
+        let mut r = self.trabalho.estado.rascunho.clone().unwrap_or_default();
+        r.passos.truncate(marca);
+        r.feitos = marca;
+        if marca == 0 {
+            self.trabalho.apagar_rascunho()?;
+        } else {
+            self.trabalho.estado.rascunho = Some(r);
+            self.trabalho.guardar_estado()?;
+        }
+        if let Some(c) = cena {
+            self.cena = c;
+            return Ok(());
+        }
+        self.carregar()
+    }
+
+    /// O que uma figura nova mudou fora de uma área, em palavras. `folga` é o quanto a
+    /// superfície da área pode ter andado.
+    pub fn mudou_fora(&self, nova: &Cena, zona: &Zona, folga: f64) -> Result<Vec<String>, String> {
+        let c = self.contexto()?;
+        let posta = self.cena.toda_no_lugar();
+        let achada = c.guia.achar(zona, &[], &posta)?;
+        let mut alcance = (achada.zona).achar(&posta, &c.guia.regioes, MARGEM)?;
+        alcance.dar_folga(folga);
+        let regras = Regras {
+            zona: &alcance,
+            travas: &BTreeMap::new(),
+            altera: &[
+                Dado::Forma,
+                Dado::Triangulos,
+                Dado::Cor,
+                Dado::Pecas,
+                Dado::Arranjo,
+                Dado::Abertura,
+            ],
+            mudanca_max_mm: f64::INFINITY,
+            parede_min_mm: None,
+        };
+        Ok(conferir_copias(&posta, &nova.toda_no_lugar(), &regras, &Copias::new()).motivos)
     }
 
     pub fn refazer(&mut self) -> Result<String, String> {

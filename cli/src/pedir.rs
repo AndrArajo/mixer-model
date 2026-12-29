@@ -1,0 +1,352 @@
+//! Comando `pedir`: o nível de cima, com um verbo, a área e os números. O que falta vem do
+//! perfil, e o que não dá para fazer volta com o que dá.
+
+use crate::{
+    figura::{analise_autorizada, guardar_analise},
+    opcoes::Opcoes,
+    plugin::autorizacao,
+    problemas::contar,
+    saida::Falha,
+    trabalho::{abrir, curto, json_de, mudou, uso},
+};
+use motor::{
+    analise::Relatorio,
+    camadas::Config,
+    exame::Exame,
+    guia::Guia,
+    imprimir::diagnosticar,
+    pedir::{Atendente, Atendido},
+    plugin::Autorizacao,
+    problemas::Lista,
+    sessao::Sessao,
+    trabalho::Trabalho,
+    verbos::{COM, Recusa, Verbo},
+};
+use serde_json::{Map, Value, json};
+use std::path::PathBuf;
+
+/// Tudo o que é preciso para medir a versão de onde um pedido parte.
+pub struct Partida {
+    pasta: PathBuf,
+    arquivo: String,
+    versao: String,
+    perfil: String,
+    config: Config,
+    guia: Guia,
+    autorizado: Autorizacao,
+}
+
+impl Partida {
+    pub fn de(
+        t: &Trabalho,
+        versao: &str,
+        perfil: Option<&str>,
+        autorizado: Autorizacao,
+    ) -> Result<Self, String> {
+        Ok(Self {
+            pasta: t.pasta.clone(),
+            arquivo: t.arquivo(versao)?.to_string_lossy().into(),
+            versao: versao.into(),
+            perfil: perfil.unwrap_or(&t.ficha.perfil).into(),
+            config: t.config.clone(),
+            guia: t.guia()?,
+            autorizado,
+        })
+    }
+
+    /// A análise da versão e a lista dela, com os códigos que o trabalho já deu.
+    pub fn lista(&self) -> Result<(Relatorio, Lista), String> {
+        let (perfil, config) = (&self.perfil, &self.config);
+        let r = analise_autorizada(&self.arquivo, perfil, config, self.autorizado)?.relatorio;
+        let achados = diagnosticar(&r, &config.perfil(perfil)?, usize::MAX);
+        let l = Lista::ler(&self.pasta)?.seguinte(&self.versao, perfil, achados);
+        l.gravar(&self.pasta)?;
+        Ok((r, l))
+    }
+
+    /// Atende o pedido na figura da sessão, sem gravar versão.
+    pub fn atender(
+        &self,
+        s: &mut Sessao,
+        pedido: &Value,
+        simular: bool,
+    ) -> Result<Atendido, String> {
+        let exame = Exame {
+            config: &self.config,
+            perfil: &self.perfil,
+            guia: &self.guia,
+            pasta: &self.pasta,
+            autorizado: self.autorizado,
+        };
+        let a = Atendente {
+            medidor: &exame,
+            antes: &|| self.lista(),
+            simular,
+        };
+        a.atender(s, pedido)
+    }
+
+    /// Grava a versão e, se o pedido já a mediu, guarda a conta. Diz onde ficou.
+    pub fn gravar(
+        &self,
+        s: &mut Sessao,
+        rotulo: Option<&str>,
+        medida: Option<&(Relatorio, Lista)>,
+    ) -> Result<String, String> {
+        let nova = s.gravar(rotulo)?;
+        let arquivo = s.trabalho.arquivo(&nova)?;
+        if let Some((r, l)) = medida {
+            guardar_analise(&arquivo.to_string_lossy(), &self.perfil, &self.config, r)?;
+            let l = Lista {
+                versao: nova.clone(),
+                ..l.clone()
+            };
+            l.gravar(&s.trabalho.pasta)?;
+        }
+        Ok(format!(
+            "{} → {nova}, em {}",
+            self.versao,
+            arquivo.display()
+        ))
+    }
+}
+
+const USO: &str = "pedir NOME VERBO [\"ÁREA\"] [campo=valor]... [--simular] [--rotulo R] \
+                   [--autorizar fora,dinheiro]\n     \
+                   mixer pedir NOME '{\"pedido\": \"engrossar\", \"em\": \"indicador direito\", \
+                   \"ate\": 1.6}' | PEDIDO.json\n     mixer ref VERBO   mostra os campos de cada um";
+
+/// Junta o que veio solto num pedido: o verbo, a área e os campos.
+fn ler(palavras: &[&str], verbo: impl Fn(&str) -> Result<Verbo, String>) -> Result<Value, String> {
+    let [nome, resto @ ..] = palavras else {
+        return uso(USO);
+    };
+    let json = nome.starts_with('{') || nome.ends_with(".json");
+    if json && resto.is_empty() {
+        return json_de(nome);
+    }
+    let campos = &verbo(nome)?.parametros["properties"];
+    let mut o = Map::new();
+    let mut soltos = Vec::new();
+    for p in resto {
+        let campo = p.split_once('=').filter(|(k, _)| {
+            let letra = |c: char| c.is_ascii_lowercase() || c == '_' || c.is_ascii_digit();
+            !k.is_empty() && k.chars().all(letra)
+        });
+        match campo {
+            Some((k, v)) => {
+                if o.insert(k.into(), valor(v)?).is_some() {
+                    return Err(format!("{k} está duas vezes"));
+                }
+            }
+            None => soltos.push(*p),
+        }
+    }
+    // O que não tem nome é a área ou, em quem não tem área, a lista de códigos ou de peças.
+    if !soltos.is_empty() {
+        let lista = ["quais", "pecas"]
+            .into_iter()
+            .find(|k| !campos[*k].is_null());
+        let (k, v) = match lista {
+            _ if !campos["em"].is_null() => match soltos[..] {
+                [um] => ("em", valor(um)?),
+                _ => {
+                    return Err(format!(
+                        "não entendi {:?}: a área vai entre aspas, e o resto é campo=valor",
+                        soltos[1]
+                    ));
+                }
+            },
+            Some(k) => (k, json!(soltos.join(","))),
+            None => return Err(format!("não entendi {:?}: use campo=valor", soltos[0])),
+        };
+        if o.insert(k.into(), v).is_some() {
+            return Err(format!("{k} está duas vezes"));
+        }
+    }
+    o.insert("pedido".into(), json!(nome));
+    Ok(Value::Object(o))
+}
+
+/// Área em JSON continua JSON; o resto é texto, e o verbo sabe o que ele é.
+fn valor(t: &str) -> Result<Value, String> {
+    if t.trim_start().starts_with('{') {
+        return json_de(t);
+    }
+    Ok(json!(t))
+}
+
+/// "não fiz" e o que dá para fazer.
+fn recusado(r: &Recusa, ficou: &str) -> String {
+    const CABEM: usize = 5;
+    let mut l = vec![format!("não fiz: {}", curto(&r.motivo, 400))];
+    if !r.saidas.is_empty() {
+        l.push("opções:".into());
+        l.extend(
+            r.saidas
+                .iter()
+                .take(CABEM)
+                .map(|s| format!("  - {}", curto(s, 200))),
+        );
+    }
+    l.push(format!("a figura continua como estava: {ficou}"));
+    l.join("\n")
+}
+
+/// Até 8 linhas: o que valeu, o que mudou, a montagem e o que sobrou.
+fn contado(a: &Atendido, alvo: &str) -> Vec<String> {
+    const PASSOS: usize = 2;
+    let mut l = Vec::new();
+    if !a.valores.is_empty() {
+        l.push(curto(
+            &format!("{}: {}", a.nome, a.valores.join(" · ")),
+            400,
+        ));
+    }
+    if let Some(c) = &a.conserto {
+        l.extend(contar(c, alvo).into_iter().take(6));
+        return l;
+    }
+    let feitos: Vec<_> = a.passos.iter().flat_map(|r| &r.medidas).collect();
+    l.extend(
+        feitos
+            .iter()
+            .take(PASSOS)
+            .map(|(op, c)| format!("{op}: {}", mudou(c))),
+    );
+    if feitos.len() > PASSOS {
+        l.push(format!("e mais {} operação(ões)", feitos.len() - PASSOS));
+    }
+    let avisos: Vec<&str> = a
+        .passos
+        .iter()
+        .flat_map(|r| &r.avisos)
+        .map(String::as_str)
+        .collect();
+    if !avisos.is_empty() {
+        l.push(format!("aviso: {}", curto(&avisos.join("; "), 250)));
+    }
+    if let Some(c) = &a.conjunto {
+        l.push(format!("montagem: {}", c.em_texto()));
+    }
+    if !a.riscos.is_empty() {
+        l.push(format!("risco: {}", curto(&a.riscos.join("; "), 300)));
+    }
+    if !a.alternativas.is_empty() {
+        l.push(format!(
+            "alternativas: {}",
+            curto(&a.alternativas.join("; "), 300)
+        ));
+    }
+    l
+}
+
+/// Onde dá para cortar.
+fn cortes(a: &Atendido, alvo: &str) -> String {
+    let Some(p) = a.cortes.first() else {
+        return "não achei corte que valha a pena: nenhuma parte do mapa tem cor, material ou \
+                balanço que peça outra peça, com uma borda que dê para cortar. Para cortar assim \
+                mesmo, diga a área"
+            .into();
+    };
+    let mut l = vec![format!(
+        "{} corte(s) que valem a pena, os melhores antes:",
+        a.cortes.len()
+    )];
+    l.extend(a.cortes.iter().map(|c| curto(&c.em_texto(), 220)));
+    let peca = format!("{} peca={}", json!(p.area), p.peca);
+    l.push(format!(
+        "nada foi cortado. Para cortar: pedir {alvo} separar {peca}"
+    ));
+    l.join("\n")
+}
+
+/// Atende um pedido na sessão e diz o que deu, sem gravar. `Err` também é resposta.
+pub fn na_sessao(s: &mut Sessao, palavras: &[&str]) -> Result<String, String> {
+    let (simular, palavras): (Vec<&str>, Vec<&str>) =
+        palavras.iter().partition(|p| **p == "--simular");
+    let pedido = ler(&palavras, |n| s.registro.verbo(n))?;
+    let versao = s.trabalho.estado.atual.clone();
+    let p = Partida::de(&s.trabalho, &versao, None, s.autorizado)?;
+    let a = p.atender(s, &pedido, !simular.is_empty())?;
+    if let Some(r) = &a.recusa {
+        return Err(recusado(r, &s.lugar()));
+    }
+    let nome = s.trabalho.ficha.nome.clone();
+    if !a.cortes.is_empty() || pedido["em"].is_null() && a.passos.is_empty() && a.conserto.is_none()
+    {
+        return Ok(cortes(&a, &nome));
+    }
+    let mut l = contado(&a, &nome);
+    l.push(s.lugar());
+    Ok(l.join("\n"))
+}
+
+pub fn pedir(args: &[&str]) -> Result<String, Falha> {
+    let o = Opcoes::ler(args, &["rotulo", "autorizar"], &["simular"])?;
+    let [alvo, palavras @ ..] = &o.livres[..] else {
+        return uso(USO);
+    };
+    if palavras.is_empty() {
+        return uso(USO);
+    }
+    let t = abrir(alvo)?;
+    let versao = t.estado.atual.clone();
+    let p = Partida::de(&t, &versao, None, autorizacao(o.valor("autorizar"))?)?;
+    let mut s = Sessao::abrir(t)?;
+    s.autorizado = p.autorizado;
+    let pedido = ler(palavras, |n| s.registro.verbo(n))?;
+    let simular = o.tem("simular");
+    let a = p.atender(&mut s, &pedido, simular)?;
+    if let Some(r) = &a.recusa {
+        return Err(Falha::Nao(recusado(r, &versao)));
+    }
+    if a.passos.is_empty() && a.conserto.is_none() {
+        return Ok(cortes(&a, alvo));
+    }
+    let mut l = contado(&a, alvo);
+    l.push(if a.passos.is_empty() {
+        format!("nada mudou, segue a {versao}")
+    } else if simular {
+        format!("só simulei: nenhuma versão criada, segue a {versao}")
+    } else {
+        p.gravar(&mut s, o.valor("rotulo"), a.medida.as_ref())?
+    });
+    Ok(l.join("\n"))
+}
+
+/// O pedido `consertar` com os códigos soltos e, se vier, `com=NOME`.
+pub fn conserto(palavras: &[&str]) -> Value {
+    let (com, quais): (Vec<&str>, Vec<&str>) = palavras.iter().partition(|p| p.starts_with("com="));
+    let mut v = json!({"pedido": "consertar", "quais": quais});
+    if let Some(c) = com.last() {
+        v[COM] = json!(&c[4..]);
+    }
+    v
+}
+
+/// As palavras de uma linha da sessão, com o que está entre aspas junto.
+pub fn palavras(linha: &str) -> Vec<String> {
+    let (mut l, mut atual, mut aspas) = (Vec::new(), String::new(), None);
+    let mut tem = false;
+    for c in linha.chars() {
+        match aspas {
+            Some(a) if c == a => aspas = None,
+            Some(_) => atual.push(c),
+            None if c == '"' && !atual.starts_with('{') || c == '\'' => {
+                (aspas, tem) = (Some(c), true)
+            }
+            None if c.is_whitespace() && !atual.starts_with('{') => {
+                if tem || !atual.is_empty() {
+                    l.push(std::mem::take(&mut atual));
+                }
+                tem = false;
+            }
+            None => atual.push(c),
+        }
+    }
+    if tem || !atual.is_empty() {
+        l.push(atual.trim_end().into());
+    }
+    l
+}

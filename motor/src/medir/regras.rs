@@ -103,6 +103,19 @@ pub fn medida(nome: &str) -> Result<&'static Medida, String> {
     })
 }
 
+/// Em que unidade a medida está, pelo fim do nome. Vazio quando é contagem.
+pub fn unidade(medida: &str) -> &'static str {
+    let l = [
+        ("_mm2", "mm²"),
+        ("_mm3", "mm³"),
+        ("_mm", "mm"),
+        ("_pct", "%"),
+        ("_g", "g"),
+    ];
+    let certa = l.iter().find(|x| medida.ends_with(x.0));
+    certa.map_or("", |x| x.1)
+}
+
 /// Uma regra aplicada numa peça.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Avaliada {

@@ -10,8 +10,11 @@ mod julgar;
 mod medir;
 mod opcoes;
 mod pecas;
+mod pedir;
 mod plugin;
+mod problemas;
 mod saber;
+mod saida;
 mod selecionar;
 mod trabalho;
 mod ver;
@@ -21,6 +24,7 @@ use motor::{
     arquivos::{self, Cima, Leitura},
     caso,
 };
+use saida::{Falha, Saida};
 use std::{
     collections::BTreeSet,
     env,
@@ -32,7 +36,7 @@ use std::{
     time::Instant,
 };
 
-type Faz = fn(&[&str], Option<Cima>) -> Result<String, String>;
+type Faz = fn(&[&str], Option<Cima>) -> Saida;
 
 /// Um comando. A ajuda e o `mapa` saem desta tabela.
 pub struct Comando {
@@ -50,7 +54,10 @@ macro_rules! comandos {
             nome: primeira($uso),
             uso: $uso,
             para: $para,
-            faz: $faz,
+            faz: |a, cima| {
+                let faz: fn(&[&str], Option<Cima>) -> Result<_, _> = $faz;
+                faz(a, cima).into()
+            },
         },)*)*]
     };
 }
@@ -66,6 +73,11 @@ const fn primeira(uso: &'static str) -> &'static str {
 }
 
 pub const COMANDOS: &[Comando] = comandos! {
+    "pedidos" {
+        "pedir NOME VERBO \"ÁREA\" [campo=valor] [--simular]", "um pedido simples: consertar, separar, unir, engrossar, alisar, mover, encaixar ou preparar", |a, _| pedir::pedir(a);
+        "problemas NOME [P7]", "o que está errado, onde, por quê e o que resolve, com um código para cada", |a, _| problemas::problemas(a);
+        "consertar NOME P1 P3 | seguros [com=PLUGIN] [--simular]", "conserta, mede de novo e repete até sobrar só o que você decide", |a, _| problemas::consertar(a);
+    }
     "versões" {
         "novo ENTRADA --nome NOME [--altura MM]", "começa um trabalho", trabalho::novo;
         "corrigir NOME PLANO.json | --op JSON", "aplica, confere e grava a versão; --mao traz mudança feita fora", |a, _| trabalho::corrigir(a);
@@ -92,8 +104,8 @@ pub const COMANDOS: &[Comando] = comandos! {
     }
     "saber" {
         "config [TRECHO] [--trabalho NOME] | conferir", "cada número de impressão que vale e de onde veio", |a, _| config::config(a);
-        "ref [OPERAÇÃO]", "manual das operações", |a, _| saber::referencia(a);
-        "decidir \"problema\"", "qual operação serve", |a, _| saber::decidir(a);
+        "ref [PEDIDO | OPERAÇÃO]", "manual dos pedidos e das operações", |a, _| saber::referencia(a);
+        "decidir \"problema\"", "qual pedido ou operação serve", |a, _| saber::decidir(a);
         "mapa [TRECHO]", "o que existe no motor", |a, _| saber::mapa(a);
         "ver ARQUIVO.json [CAMINHO]", "um pedaço de um JSON", |a, _| saber::ver(a);
         "diario NOME [TÍTULO TEXTO]", "anotações do trabalho", |a, _| saber::diario(a);
@@ -133,11 +145,9 @@ pub const COMANDOS: &[Comando] = comandos! {
         "logo IMAGEM.png --largura MM [--saida ARQ]", "refaz o traço do logo na largura que o bico consegue", |a, _| pecas::logo(a);
         "primeira ARQUIVO SAIDA.png", "imagem da primeira camada: o que fica aberto e o que o brim tapa", |a, _| pecas::primeira(a);
     }
-    "imagem" {
+    "imagem e arquivos" {
         "render ARQUIVO SAIDA.png [opções]", "imagem da figura; sozinho mostra as opções", |a, _| ver::render(a);
         "montar SAIDA.png IMAGEM IMAGEM...", "junta imagens numa só", |a, _| ver::montar(a);
-    }
-    "arquivos" {
         "importar ENTRADA SAIDA [--cima y|z]", "lê .mixer .stl .obj .glb .ply; grava esses e .3mf", |a, cima| match *a {
             [e, s] => importar(Path::new(e), Path::new(s), cima),
             _ => trabalho::uso("importar ENTRADA SAIDA [--cima y|z]"),
@@ -177,38 +187,39 @@ const PECAS_NA_TELA: usize = 7;
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let args = match config::separar(&args) {
-        Ok(a) => a,
-        Err(e) => {
-            eprintln!("erro: {e}");
-            return ExitCode::FAILURE;
-        }
+    // Só os pedidos já separam o erro de uso da recusa. O resto muda junto, na 8.44.
+    let pedido = |c: &&Comando| c.grupo == "pedidos" && args.contains(&c.nome);
+    let errou = |e: String| match COMANDOS.iter().find(pedido) {
+        Some(_) => Saida::from(Err::<String, _>(Falha::Erro(e))),
+        None => Err::<String, String>(e).into(),
     };
-    let (args, cima) = match args[..] {
-        [ref antes @ .., "--cima", "y"] => (antes, Some(Cima::Y)),
-        [ref antes @ .., "--cima", "z"] => (antes, Some(Cima::Z)),
-        _ => (&args[..], None),
+    let s = match config::separar(&args) {
+        Ok(a) => rodar(&a),
+        Err(e) => errou(e),
     };
-    let r = match *args {
+    if s.erro {
+        eprintln!("erro: {}", s.texto);
+    } else if !s.texto.is_empty() {
+        println!("{}", s.texto);
+    }
+    ExitCode::from(s.codigo)
+}
+
+fn rodar(args: &[&str]) -> Saida {
+    let (args, cima) = match args {
+        [antes @ .., "--cima", "y"] => (antes, Some(Cima::Y)),
+        [antes @ .., "--cima", "z"] => (antes, Some(Cima::Z)),
+        _ => (args, None),
+    };
+    let r: Result<String, String> = match *args {
         ["--version"] => Ok(format!("mixer {}", env!("CARGO_PKG_VERSION"))),
         [] | ["--help"] => Ok(ajuda()),
         [nome, ref resto @ ..] => match COMANDOS.iter().find(|c| c.nome == nome) {
-            Some(c) => (c.faz)(resto, cima),
+            Some(c) => return (c.faz)(resto, cima),
             None => Err(format!("não conheço esse comando\n{}", ajuda())),
         },
     };
-    match r {
-        Ok(texto) => {
-            if !texto.is_empty() {
-                println!("{texto}");
-            }
-            ExitCode::SUCCESS
-        }
-        Err(erro) => {
-            eprintln!("erro: {erro}");
-            ExitCode::FAILURE
-        }
-    }
+    r.into()
 }
 
 fn importar(entrada: &Path, saida: &Path, cima: Option<Cima>) -> Result<String, String> {

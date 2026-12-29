@@ -16,8 +16,11 @@ Gerado por `./dev mapa`; não edite à mão. Ache aqui o arquivo, procure o nome
 - `medir.rs`: Comandos que respondem com números. Comandos: `analisar`, `pre-analisar`, `regiao`, `rugosidade`, `frestas`, `secao`, `degrau`.
 - `opcoes.rs`: Separa o que veio na linha de comando.
 - `pecas.rs`: Comandos das peças que se encaixam: a folga entre elas, a montagem, os cortadores, o cupom de teste, a zona livre, o logo, a primeira camada e o diagnóstico de impressão. Comandos: `pecas-conferir`, `montagem`, `pecas-campo`, `cupom`, `livre`, `imprimir`, `logo`, `primeira`.
+- `pedir.rs`: Comando `pedir`: o nível de cima, com um verbo, a área e os números. Comandos: `pedir`.
 - `plugin.rs`: Comandos `insumos` e `plugin`. Comandos: `insumos`, `plugin`.
+- `problemas.rs`: Comandos `problemas` e `consertar`: a lista do que está errado, com um código para cada coisa, e o conserto que mede de novo e repete. Comandos: `problemas`, `consertar`.
 - `saber.rs`: Comandos que só respondem ou anotam: `ver`, `diario`, `historico`, `decidir`, `ref` e `mapa`. Comandos: `ref`, `decidir`, `mapa`, `ver`, `diario`, `historico`.
+- `saida.rs`: Como um comando termina: o que ele diz e o código de saída.
 - `selecionar.rs`: Comando `selecionar`: escolher vértices, arestas ou faces à mão e guardar o grupo. Comandos: `selecionar`.
 - `trabalho.rs`: Comandos que criam, mudam e entregam versões. Comandos: `novo`, `corrigir`, `ensaiar`, `sessao`, `desfazer`, `refazer`, `versoes`, `estado`, `descartar`, `travar`, `aceitar-zona`, `medida`.
 - `ver.rs`: Comandos de imagem: `render`, `montar`, `ponto` e `regua`. Comandos: `ponto`, `regua`, `render`, `montar`.
@@ -69,6 +72,8 @@ O que se muda de fora sem mexer no motor: impressora, material, encaixes e regra
 A porta para programas de fora, que recebem insumos e só propõem.
 
 - `esforco.rs`: O pacote `fisica` dos insumos, o que o pedido prende, empurra ou derruba, e a resposta com um valor por vértice.
+- `examinador.rs`: Detector e validador: programas de fora que olham a figura inteira e dizem o que está errado.
+- `ficha.rs`: A ficha de um plug-in: quem ele é, o que oferece, o que recebe e o que pode mudar.
 - `insumos.rs`: Insumos: a área escolhida num pacote que qualquer programa consegue usar, e o encaixe para trazer o resultado de volta ao lugar.
 - `plugin.rs`: Plug-ins: programas à parte, em qualquer linguagem.
 
@@ -126,11 +131,14 @@ O que se mede numa figura: defeitos, impressão e superfície.
 Peças que se encaixam: a folga entre elas, o caminho da montagem, o que nada pode invadir, os cortadores, o cupom de teste e o logo.
 
 - `caminho.rs`: A montagem em movimento: a peça sai pelo caminho do encaixe, em linha reta, e a conta diz onde ela bate.
+- `conjunto.rs`: A conferência de duas peças que acabaram de ser separadas ou encaixadas: fechadas, com o mesmo volume somado, com a folga pedida e com caminho para montar.
 - `cortador.rs`: Os cortadores que dividem a figura em peças: cada ponto do espaço fica com a área que está mais perto dele, e a fronteira vira um sólido fechado.
+- `corte.rs`: O corte que separa uma área do resto da figura: por que plano ele passa, se a emenda aparece de frente, que espessura há ali e onde cabem os pinos.
 - `cupom.rs`: O cupom de teste: só a fatia do encaixe, com uma folga em cada furo e o número dela em relevo, para imprimir em minutos e descobrir qual serve.
 - `entre.rs`: A folga entre duas peças: a menor e a típica, por lado, onde elas se encostam, o vão no contato, o volume que dividem e o que ficou solto no meio.
 - `livre.rs`: Zona livre: um espaço em que nada entra, ou uma distância que nada passa, como "o cabelo fica a 0,5 mm do óculos".
 - `logo.rs`: Logo a partir de uma imagem: acha o eixo do traço e refaz tudo com a largura que o bico consegue, o que salva imagem pequena.
+- `propor.rs`: Onde vale a pena cortar a figura para imprimir: cada parte do mapa que tem motivo para ser outra peça, com o contato, a espessura e se a emenda aparece.
 
 ## `motor/src/operacoes`
 
@@ -143,6 +151,7 @@ As operações do motor, cada uma com o seu contrato.
 - `criar.rs`: Peça nova a partir de uma forma pronta. Operações: `criar`.
 - `deformar.rs`: Os modificadores de forma: espelho, repetição, subdivisão lisa, imagem em relevo, projeção, gaiola, dobrar, torcer, afunilar e seguir curva. Operações: `espelho`, `repetir`, `subdividir_liso`, `deslocar_por_imagem`, `projetar`, `gaiola`, `torcer`, `afunilar`, `dobrar`, `seguir_curva`.
 - `desencostar.rs`: Superfícies que se tocam na mesma aresta. Operações: `desencostar`.
+- `destacar.rs`: Tirar uma área da figura e fazer dela outra peça, com tampa dos dois lados. Operações: `destacar`.
 - `encaixar.rs`: O encaixe entre peças: pinos soltos ou fixos com o furo deles, face de contato refeita e superfície assentada depois do corte. Operações: `pinos`, `refazer_face_npz`, `assentar_superficie_npz`.
 - `entrada.rs`: O que vem calculado de fora: posições novas, malha nova, casca nova, a escultura feita no Blender e peça de outro arquivo. Operações: `aplicar_posicoes`, `mover_vertices_npz`, `transferir_posicoes_escala`, `substituir_malha_npz`, `inserir_casca_npz`, `apagar_faces_pontos`, `aplicar_escultura`, `trazer`.
 - `escalar.rs`: Aumenta ou diminui a figura, uma peça ou uma área. Operações: `escalar`.
@@ -171,17 +180,22 @@ O pedido, do JSON à conferência do que mudou.
 - `contrato.rs`: O contrato: cada operação declara nome, parâmetros, limites, o que altera e o que exige.
 - `esquema.rs`: Confere um JSON contra o esquema publicado pelo contrato e explica o esquema em português.
 - `plano.rs`: O plano: um pedido em JSON, no mesmo formato do projeto antigo.
+- `verbos.rs`: Os pedidos simples, o nível de cima: "engrossar o indicador até 1,6 mm".
 
 ## `motor/src/versoes`
 
 O trabalho de uma figura: sessão, versões, critério, medidas e entrega.
 
 - `biblioteca.rs`: Peças prontas para usar em qualquer trabalho: bases, pinos e acessórios.
+- `consertar.rs`: Consertar problemas da lista, medir de novo e repetir.
 - `cuidados.rs`: O que não pode ser ligado nem mudado no fatiador, em até cinco linhas: vai ao lado do arquivo entregue, para quem imprime não desfazer sem querer o que a peça precisa.
 - `data.rs`: Data e hora em texto, sem biblioteca.
+- `exame.rs`: O exame de uma figura: a análise com as regras de quem configurou, o que os plug-ins escolhidos por ele acham, e a lista de problemas que sai disso.
 - `exportar.rs`: Entrega: grava os arquivos de impressão, com cada peça deitada na mesa dela, e confere o que foi gravado.
 - `imprimir.rs`: O diagnóstico de impressão por área: o que está errado, onde e o conserto de cada coisa, num plano que só mexe onde precisa.
 - `medida.rs`: Medida com origem: de onde veio o número e se alguém confirmou.
+- `pedir.rs`: Atender um pedido simples do começo ao fim: montar o plano, ensaiar, conferir o encaixe, consertar e, quando não dá, dizer por quê e o que dá.
+- `problemas.rs`: A lista de problemas de um trabalho.
 - `revisao.rs`: O critério de um trabalho: o que uma versão precisa cumprir além de não quebrar.
 - `sessao.rs`: A sessão: o modelo fica na memória e recebe um pedido atrás do outro.
 - `trabalho.rs`: Um trabalho: uma figura, as versões dela e tudo que já se tentou.
@@ -189,8 +203,8 @@ O trabalho de uma figura: sessão, versões, critério, medidas e entrega.
 ## Testes
 
 - `testes`: cobertura, comum, empacotar, entregas, fases, mapa, rapido, teste_mapa, tudo, um_por_processo
-- `testes/motor`: alisar, amostras, arquivos, arrumar, biblioteca_externa, blender, boneco, busca, camada, camadas, caminho, caso, conferencia, contrato, cor, cortador, corte, criar, cruzar, cuidados, cupom, defeitos, deformar, desencostar, entrada, entre, entrega, esforco, etiquetas, fisica, formas, frase, furos, guia, imagem, imprimir, insumos, lado, livre, logo, main, malha, mapa, medidas, mover, na_sessao, obra, oficina, parede, partes, pecas, pele, pilha, pintura, plano, plugin, poligono, presos, primeira, recibo, recorte, refazer, regras, repartir, selecao, sessao, solidos, superficie, tamanho, terreno, vao, versoes, volume
-- `testes/cli`: area, comando, config, entrega, fechar, figura, julgar, medir, mod, opcoes, pecas, plugin, principal, saber, selecionar, trabalho, ver
+- `testes/motor`: alisar, amostras, arquivos, arrumar, biblioteca_externa, blender, boneco, busca, camada, camadas, caminho, caso, conferencia, consertar, contrato, cor, cortador, corte, criar, cruzar, cuidados, cupom, defeitos, deformar, desencostar, destacar, entrada, entre, entrega, esforco, etiquetas, examinador, ficha, fisica, formas, frase, furos, guia, imagem, imprimir, insumos, lado, livre, logo, main, malha, mapa, medidas, mover, na_sessao, obra, oficina, parede, partes, pecas, pedir, pele, pilha, pintura, plano, plugin, poligono, presos, primeira, problemas, recibo, recorte, refazer, regras, repartir, selecao, sessao, solidos, superficie, tamanho, terreno, vao, verbos, versoes, volume
+- `testes/cli`: area, comando, config, entrega, fechar, figura, julgar, medir, mod, opcoes, pecas, pedir, plugin, principal, problemas, saber, saida, selecionar, trabalho, ver
 - `testes/conversor`: teste_converter, teste_referencia
 - `testes/plugins`: teste_inflar, teste_tombar
-- `motor/tests`: casos_reais, edicao_real, fio_real, lista_de_areas, medidas_reais, pecas_reais, solidos_reais
+- `motor/tests`: casos_reais, edicao_real, fio_real, lista_de_areas, medidas_reais, pecas_reais, pedidos_reais, solidos_reais

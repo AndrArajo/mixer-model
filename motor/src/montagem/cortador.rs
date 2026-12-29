@@ -240,7 +240,9 @@ pub fn cortadores(
         // mesma distância, a diferença entre elas não diz quantos mm há até lá.
         let fronteira = Arvore::nova(&meio);
         for &(nome, desvio) in nomes {
-            let f = |p: DVec3| d(&fronteira, p).copysign(lado(p)) + desvio;
+            // O lado sai da própria fronteira, que é pequena: as áreas são a figura inteira.
+            let sinal = |p: DVec3| if fronteira.dentro(p) { 1.0 } else { -1.0 };
+            let f = |p: DVec3| d(&fronteira, p) * sinal(p) + desvio;
             let m = if desvio == 0.0 {
                 meio.clone()
             } else {

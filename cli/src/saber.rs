@@ -3,15 +3,15 @@
 
 use crate::{
     COMANDOS,
+    config::ativa,
     opcoes::Opcoes,
-    plugin::PLUGINS,
     trabalho::{TRABALHOS, curto, json_de, olhar, separar, uso},
 };
 use motor::{
     contrato::{Contrato, Registro},
     data::agora,
-    plugin,
     trabalho::{Fim, Trabalho},
+    verbos::Verbo,
 };
 use serde_json::{Value, json};
 use std::{
@@ -153,9 +153,9 @@ fn palavras(t: &str) -> Vec<String> {
         .collect()
 }
 
-/// Quantas palavras do pedido aparecem no contrato, pelo começo delas.
-fn combina(pedido: &[String], c: &Contrato) -> usize {
-    let texto = format!("{} {} {}", c.nome, c.descricao, c.serve_para.join(" "));
+/// Quantas palavras do pedido aparecem no que a operação ou o verbo diz, pelo começo delas.
+fn combina(pedido: &[String], nome: &str, descricao: &str, serve_para: &[String]) -> usize {
+    let texto = format!("{nome} {descricao} {}", serve_para.join(" "));
     let dele = palavras(&texto);
     let radical = |p: &str| p.chars().take(5).collect::<String>();
     pedido
@@ -196,46 +196,76 @@ pub fn decidir_em(args: &[&str], raiz: &Path) -> Result<String, String> {
         return uso("decidir \"o que está errado ou o que você quer\"");
     }
     let pedido = palavras(&args.join(" "));
-    let registro = Registro::default();
+    let registro = Registro::de(&ativa()?);
     let mut l: Vec<(usize, &Contrato)> = registro
         .contratos()
-        .map(|c| (combina(&pedido, c), c))
+        .map(|c| (combina(&pedido, &c.nome, &c.descricao, &c.serve_para), c))
         .filter(|c| c.0 > 0)
         .collect();
     // O registro já vem em ordem de nome, e a ordenação a mantém no empate.
     l.sort_by_key(|c| std::cmp::Reverse(c.0));
-    if l.is_empty() {
+    // O pedido simples vem antes: só se desce para a operação quando ele não serve.
+    let mut verbos: Vec<(usize, Verbo)> = registro
+        .verbos()
+        .into_iter()
+        .map(|v| (combina(&pedido, &v.nome, &v.descricao, &v.serve_para), v))
+        .filter(|v| v.0 > 0)
+        .collect();
+    verbos.sort_by_key(|v| std::cmp::Reverse(v.0));
+    if l.is_empty() && verbos.is_empty() {
         let nomes: Vec<&str> = registro.contratos().map(|c| c.nome.as_str()).collect();
         return Err(format!(
             "nenhuma operação do motor diz que resolve isso. Existem: {}",
             nomes.join(", ")
         ));
     }
+    const VERBOS: usize = 3;
+    let verbos = verbos.iter().take(VERBOS);
+    let verbos = verbos.map(|(_, v)| format!("pedir NOME {} · {}", v.exemplo, v.descricao));
     let l = l.iter().map(|(_, c)| {
         let feito = taxa(raiz, &c.nome);
         format!("{}: {} · {feito}", c.nome, c.descricao)
     });
-    Ok(em_dez(l.collect(), "seja mais específico"))
+    Ok(em_dez(verbos.chain(l).collect(), "seja mais específico"))
 }
 
-/// O manual das operações, tirado do contrato de cada uma.
+/// O nível de baixo: o que mexe em cada vértice, aresta e face.
+const A_MAO: &str = "ligar_vertices, virar_aresta, dissolver, colapsar, apagar, preencher";
+
+/// O manual dos três níveis: os pedidos, as operações e a edição à mão.
 pub fn referencia(args: &[&str]) -> Result<String, String> {
-    let r = Registro::default();
+    let r = Registro::de(&ativa()?);
     match *args {
         [] => {
-            let l = r
-                .contratos()
-                .map(|c| format!("{}: {}", c.nome, c.descricao));
-            Ok(em_dez(l.collect(), "mixer ref OPERAÇÃO"))
+            let l = r.contratos();
+            let l = l.map(|c| format!("{}: {}", c.nome, c.descricao));
+            let niveis = [
+                format!("comece pelos pedidos (pedir): {}", verbos_de(&r)),
+                format!("vértice e face à mão (selecionar, depois corrigir): {A_MAO}"),
+                "as operações (corrigir), quando nenhum pedido serve:".to_owned(),
+            ];
+            Ok(em_dez(
+                niveis.into_iter().chain(l).collect(),
+                "mixer ref OPERAÇÃO",
+            ))
         }
-        [op] => Ok(r.contrato(op)?.manual()),
-        _ => uso("ref [OPERAÇÃO]"),
+        [nome] => match (r.verbo(nome), r.contrato(nome)) {
+            (Ok(v), Ok(c)) => Ok(format!("{}\n\na operação:\n{}", v.manual(), c.manual())),
+            (Ok(v), Err(_)) => Ok(v.manual()),
+            (Err(_), c) => Ok(c?.manual()),
+        },
+        _ => uso("ref [PEDIDO | OPERAÇÃO]"),
     }
+}
+
+fn verbos_de(r: &Registro) -> String {
+    let l: Vec<String> = r.verbos().into_iter().map(|v| v.nome).collect();
+    l.join(", ")
 }
 
 /// O que existe no motor, por assunto; com um trecho, o uso de cada comando.
 pub fn mapa(args: &[&str]) -> Result<String, String> {
-    let r = Registro::default();
+    let r = Registro::de(&ativa()?);
     let &[trecho] = args else {
         let mut l: Vec<String> = Vec::new();
         let mut grupo = "";
@@ -247,15 +277,16 @@ pub fn mapa(args: &[&str]) -> Result<String, String> {
                 l.push(format!("{grupo}: {}", c.nome));
             }
         }
-        let ops: Vec<&str> = r.contratos().map(|c| c.nome.as_str()).collect();
-        l.push(format!("operações: {}", ops.join(", ")));
-        let p: Vec<String> = plugin::listar(Path::new(PLUGINS))
-            .into_iter()
-            .map(|p| p.0)
-            .collect();
-        if !p.is_empty() {
-            l.push(format!("plug-ins: {}", p.join(", ")));
+        if let Some(p) = l.iter_mut().find(|l| l.starts_with("pedidos: ")) {
+            let _ = write!(p, " · verbos: {}", verbos_de(&r));
         }
+        let ops: Vec<&str> = r.contratos().map(|c| c.nome.as_str()).collect();
+        let mut ops = format!("operações: {}", ops.join(", "));
+        let p = r.plugins();
+        if !p.is_empty() {
+            let _ = write!(ops, " · plug-ins: {}", p.join(", "));
+        }
+        l.push(ops);
         return Ok(l.join("\n"));
     };
     let acha = |t: &str| t.to_lowercase().contains(&trecho.to_lowercase());
@@ -263,6 +294,11 @@ pub fn mapa(args: &[&str]) -> Result<String, String> {
         .iter()
         .filter(|c| acha(c.nome) || acha(c.para) || acha(c.grupo))
         .map(|c| format!("mixer {}  {}", c.uso, c.para))
+        .chain(
+            (r.verbos().into_iter())
+                .filter(|v| acha(&v.nome) || acha(&v.descricao))
+                .map(|v| format!("pedido {}: {}", v.nome, v.descricao)),
+        )
         .chain(
             r.contratos()
                 .filter(|c| acha(&c.nome) || acha(&c.descricao))
