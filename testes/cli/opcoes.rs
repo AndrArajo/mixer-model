@@ -30,7 +30,7 @@ fn opcao_errada_e_recusada() {
         "não conheço --ldo. Aceito: --lado --arame",
     );
     recusa(ler(&["--lado"]), "falta o valor de --lado");
-    recusa(ler(&["--lado=3"]), "não conheço --lado=3");
+    recusa(ler(&["--ldo=3"]), "não conheço --ldo");
     let o = Opcoes::ler(&["--lado", "grande"], &["lado"], &[]).unwrap();
     recusa(o.numero::<usize>("lado"), "--lado: grande não é um número");
     recusa(o.numeros::<3>("lado"), "--lado: esperava 3 número(s)");
@@ -52,4 +52,18 @@ fn opcao_repetida_guarda_todas() {
     assert_eq!(o.valores("v"), ["1", "2"]);
     assert_eq!(o.valor("v"), Some("2"));
     assert!(o.valores("x").is_empty());
+}
+
+/// Item 8.45: o valor também pode vir colado, com `=`.
+#[test]
+fn valor_colado_com_igual() {
+    let ler = |a: &'static str| Opcoes::ler(&[a], &["z", "caso"], &["arame"]);
+    assert_eq!(
+        ler("--z=-2,2").unwrap().numeros("z").unwrap(),
+        Some([-2.0, 2.0])
+    );
+    assert_eq!(ler("--caso=a=b").unwrap().valor("caso"), Some("a=b"));
+    assert_eq!(ler("--caso=").unwrap().valor("caso"), Some(""));
+    recusa(ler("--arame=1").map(|_| ()), "--arame não leva valor");
+    recusa(ler("--cor=1").map(|_| ()), "não conheço --cor. Aceito");
 }

@@ -28,6 +28,11 @@ pub struct Tipo {
     /// Onde a folga vale.
     #[serde(default)]
     pub mede: Mede,
+    /// Superfícies mais longe do que isto não fazem parte deste encaixe. Sem ele, vale o de
+    /// `conferir`.
+    #[schemars(range(min = 0.1, max = 30.0))]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alcance_mm: Option<f64>,
     #[serde(default)]
     pub descricao: String,
 }
@@ -101,9 +106,17 @@ pub struct Conferir {
     /// Mais perto do que isto, encosta.
     #[schemars(range(min = 0.0, max = 1.0))]
     pub encosta_mm: f64,
-    /// Superfícies mais longe do que isto não fazem parte do encaixe.
+    /// O alcance de todos os tipos que não dizem o deles. Sem ele, cada tipo alcança a maior
+    /// folga que aceita e mais `alem_mm`.
     #[schemars(range(min = 0.1, max = 20.0))]
-    pub alcance_mm: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alcance_mm: Option<f64>,
+    #[schemars(range(min = 0.05, max = 10.0))]
+    pub alem_mm: f64,
+    /// Até esta distância contam uma casca solta entre as peças e a outra face de um corte.
+    /// Quem diz `alcance_mm` usa ele.
+    #[schemars(range(min = 0.1, max = 20.0))]
+    pub casca_mm: f64,
     /// Distância entre os pontos testados no caminho da montagem.
     #[schemars(range(min = 0.01, max = 10.0))]
     pub caminho_passo_mm: f64,
@@ -128,6 +141,13 @@ pub struct Cupom {
     pub em_pe_mm: Vec<f64>,
 }
 
+impl Conferir {
+    /// Até onde se olha em volta do encaixe.
+    pub fn em_volta(&self) -> f64 {
+        self.alcance_mm.unwrap_or(self.casca_mm)
+    }
+}
+
 impl Encaixes {
     pub fn tipo(&self, nome: &str) -> Result<&Tipo, String> {
         self.tipos.get(nome).ok_or_else(|| {
@@ -143,6 +163,14 @@ impl Encaixes {
     pub fn folga(&self, nome: &str, perfil: &Perfil) -> Result<f64, String> {
         let do_tipo = self.tipo(nome)?.folga_mm;
         Ok(perfil.folgas.get(nome).copied().unwrap_or(do_tipo))
+    }
+
+    /// Até que distância uma superfície faz parte do encaixe: o que o tipo diz, o que
+    /// `conferir` diz para todos ou, sem nenhum dos dois, um pouco além da maior folga aceita.
+    pub fn alcance(&self, nome: &str, perfil: &Perfil) -> Result<f64, String> {
+        let dito = self.tipo(nome)?.alcance_mm.or(self.conferir.alcance_mm);
+        let maior = self.aceita(nome, perfil)?[1];
+        Ok(dito.unwrap_or((maior + self.conferir.alem_mm).max(self.conferir.encosta_mm)))
     }
 
     /// A menor e a maior folga aceitas. Calibrada fora da faixa do tipo, a faixa anda junto.

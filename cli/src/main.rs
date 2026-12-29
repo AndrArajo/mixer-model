@@ -177,8 +177,20 @@ fn ajuda() -> String {
     }
     t + "Em qualquer comando: --config PASTA (perfis.json, encaixes.json, regras.json e plugins/)\n\
          e --ajustar perfis.fdm.parede_min_mm=1.5. Sem isso vale a pasta mixer/ de onde se roda.\n\
-         mixer --version\n\
+         mixer --version   ou   mixer COMANDO --help\n\
+         Saída: 0 passa, 1 não passa, 2 erro de uso ou de configuração.\n\
          Os arquivos precisam estar dentro da pasta do projeto. Comando sem argumentos mostra o uso dele."
+}
+
+/// O uso inteiro de um comando e para que ele serve.
+fn ajuda_de(c: &Comando) -> String {
+    // Quem precisa de argumento mostra o uso inteiro ao ser chamado sem nenhum. O que aceita
+    // ficar sem não pode ser chamado: ele faria o trabalho.
+    let sozinho = c.uso.split_once(' ').is_none_or(|u| u.1.starts_with('['));
+    let inteiro = (!sozinho).then(|| (c.faz)(&[], None).texto);
+    let inteiro = inteiro.as_deref().and_then(|t| t.strip_prefix("uso: "));
+    let uso = inteiro.map_or_else(|| format!("mixer {}", c.uso), str::to_owned);
+    format!("uso: {uso}\n{}", c.para)
 }
 
 /// A resposta padrão cabe em 10 linhas.
@@ -187,15 +199,9 @@ const PECAS_NA_TELA: usize = 7;
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    // Só os pedidos já separam o erro de uso da recusa. O resto muda junto, na 8.44.
-    let pedido = |c: &&Comando| c.grupo == "pedidos" && args.contains(&c.nome);
-    let errou = |e: String| match COMANDOS.iter().find(pedido) {
-        Some(_) => Saida::from(Err::<String, _>(Falha::Erro(e))),
-        None => Err::<String, String>(e).into(),
-    };
     let s = match config::separar(&args) {
         Ok(a) => rodar(&a),
-        Err(e) => errou(e),
+        Err(e) => Err::<String, _>(e).into(),
     };
     if s.erro {
         eprintln!("erro: {}", s.texto);
@@ -207,14 +213,15 @@ fn main() -> ExitCode {
 
 fn rodar(args: &[&str]) -> Saida {
     let (args, cima) = match args {
-        [antes @ .., "--cima", "y"] => (antes, Some(Cima::Y)),
-        [antes @ .., "--cima", "z"] => (antes, Some(Cima::Z)),
+        [antes @ .., "--cima", "y"] | [antes @ .., "--cima=y"] => (antes, Some(Cima::Y)),
+        [antes @ .., "--cima", "z"] | [antes @ .., "--cima=z"] => (antes, Some(Cima::Z)),
         _ => (args, None),
     };
     let r: Result<String, String> = match *args {
         ["--version"] => Ok(format!("mixer {}", env!("CARGO_PKG_VERSION"))),
         [] | ["--help"] => Ok(ajuda()),
         [nome, ref resto @ ..] => match COMANDOS.iter().find(|c| c.nome == nome) {
+            Some(c) if resto.contains(&"--help") => Ok(ajuda_de(c)),
             Some(c) => return (c.faz)(resto, cima),
             None => Err(format!("não conheço esse comando\n{}", ajuda())),
         },
@@ -295,7 +302,7 @@ fn linha(cena: &Cena, i: usize) -> String {
     t
 }
 
-fn casos(raiz: &Path) -> Result<String, String> {
+fn casos(raiz: &Path) -> Result<String, Falha> {
     let lista = pastas(&raiz.join("casos"))?;
     if lista.is_empty() {
         return Ok("0 casos nesta máquina (os modelos são de cliente e não vão no Git)".into());
@@ -325,7 +332,8 @@ fn casos(raiz: &Path) -> Result<String, String> {
             versoes.len()
         ))
     } else {
-        Err(format!("{} problema(s)\n{}", erros.len(), erros.join("\n")))
+        let t = format!("{} problema(s)\n{}", erros.len(), erros.join("\n"));
+        Err(Falha::Nao(t))
     }
 }
 

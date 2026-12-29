@@ -6,6 +6,7 @@ use crate::{
     figura::{Figura, analise_autorizada, guia_de},
     opcoes::{Opcoes, numeros},
     plugin::autorizacao,
+    saida::Falha,
     trabalho::{abrir, curto, json_de, olhar, uso, zona},
 };
 use glam::DVec3;
@@ -92,7 +93,7 @@ fn separar_pecas<'a>(livres: &[&'a str]) -> (Vec<&'a str>, Vec<&'a str>) {
     (livres[..n].to_vec(), livres[n..].to_vec())
 }
 
-pub fn conferir_pecas(args: &[&str]) -> Result<String, String> {
+pub fn conferir_pecas(args: &[&str]) -> Result<String, Falha> {
     const USO: &str = "pecas-conferir ARQUIVO [ARQUIVO] [PEÇA PEÇA] [--tipo TIPO] \
                        [--eixo X,Y,Z] [--perfil P] [--json ARQ.json]";
     let o = Opcoes::ler(args, &["tipo", "eixo", "perfil", "json"], &[])?;
@@ -104,9 +105,37 @@ pub fn conferir_pecas(args: &[&str]) -> Result<String, String> {
     let u = uso_de(&arquivo, o.valor("perfil"))?;
     let espera = Espera {
         tipo: o.valor("tipo").unwrap_or(&u.encaixes.padrao).into(),
-        eixo: eixo(&o)?,
+        eixo: o.numeros::<3>("eixo")?.map(DVec3::from),
     };
-    u.encaixes.aceita(&espera.tipo, &u.perfil)?;
+    let aceita = u.encaixes.aceita(&espera.tipo, &u.perfil)?;
+    let alcance = u.encaixes.alcance(&espera.tipo, &u.perfil)?;
+    let guardar = |l: &[Entre]| match o.valor("json") {
+        Some(a) => gravar_json(Path::new(a), &l),
+        None => Ok(()),
+    };
+    // Os pares que ficaram sem medida também vão para o JSON, com o motivo.
+    let sem_medida = |motivo: Option<&str>| -> Vec<Entre> {
+        let nomes: Vec<&str> = cena.objetos.iter().map(|o| o.nome.as_str()).collect();
+        let n = nomes.len();
+        let mut l: Vec<[&str; 2]> = (0..n)
+            .flat_map(|i| (i + 1..n).map(move |j| [i, j]))
+            .map(|p| p.map(|i| nomes[i]))
+            .collect();
+        if l.is_empty() {
+            l.extend(nomes.first().map(|a| [*a, ""]));
+        }
+        let um = |p: [&str; 2]| {
+            let mut e = Entre::sem_medida(p.map(str::to_owned), &espera.tipo, aceita, "");
+            e.motivos = motivo.iter().map(|m| (*m).to_owned()).collect();
+            e
+        };
+        l.into_iter().map(um).collect()
+    };
+    let longe = || {
+        const LONGE: &str = "não há duas peças perto uma da outra para conferir";
+        guardar(&sem_medida(Some(LONGE)))?;
+        Err(Falha::Nao(LONGE.into()))
+    };
     // Num lugar que precisa ficar vago, longe é o certo.
     let vago = u.encaixes.tipo(&espera.tipo)?.mede == Mede::Volume;
     let pares: Vec<[usize; 2]> = if let [a, b] = pecas[..] {
@@ -117,8 +146,7 @@ pub fn conferir_pecas(args: &[&str]) -> Result<String, String> {
         let malhas: Vec<_> = (0..cena.objetos.len())
             .map(|i| cena.malha_no_lugar(i))
             .collect();
-        let perto =
-            |i: usize, j: usize| vizinhas(&malhas[i], &malhas[j], u.encaixes.conferir.alcance_mm);
+        let perto = |i: usize, j: usize| vizinhas(&malhas[i], &malhas[j], alcance);
         // Pinos soltos estão no lugar de imprimir, e não no de montar.
         let vale = |i: usize| !cena.objetos[i].soltas;
         let n = malhas.len();
@@ -127,10 +155,11 @@ pub fn conferir_pecas(args: &[&str]) -> Result<String, String> {
             .collect()
     };
     if pares.is_empty() && vago && cena.objetos.len() > 1 {
+        guardar(&sem_medida(None))?;
         return Ok("nenhuma peça chega perto de outra: o lugar está vago".into());
     }
     if pares.is_empty() {
-        return Err("não há duas peças perto uma da outra para conferir".into());
+        return longe();
     }
     let feitos: Result<Vec<_>, String> = (pares.iter())
         .map(|&p| conferir(&cena, p, &espera, &u.encaixes, &u.perfil))
@@ -143,11 +172,10 @@ pub fn conferir_pecas(args: &[&str]) -> Result<String, String> {
         (perto, feitos) = feitos.into_iter().partition(Entre::so_perto);
     }
     if feitos.is_empty() && perto.is_empty() {
-        return Err("não há duas peças perto uma da outra para conferir".into());
+        return longe();
     }
-    if let Some(a) = o.valor("json") {
-        gravar_json(Path::new(a), &feitos)?;
-    }
+    // Se nenhum par é encaixe, o motivo está nos que ficam só perto.
+    guardar(if feitos.is_empty() { &perto } else { &feitos })?;
     let certo = !feitos.is_empty() && feitos.iter().all(|e| e.motivos.is_empty());
     // As recusadas vêm primeiro: são elas que não podem sumir da tela.
     let mut l: Vec<_> = feitos.iter().collect();
@@ -158,10 +186,10 @@ pub fn conferir_pecas(args: &[&str]) -> Result<String, String> {
         format!("{a} × {b}: só perto, a {v:.2} mm, sem se encostar; para conferir, diga as duas")
     }));
     let t = cortar(l, CABEM);
-    if certo { Ok(t) } else { Err(t) }
+    if certo { Ok(t) } else { Err(Falha::Nao(t)) }
 }
 
-pub fn montagem(args: &[&str]) -> Result<String, String> {
+pub fn montagem(args: &[&str]) -> Result<String, Falha> {
     let o = Opcoes::ler(args, &["eixo", "caminho", "peca", "ordem", "perfil"], &[])?;
     let (arqs, resto) = separar_pecas(&o.livres);
     if arqs.is_empty()
@@ -178,7 +206,7 @@ pub fn montagem(args: &[&str]) -> Result<String, String> {
         .filter(|&i| !cena.objetos[i].soltas)
         .collect();
     if todas.len() < 2 {
-        return Err("são precisas duas peças para montar".into());
+        return Err(Falha::Erro("são precisas duas peças para montar".into()));
     }
     let (certas, presas) = if let (Some(p), Some(l)) = (o.valor("peca"), o.valor("caminho")) {
         let l: Result<Vec<DVec3>, String> = l
@@ -203,7 +231,7 @@ pub fn montagem(args: &[&str]) -> Result<String, String> {
     if presas.is_empty() {
         Ok(format!("dá para montar, nesta ordem:\n{t}"))
     } else {
-        Err(t)
+        Err(Falha::Nao(t))
     }
 }
 
@@ -453,7 +481,7 @@ pub fn imprimir(args: &[&str]) -> Result<String, String> {
     Ok(t.join("\n"))
 }
 
-pub fn logo(args: &[&str]) -> Result<String, String> {
+pub fn logo(args: &[&str]) -> Result<String, Falha> {
     let o = Opcoes::ler(args, &["largura", "perfil", "saida"], &["inverter"])?;
     let [imagem] = o.livres[..] else {
         return uso(
@@ -463,7 +491,7 @@ pub fn logo(args: &[&str]) -> Result<String, String> {
     let u = uso_de("", o.valor("perfil"))?;
     let largura: f64 = o.numero("largura")?.ok_or("diga --largura, em mm")?;
     if !(2.0..=1000.0).contains(&largura) {
-        return Err("--largura vai de 2 a 1000 mm".into());
+        return Err(Falha::Erro("--largura vai de 2 a 1000 mm".into()));
     }
     let m = Medidas::do_perfil(&u.perfil, largura, o.tem("inverter"));
     let l = refazer(Path::new(imagem), &m)?;
@@ -495,10 +523,10 @@ pub fn logo(args: &[&str]) -> Result<String, String> {
     if let Some(w) = largura_que_serve(Path::new(imagem), &m, largura * 3.0) {
         t.push(format!("com {w:.0} mm de largura ele sai"));
     }
-    Err(t.join("\n"))
+    Err(Falha::Nao(t.join("\n")))
 }
 
-pub fn primeira(args: &[&str]) -> Result<String, String> {
+pub fn primeira(args: &[&str]) -> Result<String, Falha> {
     let o = Opcoes::ler(args, &["perfil", "peca", "json"], &[])?;
     let [alvo, saida] = o.livres[..] else {
         return uso("primeira ARQUIVO SAIDA.png [--peca P] [--perfil P] [--json ARQ.json]");
@@ -519,7 +547,8 @@ pub fn primeira(args: &[&str]) -> Result<String, String> {
         };
         if let Some(a) = o.valor("json") {
             if cena.objetos.len() > 1 {
-                return Err("diga qual peça vai para o --json, com --peca".into());
+                let t = "diga qual peça vai para o --json, com --peca";
+                return Err(Falha::Erro(t.into()));
             }
             let letra = |q: &Ponto| match q {
                 Ponto::Fora => '.',
@@ -552,7 +581,7 @@ pub fn primeira(args: &[&str]) -> Result<String, String> {
         telas.push(t);
     }
     if telas.is_empty() {
-        return Err("nenhuma peça encosta na mesa".into());
+        return Err(Falha::Nao("nenhuma peça encosta na mesa".into()));
     }
     motor::tela::montar(&telas, telas.len().min(3))?.gravar(Path::new(saida))?;
     l.push(format!(

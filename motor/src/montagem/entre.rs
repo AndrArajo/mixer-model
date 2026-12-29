@@ -17,8 +17,9 @@ use serde::Serialize;
 pub struct Espera {
     /// Um dos tipos de `encaixes.json`.
     pub tipo: String,
-    /// Por onde uma entra na outra.
-    pub eixo: DVec3,
+    /// Por onde uma entra na outra. `None`, ninguém disse: vale Z, e o tipo que mede todas as
+    /// faces não deixa nenhuma de fora.
+    pub eixo: Option<DVec3>,
 }
 
 /// O que há entre duas peças, em mm. Folga é sempre por lado.
@@ -47,6 +48,25 @@ pub struct Entre {
 }
 
 impl Entre {
+    /// O par que não foi medido, e por quê.
+    pub fn sem_medida(pecas: [String; 2], tipo: &str, aceita_mm: [f64; 2], motivo: &str) -> Self {
+        Self {
+            pecas,
+            tipo: tipo.into(),
+            aceita_mm,
+            folga_menor_mm: None,
+            folga_tipica_mm: None,
+            parede_mm2: 0.0,
+            contato_mm2: 0.0,
+            vao_mm: None,
+            vao_mm2: 0.0,
+            cruza_mm3: 0.0,
+            cascas: 0,
+            onde: None,
+            motivos: vec![motivo.into()],
+        }
+    }
+
     /// As duas não têm face nenhuma uma de frente para a outra.
     pub fn longe(&self) -> bool {
         self.onde.is_none()
@@ -85,14 +105,45 @@ struct Medida {
     d: f64,
     /// Se a face é parede do encaixe, e não topo.
     parede: bool,
+    /// Se está de frente para uma parede. De frente para um topo, a distância é a da ponta.
+    de_parede: bool,
     area: f64,
     p: DVec3,
 }
 
-/// Mede as faces de uma peça que têm uma da outra pela frente.
-fn medir(de: &[Amostra], outra: &Arvore, eixo: DVec3, c: &Conferir) -> Vec<Medida> {
+/// Que faces são parede do encaixe.
+#[derive(Clone, Copy)]
+enum Paredes {
+    Todas,
+    /// As que correm ao longo do eixo.
+    AoLongo(DVec3),
+    /// Todas, fora as perpendiculares ao eixo: a ponta e o ombro de uma rosca não são a
+    /// folga dela.
+    MenosTopos(DVec3),
+}
+
+impl Paredes {
+    fn tem(self, n: DVec3) -> bool {
+        /// O cosseno de 5°: o flanco da rosca mais deitada ainda fica longe disto.
+        const TOPO: f64 = 0.996;
+        match self {
+            Self::Todas => true,
+            Self::AoLongo(e) => n.dot(e).abs() < 0.5,
+            Self::MenosTopos(e) => n.dot(e).abs() <= TOPO,
+        }
+    }
+}
+
+/// Mede as faces de uma peça que têm uma da outra pela frente, a menos de `alcance`.
+fn medir(
+    de: &[Amostra],
+    outra: &Arvore,
+    paredes: Paredes,
+    alcance: f64,
+    c: &Conferir,
+) -> Vec<Medida> {
     let uma = |a: &Amostra| {
-        let q = outra.mais_perto(a.p, c.alcance_mm)?;
+        let q = outra.mais_perto(a.p, alcance)?;
         let n = outra.normal(q.face);
         // De frente uma para a outra. De costas, é a parede do outro lado do material.
         if a.n.dot(n) > -0.5 {
@@ -109,7 +160,8 @@ fn medir(de: &[Amostra], outra: &Arvore, eixo: DVec3, c: &Conferir) -> Vec<Medid
         }
         Some(Medida {
             d: q.distancia * if fora < 0.0 { -1.0 } else { 1.0 },
-            parede: a.n.dot(eixo).abs() < 0.5,
+            parede: paredes.tem(a.n),
+            de_parede: !matches!(paredes, Paredes::MenosTopos(_)) || paredes.tem(n),
             area: a.area,
             p: a.p,
         })
@@ -235,29 +287,36 @@ pub fn conferir(
     let aceita = encaixes.aceita(&espera.tipo, perfil)?;
     let eixo = espera
         .eixo
+        .unwrap_or(DVec3::Z)
         .try_normalize()
         .ok_or("o eixo do encaixe é nulo")?;
     let c = &encaixes.conferir;
+    let alcance = encaixes.alcance(&espera.tipo, perfil)?;
     let mede = encaixes.tipo(&espera.tipo)?.mede;
+    let quais = match (mede, espera.eixo) {
+        (Mede::Faces, None) => Paredes::Todas,
+        (Mede::Faces, Some(_)) => Paredes::MenosTopos(eixo),
+        _ => Paredes::AoLongo(eixo),
+    };
     let malhas = [cena.malha_no_lugar(i), cena.malha_no_lugar(j)];
     let arvores = [Arvore::nova(&malhas[0]), Arvore::nova(&malhas[1])];
     let perto = |k: usize| {
-        let [a, b] = caixa(&malhas[1 - k], c.alcance_mm);
+        let [a, b] = caixa(&malhas[1 - k], alcance);
         no_meio(&arvores[k], a, b)
     };
-    let mut l = medir(&perto(0), &arvores[1], eixo, c);
-    l.extend(medir(&perto(1), &arvores[0], eixo, c));
+    let mut l = medir(&perto(0), &arvores[1], quais, alcance, c);
+    l.extend(medir(&perto(1), &arvores[0], quais, alcance, c));
     for m in &mut l {
         // Cada par de faces foi medido dos dois lados.
         m.area /= 2.0;
-        m.parede |= mede == Mede::Faces;
     }
     let soma = |f: &dyn Fn(&Medida) -> bool| l.iter().filter(|m| f(m)).fold(0.0, |s, m| s + m.area);
-    let mut paredes: Vec<(f64, f64)> = l
-        .iter()
-        .filter(|m| m.parede)
-        .map(|m| (m.d, m.area))
-        .collect();
+    let folgas = |vale: &dyn Fn(&&Medida) -> bool| -> Vec<(f64, f64)> {
+        let l = l.iter().filter(|m| m.parede).filter(vale);
+        l.map(|m| (m.d, m.area)).collect()
+    };
+    let mut paredes = folgas(&|_| true);
+    let mut de_frente = folgas(&|m| m.de_parede);
     let mut vaos: Vec<(f64, f64)> = (l.iter())
         .filter(|m| !m.parede && m.d > c.encosta_mm)
         .map(|m| (m.d, m.area))
@@ -265,7 +324,7 @@ pub fn conferir(
     let parede_mm2 = soma(&|m| m.parede);
     let ha_parede = parede_mm2 >= 1.0;
     let menor = ha_parede.then(|| fatia(&mut paredes, 0.01));
-    let tipica = ha_parede.then(|| fatia(&mut paredes, 0.5));
+    let tipica = (ha_parede && !de_frente.is_empty()).then(|| fatia(&mut de_frente, 0.5));
     let vao = (!vaos.is_empty()).then(|| fatia(&mut vaos, 0.5));
     let onde = l.iter().filter(|m| m.parede == ha_parede);
     let onde = onde
@@ -283,16 +342,14 @@ pub fn conferir(
         vao_mm: vao,
         vao_mm2: soma(&|m| !m.parede && m.d > c.encosta_mm),
         cruza_mm3,
-        cascas: entre_as_duas(&arvores, &malhas, c.alcance_mm),
+        cascas: entre_as_duas(&arvores, &malhas, c.em_volta()),
         onde,
         motivos: vec![],
     };
     let so_volume = mede == Mede::Volume;
     if l.is_empty() && !so_volume {
-        r.motivos.push(format!(
-            "as duas não têm faces a menos de {} mm",
-            c.alcance_mm
-        ));
+        r.motivos
+            .push(format!("as duas não têm faces a menos de {alcance:.2} mm"));
     }
     let [a, b] = aceita;
     let em = r.onde.map_or(String::new(), |[x, y, z]| {
@@ -318,10 +375,16 @@ pub fn conferir(
             ));
         }
     }
-    if r.cruza_mm3 > c.cruza_max_mm3 {
+    // O encaixe que aceita aperto divide volume mesmo: o do aperto maior em toda a parede. Mais
+    // do que isso é outra coisa, como o pino que passa do fundo do furo.
+    let no_aperto = a < 0.0 && !so_volume && menor.is_some_and(|m| m >= a);
+    let do_aperto = if no_aperto { -a * r.parede_mm2 } else { 0.0 };
+    let maximo = c.cruza_max_mm3 + do_aperto;
+    if r.cruza_mm3 > maximo {
         r.motivos.push(format!(
             "as peças dividem {:.2} mm³, máximo {}",
-            r.cruza_mm3, c.cruza_max_mm3
+            r.cruza_mm3,
+            (maximo * 100.0).round() / 100.0
         ));
     }
     if r.cascas > 0 && !so_volume {

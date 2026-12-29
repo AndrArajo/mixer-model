@@ -1,6 +1,8 @@
 //! Comandos que criam, mudam e entregam versões.
 
-use crate::{config::ativa, figura::Figura, opcoes::Opcoes, pedir, plugin::autorizacao, ver};
+use crate::{
+    config::ativa, figura::Figura, opcoes::Opcoes, pedir, plugin::autorizacao, saida::Falha, ver,
+};
 use motor::{
     Cena,
     arquivos::{self, Cima},
@@ -260,15 +262,15 @@ pub fn fechar(s: &mut Sessao, r: &Resultado, rotulo: Option<&str>) -> Result<Str
 }
 
 /// Recusa também é resposta: vai inteira, mas o comando termina com erro.
-pub fn veredito(r: &Resultado, texto: String) -> Result<String, String> {
+pub fn veredito(r: &Resultado, texto: String) -> Result<String, Falha> {
     if r.motivos.is_empty() {
         Ok(texto)
     } else {
-        Err(texto)
+        Err(Falha::Nao(texto))
     }
 }
 
-pub fn corrigir(args: &[&str]) -> Result<String, String> {
+pub fn corrigir(args: &[&str]) -> Result<String, Falha> {
     const USO: &str = "corrigir NOME[/vNN] PLANO.json | --op JSON [--area \"camisa - gola\"] [--espera \"um pedaço, até 15 mm\"] [--rotulo R] [--autorizar fora,dinheiro] [--detalhe]\n     \
          mixer corrigir NOME --mao ARQUIVO --zona JSON --motivo TEXTO   (mudança feita fora)";
     let o = Opcoes::ler(
@@ -305,7 +307,7 @@ pub fn corrigir(args: &[&str]) -> Result<String, String> {
         }
         match valor.as_object_mut() {
             Some(m) if !m.contains_key(campo) => m.insert(campo.into(), v),
-            _ => return Err(format!("o plano já diz a {campo}: tire --{campo}")),
+            _ => return Err(format!("o plano já diz a {campo}: tire --{campo}").into()),
         };
     }
     let autorizado = autorizacao(o.valor("autorizar"))?;
@@ -324,7 +326,7 @@ pub fn corrigir(args: &[&str]) -> Result<String, String> {
 }
 
 /// O arquivo editado em outro programa entra como versão, e a área fica travada.
-fn da_mao(alvo: &str, arquivo: &str, o: &Opcoes) -> Result<String, String> {
+fn da_mao(alvo: &str, arquivo: &str, o: &Opcoes) -> Result<String, Falha> {
     let motivo = o.valor("motivo").filter(|m| !m.trim().is_empty());
     let motivo = motivo.ok_or("diga o que foi feito à mão com --motivo")?;
     let zona = zona(o)?.ok_or("diga onde mexeu, com --zona ou --regiao")?;

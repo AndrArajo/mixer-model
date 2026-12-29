@@ -10,7 +10,9 @@ use crate::{
     defeitos::{Casca, Cascas, Defeitos, Grupos, Papel, cruzamentos},
     grade::manchas,
     guia::Guia,
-    impressao::{Apoio, Balanco, Espessura, Parede, Perfil, balanco_e_apoio, menor_na_area},
+    impressao::{
+        Apoio, Balanco, Espessura, NaFace, Parede, Perfil, balanco_e_apoio, menor_na_area,
+    },
     imprimir::Achado,
     primeira::Primeira,
     regra::{Forca, Regra},
@@ -22,7 +24,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Muda quando a conta muda, para a análise guardada não valer mais.
-pub const VERSAO: u32 = 4;
+pub const VERSAO: u32 = 5;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Relatorio {
@@ -84,19 +86,29 @@ pub struct Peca {
 pub struct Detalhe {
     /// Em cada vértice, em mm.
     pub espessura: Vec<f32>,
+    /// E dentro das faces.
+    pub nas_faces: Vec<NaFace>,
     /// Faces que se cruzam.
     pub cruzam: Vec<u32>,
 }
 
 impl Detalhe {
     pub fn medir(m: &crate::Malha) -> Self {
+        Self::medir_ate(m, 0.0)
+    }
+
+    /// Com o cuidado de achar o ponto mais fino de cada face que possa ter menos de `limite` mm.
+    pub fn medir_ate(m: &crate::Malha, limite: f64) -> Self {
         let arvore = Arvore::nova(m);
         let mut cruzam = cruzamentos(&arvore).into_flattened();
         cruzam.sort_unstable();
         cruzam.dedup();
         let cascas = Cascas::nova(&arvore);
+        let e = Espessura::nova(&arvore, &cascas);
+        let espessura = e.em_todos();
         Self {
-            espessura: Espessura::nova(&arvore, &cascas).em_todos(),
+            nas_faces: e.nas_faces(&espessura, limite),
+            espessura,
             cruzam,
         }
     }
@@ -199,7 +211,9 @@ fn contar(
                 None => None,
                 Some(Err(_)) => continue,
                 Some(Ok(a)) => {
-                    let d = d.get_or_insert_with(|| Detalhe::medir(&o.malha));
+                    let d = d.get_or_insert_with(|| {
+                        Detalhe::medir_ate(&o.malha, limites.parede_recomendada_mm)
+                    });
                     match medir_na_area(o, d, regra, a, &limites) {
                         None => continue,
                         x => x,
@@ -259,12 +273,23 @@ fn medir_na_area(
     let ponto = |p: &[f32; 3]| DVec3::from(p.map(f64::from));
     let pontos: Vec<DVec3> = m.posicoes.iter().map(ponto).collect();
     let dentro = a.dentro(&o.nome, &pontos);
-    if !dentro.contains(&true) {
+    let pontos: Vec<DVec3> = d.nas_faces.iter().map(|x| ponto(&x.ponto)).collect();
+    let na_area = d.nas_faces.iter().zip(a.dentro(&o.nome, &pontos));
+    let na_area: Vec<&NaFace> = na_area.filter(|x| x.1).map(|x| x.0).collect();
+    // A área pode ficar no meio de uma face grande, sem vértice nenhum.
+    if !dentro.contains(&true) && (r.medida != "parede_mm" || na_area.is_empty()) {
         return None;
     }
     if r.medida != "balanco_mm2" {
         let fio = (r.medida == "fio_mm").then_some(r.limite);
-        return Some(menor_na_area(m, &d.espessura, &dentro, perfil, fio));
+        return Some(menor_na_area(
+            m,
+            &d.espessura,
+            &dentro,
+            &na_area,
+            perfil,
+            fio,
+        ));
     }
     let t = para_a_mesa(m, o.mesa.as_ref());
     let limite = -perfil.overhang_graus.to_radians().cos();
@@ -338,6 +363,7 @@ fn peca(o: &Objeto, perfil: &Perfil, em_pe: f64) -> (Peca, Detalhe) {
         .collect();
     let espessura = Espessura::nova(&arvore, &cascas);
     let em_todos = espessura.em_todos();
+    let nas_faces = espessura.nas_faces(&em_todos, perfil.parede_recomendada_mm);
     let medidas = m.medir();
     // O apoio, o balanço e os degraus são da peça como ela vai para a mesa; os lugares
     // voltam para a figura.
@@ -388,7 +414,7 @@ fn peca(o: &Objeto, perfil: &Perfil, em_pe: f64) -> (Peca, Detalhe) {
         farelos,
         faces_que_se_cruzam: cruzam.len(),
         cruzamentos: manchas(&centros, &vec![0.0; centros.len()], 2.0, 1),
-        parede: Parede::medir(&espessura, &em_todos, &vizinhanca, perfil),
+        parede: Parede::medir_com(&espessura, &em_todos, &nas_faces, &vizinhanca, perfil),
         balanco,
         apoio,
         soltas: o.soltas,
@@ -404,6 +430,7 @@ fn peca(o: &Objeto, perfil: &Perfil, em_pe: f64) -> (Peca, Detalhe) {
     };
     let detalhe = Detalhe {
         espessura: em_todos,
+        nas_faces,
         cruzam: cruzam.into_iter().collect(),
     };
     (peca, detalhe)

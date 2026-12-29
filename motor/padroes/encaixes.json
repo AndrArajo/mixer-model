@@ -14,7 +14,7 @@
     "reservas": 1, "parede_mm": 0.8, "raiz_mm": 2.0, "fixo_diametro_mm": 6.0, "fixo_comprimento_mm": 8.0, "em_pe_diametro_min_mm": 8.0
   },
   "conferir": {
-    "cruza_max_mm3": 0.5, "encosta_mm": 0.01, "alcance_mm": 1.5, "caminho_passo_mm": 0.25
+    "cruza_max_mm3": 0.5, "encosta_mm": 0.01, "alem_mm": 0.5, "casca_mm": 1.5, "caminho_passo_mm": 0.25
   },
   "cupom": { "folgas_mm": [0.2, 0.3, 0.4], "margem_mm": 4.0, "altura_mm": 6.0, "numero_mm": 5.0, "relevo_mm": 0.6, "em_pe_mm": [5, 6, 8, 10] }
 }

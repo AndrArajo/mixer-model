@@ -35,16 +35,18 @@ pub fn separar<'a>(args: &[&'a str]) -> Result<Vec<&'a str>, String> {
     let (mut p, mut ficam) = (Pedida::default(), Vec::new());
     let mut resto = args.iter();
     while let Some(&a) = resto.next() {
-        match a {
-            "--config" => {
-                let pasta = resto.next().ok_or("falta a pasta de --config")?;
-                p.pasta = Some(pasta.into());
-            }
+        let (nome, colado) = match a.split_once('=') {
+            Some((n, v)) => (n, Some(v)),
+            None => (a, None),
+        };
+        let mut valor = || colado.or_else(|| resto.next().copied());
+        match nome {
+            "--config" => p.pasta = Some(valor().ok_or("falta a pasta de --config")?.into()),
             "--ajustar" => {
-                let a = resto.next().ok_or("falta o valor de --ajustar")?;
+                let a = valor().ok_or("falta o valor de --ajustar")?;
                 p.ajustes.push(ajuste(a)?);
             }
-            a => ficam.push(a),
+            _ => ficam.push(a),
         }
     }
     PEDIDA.set(p);

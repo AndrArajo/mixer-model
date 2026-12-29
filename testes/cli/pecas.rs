@@ -170,21 +170,26 @@ fn campo_faz_os_cortadores_da_area() {
 fn perto_sem_encaixe_nao_e_recusa_nem_serve() {
     let p = Pasta::nova("pecas-perto");
     let mut c = encaixe(0.3);
-    // Uma tampa a 1 mm da ponta do pino, que não encaixa em nada.
-    let tampa = mover(formas::caixa(6.0, 6.0, 2.0), [0.0, 0.0, 19.0]);
+    // Uma tampa a 0,8 mm da ponta do pino, que não encaixa em nada.
+    let tampa = mover(formas::caixa(6.0, 6.0, 2.0), [0.0, 0.0, 18.8]);
     c.objetos.push(Objeto::novo("Figura.tampa", tampa));
     let t = conferir_pecas(&[&gravar(&p, "tres.mixer", &c)]).unwrap();
     diz(
         &t,
         &[
             "serve (pino)",
-            "Figura.pino × Figura.tampa: só perto, a 1.00 mm",
+            "Figura.pino × Figura.tampa: só perto, a 0.80 mm",
         ],
     );
     let dita = conferir_pecas(&[&p.em("tres.mixer"), "pino", "tampa"]);
     recusa(dita, "não se encostam");
     c.objetos.remove(0);
-    recusa(conferir_pecas(&[&gravar(&p, "so.mixer", &c)]), "só perto");
+    // O motivo de não haver encaixe nenhum vai também para o JSON.
+    let j = p.em("so.json");
+    let so = gravar(&p, "so.mixer", &c);
+    recusa(conferir_pecas(&[&so, "--json", &j]), "só perto");
+    let v: Value = serde_json::from_slice(&fs::read(&j).unwrap()).unwrap();
+    diz(&v[0]["motivos"][0].to_string(), &["não se encostam"]);
     // Lugar que precisa ficar vago, com três peças longe umas das outras.
     p.com(
         "cfg/encaixes.json",
@@ -198,7 +203,10 @@ fn perto_sem_encaixe_nao_e_recusa_nem_serve() {
         c.objetos.push(Objeto::novo(n, m));
     }
     let a = gravar(&p, "longe.mixer", &c);
-    let t = conferir_pecas(&[&a, "--tipo", "vago"]).unwrap();
+    let t = conferir_pecas(&[&a, "--tipo", "vago", "--json", &j]).unwrap();
+    let v: Value = serde_json::from_slice(&fs::read(&j).unwrap()).unwrap();
+    assert_eq!(v.as_array().unwrap().len(), 3);
+    assert_eq!(v[0]["motivos"], serde_json::json!([]));
     diz(&t, &["o lugar está vago"]);
     // E o cupom diz o tipo do encaixe de quem configurou, e não sempre o do motor.
     diz(
@@ -355,6 +363,7 @@ fn logo_mostra_se_serve_e_a_largura_que_serve() {
     logo(&[&a, "--largura", "60", "--saida", &npz]).unwrap();
     assert!(fs::metadata(&npz).unwrap().len() > 1000);
     let e = logo(&[&a, "--largura", "14"]).unwrap_err();
+    assert!(matches!(e, crate::saida::Falha::Nao(_)));
     diz(&e, &["mm de largura ele sai"]);
     recusa(logo(&[&a]), "diga --largura");
     recusa(logo(&[&a, "--largura", "1"]), "vai de 2 a 1000");
@@ -404,4 +413,31 @@ fn primeira_camada_em_imagem() {
     let duas = gravar(&p, "d.mixer", &encaixe(0.3));
     recusa(primeira(&[&duas, &png, "--json", &j]), "diga qual peça");
     recusa(primeira(&[&a]), "uso: mixer primeira");
+}
+
+/// Item 8.44: quem lê o JSON também fica sabendo que não havia peças perto.
+#[test]
+fn sem_pecas_perto_grava_o_motivo() {
+    separar(&[]).unwrap();
+    let p = Pasta::nova("pecas-longe");
+    let mut c = encaixe(0.3);
+    c.objetos[1].malha = mover(c.objetos[1].malha.clone(), [0.0, 0.0, 90.0]);
+    let json = p.em("r.json");
+    recusa(
+        conferir_pecas(&[&gravar(&p, "longe.mixer", &c), "--json", &json]),
+        "não há duas peças perto",
+    );
+    let v: Value = serde_json::from_slice(&fs::read(&json).unwrap()).unwrap();
+    assert_eq!(
+        v[0]["pecas"],
+        serde_json::json!(["Figura.base", "Figura.pino"])
+    );
+    let motivo = v[0]["motivos"][0].as_str().unwrap();
+    assert!(motivo.contains("não há duas peças perto"), "{motivo}");
+    // Uma peça sozinha também não tem com quem encaixar.
+    c.objetos.truncate(1);
+    let e = conferir_pecas(&[&gravar(&p, "uma.mixer", &c), "--json", &json]).unwrap_err();
+    assert!(matches!(e, crate::saida::Falha::Nao(_)));
+    let v: Value = serde_json::from_slice(&fs::read(&json).unwrap()).unwrap();
+    assert_eq!(v[0]["pecas"], serde_json::json!(["Figura.base", ""]));
 }

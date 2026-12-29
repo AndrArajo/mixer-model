@@ -3,6 +3,7 @@
 use crate::{
     figura::{Figura, arquivo_de_regioes, pasta_da_analise},
     opcoes::{Opcoes, numeros},
+    saida::Falha,
     trabalho::{curto, json_de, olhar, separar, uso},
     ver::cameras,
 };
@@ -361,7 +362,7 @@ pub fn gravar_vistas(l: &[Tela], colunas: usize, saida: &str) -> Result<String, 
     ))
 }
 
-pub fn area(args: &[&str]) -> Result<String, String> {
+pub fn area(args: &[&str]) -> Result<String, Falha> {
     let o = Opcoes::ler(
         args,
         &[
@@ -394,7 +395,8 @@ pub fn area(args: &[&str]) -> Result<String, String> {
         // O gesto diz onde, e o texto o que fazer com ele: "crescer 1 mm".
         (Some(p), Some(g)) => format!("{g}, {p}"),
         (None, None) => {
-            return Err("diga a área em palavras, ou com --na IMAGEM.png --clique X,Y".into());
+            let t = "diga a área em palavras, ou com --na IMAGEM.png --clique X,Y";
+            return Err(Falha::Erro(t.into()));
         }
     };
     let (achada, no) = b.pedir(&pedido)?;
@@ -403,7 +405,8 @@ pub fn area(args: &[&str]) -> Result<String, String> {
     if let Some(e) = espera {
         let l = e.conferir(&b, &achada, &r)?;
         if !l.is_empty() {
-            return Err(format!("não é o que se esperava: {}\n{s}", l.join("; ")));
+            let t = format!("não é o que se esperava: {}\n{s}", l.join("; "));
+            return Err(Falha::Nao(t));
         }
         s.push_str("\nbate com o esperado");
     }

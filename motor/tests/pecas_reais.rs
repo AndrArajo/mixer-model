@@ -42,7 +42,7 @@ fn encaixe(c: &Cena, [a, b]: [&str; 2], tipo: &str) -> Entre {
     let (u, t) = (uso(), Instant::now());
     let espera = Espera {
         tipo: tipo.into(),
-        eixo: DVec3::Z,
+        eixo: Some(DVec3::Z),
     };
     let par = [c.peca(a).unwrap(), c.peca(b).unwrap()];
     let e = conferir(c, par, &espera, &u.encaixes, &u.perfil).unwrap();

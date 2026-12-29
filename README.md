@@ -112,9 +112,8 @@ Ver os problemas, consertar os seguros e engrossar uma parte, simulando antes:
 ```
 
 Para ler por programa, `problemas teste --json ARQ.json` traz em cada item `id` (P1, P2...), `codigo`
-(não muda de uma versão para a outra do `mixer`), `valor`, `limite`, `onde` e `texto`. `pedir`,
-`problemas` e `consertar` saem com 0 quando passa, 1 quando não passa e 2 em erro de uso ou de
-configuração.
+(não muda de uma versão para a outra do `mixer`), `valor`, `limite`, `onde` e `texto`. Todo
+comando sai com 0 quando passa, 1 quando não passa e 2 em erro de uso ou de configuração.
 
 ```bash
 ./dev mixer consertar teste seguros
@@ -204,7 +203,7 @@ Para levar o motor a um projeto de peças sob medida, há um pedido pronto em
 
 ## Comandos mais usados
 
-Todos começam com `./dev mixer`. Sem argumentos, o comando mostra como se usa.
+Todos começam com `./dev mixer`. Com `--help`, o comando mostra como se usa.
 
 | Para | Comandos |
 |---|---|

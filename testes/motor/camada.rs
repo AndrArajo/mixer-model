@@ -2,13 +2,14 @@
 //! pé e a altura que fecha com a camada.
 
 use crate::{
-    comum::blocos,
+    comum::{blocos, consta},
     entre::{cilindro, em},
     oficina::perto,
 };
 use glam::DAffine3;
 use motor::{
-    Arvore, Malha, Mesa, Vizinhanca,
+    Arvore, Cena, Malha, Mesa, Vizinhanca,
+    analise::analisar,
     camada::{
         alturas_que_fecham, apoio_errado, deitar, escadas, fora_da_camada, para_a_mesa, pinos_em_pe,
     },
@@ -16,6 +17,7 @@ use motor::{
     formas,
     perfil::Perfil,
 };
+use serde_json::json;
 
 fn perfil() -> Perfil {
     Uso::padrao().unwrap().perfil
@@ -123,7 +125,8 @@ fn lado_que_nao_e_o_apoio_e_recusado() {
     let diz = apoio_errado(&bola, &perfil(), false).unwrap();
     assert!(diz.contains("encostam na mesa guardada"), "{diz}");
     let pequena = formas::caixa(5.0, 5.0, 5.0);
-    assert!(apoio_errado(&pequena, &perfil(), false).is_some());
+    // Pequena, mas inteira na mesa: é caso de brim (item 8.43).
+    assert_eq!(apoio_errado(&pequena, &perfil(), false), None);
     assert_eq!(apoio_errado(&pequena, &perfil(), true), None, "peça avulsa");
 }
 
@@ -153,4 +156,20 @@ fn altura_que_fecha_com_a_camada() {
     let l = fora_da_camada(&m, &p);
     let z: Vec<f64> = l.iter().map(|f| f.altura_mm.round()).collect();
     assert_eq!(z, [4.0, 10.0]);
+}
+
+/// Item 8.43: um calço de 60,6 mm² assenta inteiro na mesa. Contato pequeno pede brim.
+#[test]
+fn peca_pequena_assenta() {
+    let calco = formas::caixa(6.06, 10.0, 1.4);
+    assert_eq!(apoio_errado(&calco, &perfil(), false), None);
+    let c = Cena::de("calco", calco);
+    let c = crate::oficina::fazer(&c, "mesa", &json!({"lado": [0, 0, -1]})).unwrap();
+    let (r, _) = analisar(&c, "fdm").unwrap();
+    assert!(
+        !r.impede.iter().any(|t| t.contains("mesa")),
+        "{:?}",
+        r.impede
+    );
+    consta(&r.avisos, "só 60.6 mm² encostam na mesa: use brim");
 }

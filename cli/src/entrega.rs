@@ -5,11 +5,12 @@ use crate::{
     figura::analise_autorizada,
     opcoes::Opcoes,
     plugin::{autorizacao, pastas},
+    saida::Falha,
     trabalho::{curto, olhar, separar, uso},
 };
 use motor::{
     cuidados::cuidados,
-    exportar::{Entrega, FORMATOS, entregar},
+    exportar::{Entrega, FORMATOS, RECUSA, entregar},
     medida::sem_confirmar,
     plugin::{self, Plugin, Tipo},
     trabalho::Trabalho,
@@ -44,7 +45,7 @@ fn escritores(formatos: &[&str], com: &[&str], t: &Trabalho) -> Result<Vec<Plugi
     Ok(l)
 }
 
-pub fn exportar(args: &[&str]) -> Result<String, String> {
+pub fn exportar(args: &[&str]) -> Result<String, Falha> {
     let o = Opcoes::ler(
         args,
         &["formatos", "forcar", "com", "autorizar"],
@@ -104,7 +105,13 @@ pub fn exportar(args: &[&str]) -> Result<String, String> {
             &[]
         },
     };
-    let feitos = entregar(&mut t, &e)?;
+    let feitos = entregar(&mut t, &e).map_err(|e| {
+        if e.starts_with(RECUSA) {
+            Falha::Nao(e)
+        } else {
+            Falha::Erro(e)
+        }
+    })?;
     const CABEM: usize = 4;
     let l: Vec<String> = feitos.iter().map(|a| a.display().to_string()).collect();
     let mut s = format!(

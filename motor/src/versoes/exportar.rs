@@ -57,6 +57,9 @@ pub fn exportar(
     entregar(t, &e)
 }
 
+/// Assim começa a recusa de quem não passou na conferência. O resto é erro.
+pub const RECUSA: &str = "não exportei";
+
 /// Grava a versão em `saida/`, um arquivo por formato, só com as peças visíveis. Se alguma
 /// peça tem o lado da mesa guardado, cada uma sai deitada; formato de uma malha só vira um
 /// arquivo por peça, e o 3MF leva todas, lado a lado.
@@ -68,15 +71,13 @@ pub fn entregar(t: &mut Trabalho, e: &Entrega) -> Result<Vec<PathBuf>, String> {
     let faltam = sem_confirmar(&t.medidas()?);
     if !faltam.is_empty() {
         return Err(format!(
-            "não exportei: medida de encaixe sem confirmação: {}. \
+            "{RECUSA}: medida de encaixe sem confirmação: {}. \
              Meça e confirme com `medida NOME confirmar`",
             faltam.join("; ")
         ));
     }
     if let Some(motivo) = t.descarte(versao) {
-        return Err(format!(
-            "não exportei: a {versao} foi descartada ({motivo})"
-        ));
+        return Err(format!("{RECUSA}: a {versao} foi descartada ({motivo})"));
     }
     if !e.impede.is_empty() && e.forcar.is_none_or(|m| m.trim().is_empty()) {
         const CABEM: usize = 4;
@@ -84,7 +85,7 @@ pub fn entregar(t: &mut Trabalho, e: &Entrega) -> Result<Vec<PathBuf>, String> {
         let resto = (resto > 0).then(|| format!("e mais {resto}"));
         let l: Vec<String> = e.impede.iter().take(CABEM).cloned().chain(resto).collect();
         return Err(format!(
-            "não exportei: {}. Para exportar assim mesmo: --forcar \"motivo\"",
+            "{RECUSA}: {}. Para exportar assim mesmo: --forcar \"motivo\"",
             l.join("; ")
         ));
     }
@@ -97,7 +98,7 @@ pub fn entregar(t: &mut Trabalho, e: &Entrega) -> Result<Vec<PathBuf>, String> {
     let grande = |o: &&crate::Objeto| o.malha.triangulos.len() > perfil.triangulos_max;
     if let Some(o) = cena.objetos.iter().find(grande) {
         return Err(format!(
-            "não exportei: {} tem {} triângulos, e o perfil aceita até {}. Reduza com `decimar`",
+            "{RECUSA}: {} tem {} triângulos, e o perfil aceita até {}. Reduza com `decimar`",
             o.nome,
             o.malha.triangulos.len(),
             perfil.triangulos_max
@@ -213,7 +214,7 @@ fn na_mesa(cena: &Cena, perfil: &crate::perfil::Perfil) -> Result<Vec<Cena>, Str
             && let Some(e) = apoio_errado(&m, perfil, o.soltas)
         {
             return Err(format!(
-                "não exportei: {}: {e}. Escolha o lado de novo com a operação mesa",
+                "{RECUSA}: {}: {e}. Escolha o lado de novo com a operação mesa",
                 o.nome
             ));
         }

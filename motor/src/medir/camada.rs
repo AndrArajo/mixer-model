@@ -79,18 +79,27 @@ pub fn deitar(m: &Malha, mesa: Option<&Mesa>) -> Malha {
 }
 
 /// Por que o lado guardado não serve de apoio nesta versão. `m` já está deitada.
-/// `soltas`: partes avulsas, que não precisam somar o contato mínimo de uma peça.
+/// Peça pequena que assenta inteira serve: o contato pequeno dela é aviso, e se resolve com
+/// brim. `soltas`: partes avulsas, em que qualquer face plana basta.
 pub fn apoio_errado(m: &Malha, perfil: &Perfil, soltas: bool) -> Option<String> {
-    let cinco = -(5.0_f64.to_radians().cos());
+    let ate = |graus: f64| -graus.to_radians().cos();
+    let (quase, plana) = (ate(5.0), ate(1.0));
     let baixo = |f: usize| {
         m.cantos(f)
             .iter()
             .all(|p| p[2] <= perfil.base_tolerancia_mm)
     };
     let l = (0..m.triangulos.len()).filter(|&f| baixo(f));
-    let l = l.map(|f| normal_e_area(m, f)).filter(|x| x.0.z < cinco);
-    let (n, area) = l.fold((DVec3::ZERO, 0.0), |s, x| (s.0 + x.0 * x.1, s.1 + x.1));
-    if area <= 0.0 || (!soltas && area < perfil.area_contato_min_mm2) {
+    let l = l.map(|f| normal_e_area(m, f)).filter(|x| x.0.z < quase);
+    let (mut n, mut area, mut plano) = (DVec3::ZERO, 0.0, 0.0);
+    for (normal, a) in l {
+        n += normal * a;
+        area += a;
+        // O fundo de uma bola também está perto da mesa, mas não deita nela.
+        plano += if normal.z < plana { a } else { 0.0 };
+    }
+    let pequena = !soltas && area < perfil.area_contato_min_mm2;
+    if area <= 0.0 || (pequena && plano < perfil.assenta_min_mm2) {
         return Some(format!("só {area:.1} mm² planos encostam na mesa guardada"));
     }
     let torto = (-n.normalize_or_zero().z).min(1.0).acos().to_degrees();

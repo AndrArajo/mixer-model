@@ -129,10 +129,33 @@ fn par(c: &Config, folga: f64, tipo: &str) -> String {
     let u = uso(c);
     let espera = Espera {
         tipo: tipo.into(),
-        eixo: DVec3::Z,
+        eixo: Some(DVec3::Z),
     };
     let r = conferir(&encaixe(folga), [0, 1], &espera, &u.encaixes, &u.perfil).unwrap();
     format!("{} {}", r.em_texto(), json!(r))
+}
+
+/// Uma casquinha solta 1 mm acima do pino.
+fn casca(c: &Config) -> String {
+    let u = uso(c);
+    let mut cena = encaixe(0.3);
+    let solta = em(formas::cubo(0.2), [0.0, 0.0, 19.0]);
+    cena.objetos[0].malha = formas::juntar(&[cena.objetos[0].malha.clone(), solta]);
+    let espera = Espera {
+        tipo: "pino".into(),
+        eixo: None,
+    };
+    let r = conferir(&cena, [0, 1], &espera, &u.encaixes, &u.perfil).unwrap();
+    r.cascas.to_string()
+}
+
+/// Um calço de 60 mm² com o lado da mesa escolhido.
+fn calco(c: &Config) -> String {
+    let calco = Cena::de("a", formas::caixa(6.0, 10.0, 3.0));
+    analise(
+        c,
+        &fazer(&calco, "mesa", &json!({"lado": [0, 0, -1]})).unwrap(),
+    )
 }
 
 fn montagem(c: &Config) -> String {
@@ -227,6 +250,7 @@ fn do_perfil() -> Vec<(&'static str, Value, Olhar)> {
         ("overhang_graus", json!(60), dura()),
         ("base_tolerancia_mm", json!(0.6), dura()),
         ("area_contato_min_mm2", json!(100), magra()),
+        ("assenta_min_mm2", json!(70), Box::new(calco)),
         ("tombo_margem_mm", json!(5), magra()),
         ("farelo_mm3", json!(0.001), dura()),
         ("triangulos_max", json!(10), Box::new(sai)),
@@ -364,10 +388,11 @@ fn dos_encaixes() -> Vec<(&'static str, Value, Olhar)> {
         ),
         ("conferir.encosta_mm", json!(0.2), Box::new(montagem)),
         (
-            "conferir.alcance_mm",
-            json!(0.4),
-            Box::new(|c| par(c, 0.6, "livre")),
+            "conferir.alem_mm",
+            json!(0.05),
+            Box::new(|c| par(c, 0.6, "pino")),
         ),
+        ("conferir.casca_mm", json!(0.5), Box::new(casca)),
         ("conferir.caminho_passo_mm", json!(2), Box::new(montagem)),
         ("cupom.folgas_mm", json!([0.1, 0.2]), Box::new(cupom)),
         ("cupom.margem_mm", json!(6), Box::new(cupom)),

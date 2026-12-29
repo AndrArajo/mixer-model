@@ -2,6 +2,7 @@
 
 use crate::{
     opcoes::Opcoes,
+    saida::Falha,
     trabalho::{abrir, executar, uso, veredito},
 };
 use glam::DVec3;
@@ -11,7 +12,7 @@ use serde_json::json;
 const USO: &str = "fechar-local NOME[/vNN] --centro X,Y,Z --raio MM [--g MM] [--peca NOME] [--tunel] [--rotulo R]\n     \
      fecha vão de até o dobro de --g; --tunel aceita tapar furo que atravessa a peça";
 
-pub fn fechar_local(args: &[&str]) -> Result<String, String> {
+pub fn fechar_local(args: &[&str]) -> Result<String, Falha> {
     let o = Opcoes::ler(args, &["centro", "raio", "g", "peca", "rotulo"], &["tunel"])?;
     let (&[alvo], Some(centro), Some(raio)) =
         (&o.livres[..], o.numeros::<3>("centro")?, o.numero("raio")?)
@@ -19,12 +20,14 @@ pub fn fechar_local(args: &[&str]) -> Result<String, String> {
         return uso(USO);
     };
     if !(0.1..=100.0).contains(&raio) {
-        return Err("--raio precisa ficar entre 0,1 e 100 mm".into());
+        return Err(Falha::Erro(
+            "--raio precisa ficar entre 0,1 e 100 mm".into(),
+        ));
     }
     let s = Sessao::abrir(abrir(alvo)?)?;
     let peca = uma_peca(s.cena(), o.valor("peca"), centro.into(), raio)?;
     let Some(g) = o.numero::<f64>("g")? else {
-        return Err(quanto(s.cena(), peca, centro.into(), raio));
+        return Err(Falha::Erro(quanto(s.cena(), peca, centro.into(), raio)));
     };
     let plano = Plano::ler(&json!({"operacoes": [{
         "op": "fechar_sdf",

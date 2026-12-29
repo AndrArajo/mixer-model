@@ -361,15 +361,17 @@ Hoje o plug-in só entra por `plugin rodar`: não cabe num plano em JSON nem apa
 
 Pedido do André de 29/12/2026, depois de usar a `v0.7.0` em 27 versões, 46 peças, 87 encaixes e 125 zonas livres. Os sete itens foram reproduzidos na versão publicada; o número medido está em cada um. Cada item começa por um teste que falha com esse número. O que não está pedido não muda. Rodar `mixer casos` antes e depois e mostrar a diferença. Peça de lá não entra no Git: rosca e baioneta de teste são feitas por fórmula no próprio teste.
 
-- [ ] 8.39 **Parede (o mais grave: deixa passar peça fina).** A conta sai só dos vértices, pela diagonal da quina (`Espessura`, em `medir/impressao.rs`). Placa 30×30×0,7 de 8 vértices mede 1,212 e a de 1,0 mede 1,732; subdivididas, 0,700 e 1,000; anel de raios 4 e 7,6 com 0,7 de altura mede 0,98. Medir também dentro das faces, pela normal da face, com erro de até 0,02 mm em qualquer triangulação. Dar a porcentagem da ÁREA abaixo de cada limite, e deixar usar isso nas regras. A porcentagem de vértices continua no campo de hoje.
-- [ ] 8.40 **Rosca.** Com o eixo dado, face perpendicular a ele não entra na folga típica. A folga menor continua olhando os filetes até a ponta. Lupa M52×0,75 na fase certa: típica 0,37, "frouxo"; sem a ponta plana, 0,11. A M37, igual, dá 0,19.
-- [ ] 8.41 **Alcance** de `pecas-conferir`: por padrão, o máximo aceito mais 0,5 mm, ajustável por tipo, no lugar do 1,5 fixo. Folga real de 2,0 com faixa [0,3, 3,5] responde "não há duas peças perto"; baioneta com 0,20 e um vão de 1,4 ao lado dá típica 1,40, "frouxo".
-- [ ] 8.42 **Aperto permitido.** Se a faixa aceita folga negativa e a menor está dentro dela, o volume dividido não recusa. Pino com -0,04 em atrito [-0,05, 0,15] é recusado por 12,55 mm³. Fora da faixa, continua recusando.
-- [ ] 8.43 **Peça pequena.** A operação `mesa` recusa o calço de 60,6 mm² ("só 60.6 mm² planos encostam"). Contato pequeno vira aviso de brim; `mesa_errada` só quando o lado não assenta de fato.
-- [ ] 8.44 **Código de saída:** 0 passa, 1 não passa, 2 erro de uso ou de configuração. Hoje os três erros testados saem com 1. "Sem peças perto" grava o JSON com esse motivo; hoje não grava nada.
-- [ ] 8.45 **Argumentos:** aceitar `--z=-2,2`, e `--help` em cada comando.
+- [x] 8.39 **Parede (o mais grave: deixa passar peça fina).** A conta sai só dos vértices, pela diagonal da quina (`Espessura`, em `medir/impressao.rs`). Placa 30×30×0,7 de 8 vértices mede 1,212 e a de 1,0 mede 1,732; subdivididas, 0,700 e 1,000; anel de raios 4 e 7,6 com 0,7 de altura mede 0,98. Medir também dentro das faces, pela normal da face, com erro de até 0,02 mm em qualquer triangulação. Dar a porcentagem da ÁREA abaixo de cada limite, e deixar usar isso nas regras. A porcentagem de vértices continua no campo de hoje.
+- [x] 8.40 **Rosca.** Com o eixo dado, face perpendicular a ele não entra na folga típica. A folga menor continua olhando os filetes até a ponta. Lupa M52×0,75 na fase certa: típica 0,37, "frouxo"; sem a ponta plana, 0,11. A M37, igual, dá 0,19.
+- [x] 8.41 **Alcance** de `pecas-conferir`: por padrão, o máximo aceito mais 0,5 mm, ajustável por tipo, no lugar do 1,5 fixo. Folga real de 2,0 com faixa [0,3, 3,5] responde "não há duas peças perto"; baioneta com 0,20 e um vão de 1,4 ao lado dá típica 1,40, "frouxo".
+- [x] 8.42 **Aperto permitido.** Se a faixa aceita folga negativa e a menor está dentro dela, o volume dividido não recusa. Pino com -0,04 em atrito [-0,05, 0,15] é recusado por 12,55 mm³. Fora da faixa, continua recusando.
+- [x] 8.43 **Peça pequena.** A operação `mesa` recusa o calço de 60,6 mm² ("só 60.6 mm² planos encostam"). Contato pequeno vira aviso de brim; `mesa_errada` só quando o lado não assenta de fato.
+- [x] 8.44 **Código de saída:** 0 passa, 1 não passa, 2 erro de uso ou de configuração. Hoje os três erros testados saem com 1. "Sem peças perto" grava o JSON com esse motivo; hoje não grava nada.
+- [x] 8.45 **Argumentos:** aceitar `--z=-2,2`, e `--help` em cada comando.
 
 **Pronto quando (A):** os sete testes passam, `mixer casos` foi comparado e mostrado, as peças do projeto de geometria dão o mesmo que o validador de lá sem as compensações de `motor_mixer.py`, e o pacote novo está montado com notas e soma. Publicar só com o ok do André.
+
+**Situação em 29/12/2026:** pronta e publicada na `v0.8.0`. Contra o validador da geometria, 178 de 187 encaixes dão o mesmo veredito; os 9 que restam ficam no limite exato da faixa. As 125 zonas livres não foram comparadas.
 
 ### Arrumação do código, entre as duas partes
 
@@ -473,6 +475,19 @@ Uma linha diz onde e o quê: `em "braço direito": decimar 50%`. Serve para gent
   - pôr um vértice numa posição escrita, sem arquivo `.npz`: `em vértice 1234: ir para 10,5,30`. Hoje só o `mover_vertices_npz` faz isso;
   - número de vértice só vale na versão em que foi lido: se os triângulos mudaram, recusa e pede a coordenada. Coordenada longe da superfície ou entre dois pontos vira pergunta;
   - a conferência é a mesma: malha, parede e área. Depois da edição, conferir que o mapa de partes e os nomes continuam certos, e avisar qual parte mudou.
+
+- [ ] 8.63 Imagem no próprio pedido (pedido do André de 29/12/2026): `./dev mixer pedir NOME separar ... --simular --imagem ARQ.png`, e o mesmo no `consertar` e na linha (`com imagem`, 8.55).
+  - antes em cima e depois embaixo, com ou sem `--simular`. Simulando, nenhuma versão é criada. Sem `--imagem`, a resposta continua só em números;
+  - quando o pedido separa peças, elas aparecem também afastadas, para ver o corte. É só na imagem: a posição guardada não muda. Com o vão de 0,3 mm da sololeving v156, o corte quase não se vê com as peças no lugar;
+  - quando a mudança é pequena, incluir um close da área mexida;
+  - se o pedido for recusado, dizer isso e não gravar um "depois" igual ao antes;
+  - até lá, quem faz é o `ensaiar NOME PLANO.json --imagem ARQ.png`, que pede o plano em JSON e não mostra riscos nem montagem.
+
+- [ ] 8.64 Visão sem sombras (pedido do André de 29/12/2026): `--sem-sombra` no `render`, no `ensaiar`, no `comparar` e na imagem do pedido (8.63), em cinza e com textura. Some a sombra que uma parte joga na outra, mas a forma continua legível. Hoje o mais perto é o `render --modo textura`, só com a sombra fraca, e o `ensaiar` sai sempre em cinza com sombra.
+- [ ] 8.65 Corte inclinado, que acompanha o pescoço (pedido do André de 29/12/2026): `em "cabeça": separar`, sem escrever caixa.
+  - achar sozinho o plano que melhor passa pela emenda da parte, com qualquer inclinação, e mostrar o ângulo e o que fica de cada lado. Também aceitar o plano escrito, por ponto e direção;
+  - avisar quando sobra pedaço da parte do outro lado do corte, com a área e o lugar;
+  - caso de teste: eudes47, que é inclinada para trás. A caixa reta em Z = 74 é aceita, mas deixa uma aba da parte de trás da cabeça no corpo; pelo nome, `destacar` recusa ("a área se prende no resto em 2 lugares, que não ficam no mesmo plano"). Pronto quando a cabeça sai pelo nome, sem aba, com as duas peças fechadas.
 
 Fica para depois, sem refazer nada: perguntar entre versões, como `mostrar parede de "mão" em v03 até v07`, para achar onde um defeito nasceu. Fica de fora: laço, função, variável que muda e regra de gosto. Cada pedido tem um jeito só de ser escrito.
 

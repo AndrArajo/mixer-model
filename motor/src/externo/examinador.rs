@@ -181,6 +181,7 @@ impl Plugin {
             centro: onde.map(|o| o.0),
             raio_mm: onde.map(|o| o.1),
             tamanho_mm: onde.map(|o| o.1 * 2.0),
+            pontos: None,
             impede: x.impede,
             causa: x.causa,
             como: x.como,

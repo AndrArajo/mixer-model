@@ -84,7 +84,8 @@ fn recusa<T, E: std::fmt::Display>(r: Result<T, E>, diz: &str) {
 }
 
 #[track_caller]
-fn diz(texto: &str, partes: &[&str]) {
+fn diz(texto: &(impl std::fmt::Display + ?Sized), partes: &[&str]) {
+    let texto = texto.to_string();
     for p in partes {
         assert!(texto.contains(p), "falta \"{p}\" em:\n{texto}");
     }

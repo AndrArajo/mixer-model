@@ -60,7 +60,7 @@ fn analisar_peca_ruim_mostra_onde() {
         &sem,
         &[
             "cascas 3",
-            "parede mínima 0.800 mm",
+            "parede mínima 0.799 mm",
             "mm em ",
             "1 casca(s) solta(s) no ar",
             "parede abaixo de 1.2 mm",

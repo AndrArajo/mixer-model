@@ -306,3 +306,16 @@ fn engrossar_uma_chapa_ondulada() {
         )],
     );
 }
+
+/// Uma chapa de 8 vértices, em que todos estão na quina, também engrossa.
+#[test]
+fn engrossar_chapa_de_poucos_triangulos() {
+    let c = Cena::de("a", formas::caixa(30.0, 30.0, 0.7));
+    let c = fazer(&c, "engrossar", &json!({"minimo_mm": 1.2})).unwrap();
+    let (r, _) = motor::analise::analisar(&c, "fdm").unwrap();
+    assert!(
+        r.pecas[0].parede.minima_mm.unwrap() >= 1.18,
+        "{:?}",
+        r.pecas[0].parede
+    );
+}

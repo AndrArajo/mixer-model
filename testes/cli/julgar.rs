@@ -107,6 +107,7 @@ fn validar_junta_tudo_e_anota_no_diario() {
     recusa(validar(&[]), "uso: mixer validar");
     criterio(&[&t, "balanco_pct=-5"]).unwrap();
     let e = validar(&[&t]).unwrap_err();
+    assert!(matches!(e, crate::saida::Falha::Nao(_)));
     diz(
         &e,
         &["critério: 1 de 9 fora: balanco_pct", "v01: não passou"],

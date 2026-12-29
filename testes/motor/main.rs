@@ -42,6 +42,7 @@ mod frase;
 mod furos;
 mod guia;
 mod imagem;
+mod impressao;
 mod imprimir;
 mod insumos;
 mod lado;

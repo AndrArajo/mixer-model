@@ -35,6 +35,9 @@ pub struct Achado {
     /// A área em volta do centro.
     pub raio_mm: Option<f64>,
     pub tamanho_mm: Option<f64>,
+    /// Em quantos pontos medidos ele aparece: menos pontos, no mesmo lugar, é menos problema.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pontos: Option<usize>,
     /// Impede de imprimir, ou só avisa.
     pub impede: bool,
     /// De onde costuma vir.
@@ -97,6 +100,7 @@ struct Novo<'a> {
     /// O meio e o raio da área.
     onde: Option<([f64; 3], f64)>,
     tamanho: Option<f64>,
+    pontos: Option<usize>,
     /// O que se mediu ali e a unidade. Sem isto, valem os números da regra.
     valor: Option<(f64, f64, &'static str)>,
     como: &'a str,
@@ -176,6 +180,7 @@ fn da_peca(
                 centro: n.onde.map(|c| c.0),
                 raio_mm: n.onde.map(|c| c.1),
                 tamanho_mm: n.tamanho.or(n.onde.map(|c| c.1 * 2.0)),
+                pontos: n.pontos,
                 impede: a.forca == Forca::Impede,
                 causa: causa(medida).into(),
                 como: n.como.into(),
@@ -195,6 +200,7 @@ fn da_peca(
         por(
             "furos",
             Novo {
+                pontos: None,
                 problema: format!("furo de {:.1} mm em volta", f.perimetro),
                 onde: Some((f.centro, r)),
                 tamanho: Some(f.perimetro),
@@ -306,6 +312,7 @@ fn da_peca(
         problema: format!("{que}{:.2} mm, mínimo {quer}", m.menor),
         onde: Some((m.centro, raio(m))),
         valor: Some((m.menor, quer, "mm")),
+        pontos: Some(m.pontos),
         como: "engrossar",
         // A zona só limita: quem diz para agir nela é a região. A queda fica fora da mancha.
         conserto: op(

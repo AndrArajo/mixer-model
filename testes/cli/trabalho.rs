@@ -132,7 +132,7 @@ fn recusa_volta_e_diz_por_que() {
         "--zona",
         TOPO,
     ]);
-    let e = r.unwrap_err();
+    let e = r.unwrap_err().to_string();
     curta(&e);
     diz(
         &e,

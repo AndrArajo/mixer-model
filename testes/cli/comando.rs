@@ -239,12 +239,89 @@ fn o_codigo_de_saida_dos_pedidos() {
     ] {
         assert_eq!(codigo(uso), 2, "{uso:?}");
     }
-    // Os da v0.7.0 continuam como eram.
+    // Os da v0.7.0 também (item 8.44).
     for antigo in [
         &["voar"][..],
         &["analisar"],
         &["info", "--config", "nao-existe"],
     ] {
-        assert_eq!(codigo(antigo), 1, "{antigo:?}");
+        assert_eq!(codigo(antigo), 2, "{antigo:?}");
     }
+}
+
+fn codigo(args: &[&str]) -> i32 {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_mixer"));
+    c.args(args).output().unwrap().status.code().unwrap()
+}
+
+/// Item 8.44: 0 passa, 1 não passa, 2 erro de uso ou de configuração, em todos os comandos.
+#[test]
+fn erro_de_uso_e_de_configuracao_saem_com_2() {
+    let p = Pasta::nova("comando-codigos");
+    let a = p.em("a.mixer");
+    let mut c = Cena::de("base", formas::caixa(20.0, 20.0, 5.0));
+    let mut alto = formas::caixa(10.0, 10.0, 5.0);
+    alto.posicoes.iter_mut().for_each(|p| p[2] += 4.0);
+    c.objetos.push(motor::Objeto::novo("topo", alto));
+    arquivos::gravar(&c, a.as_ref()).unwrap();
+    for erro in [
+        &["voar"][..],
+        &["analisar"],
+        &["analisar", "nao-existe.stl"],
+        &["info", "--config", "nao-existe"],
+        &["analisar", &a, "--perfil", "nao-existe"],
+        &["pecas-conferir", &a, "--tipo", "nao-existe"],
+        &[
+            "pecas-conferir",
+            &a,
+            "--ajustar",
+            "encaixes.tipos.pino.aceita=[0,1]",
+        ],
+        &["exportar", &p.em("nada")],
+        &["validar", &p.em("nada")],
+        &["config", "conferir", "--config", "nao-existe"],
+    ] {
+        assert_eq!(codigo(erro), 2, "{erro:?}");
+    }
+    // As peças se atravessam, e uma não sai da outra: a conta foi feita, e a resposta é não.
+    assert_eq!(codigo(&["pecas-conferir", &a, "--tipo", "colado"]), 1);
+    assert_eq!(codigo(&["pecas-conferir", &a, "base", "topo"]), 1);
+    assert_eq!(codigo(&["analisar", &a, "--sem-imagem"]), 0, "só mede");
+    let (fina, t) = (p.em("fina.mixer"), p.em("t"));
+    let chapa = Cena::de("Figura", formas::caixa(30.0, 30.0, 0.7));
+    arquivos::gravar(&chapa, fina.as_ref()).unwrap();
+    let (certo, _, erro) = mixer(&["novo", &fina, "--nome", &t]);
+    assert!(certo, "{erro}");
+    assert_eq!(codigo(&["exportar", &t]), 1, "a parede não deixa");
+    assert_eq!(codigo(&["exportar", &t, "--formatos", "xyz"]), 2);
+    let stl = p.em("fina.stl");
+    arquivos::gravar(&chapa, stl.as_ref()).unwrap();
+    assert_eq!(codigo(&["info", &stl, "--cima=y"]), 0);
+}
+
+/// Item 8.45: `--help` em cada comando mostra o uso dele, e nada acontece.
+#[test]
+fn todo_comando_tem_ajuda() {
+    let ajuda = mixer(&[]).1;
+    let nomes = ajuda.lines().filter_map(|l| l.strip_prefix("  mixer "));
+    let nomes: Vec<&str> = nomes.map(|l| l.split(' ').next().unwrap()).collect();
+    assert!(nomes.len() > 50, "{nomes:?}");
+    for n in nomes {
+        let (certo, saida, erro) = mixer(&[n, "--help"]);
+        assert!(certo && erro.is_empty(), "{n}: {erro}");
+        assert!(saida.contains(&format!("mixer {n}")), "{n}: {saida}");
+    }
+    let t = mixer(&["pecas-conferir", "x", "--help"]).1;
+    assert!(
+        t.contains("--eixo X,Y,Z") && t.contains("recusa apertado"),
+        "{t}"
+    );
+    // Valor colado vale também no que serve para todos.
+    let t = mixer(&[
+        "config",
+        "parede_min",
+        "--ajustar=perfis.fdm.parede_min_mm=1.7",
+    ])
+    .1;
+    assert!(t.contains("1.7"), "{t}");
 }

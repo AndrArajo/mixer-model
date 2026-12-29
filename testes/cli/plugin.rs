@@ -31,7 +31,7 @@ fn escrever(p: &Pasta, nome: &str, tipo: &str, script: &str, muda: Value) {
 }
 
 fn chamar(p: &Pasta, args: &[&str]) -> Result<String, String> {
-    plugin_em(args, &p.0.join("plugins"), &p.0)
+    plugin_em(args, &p.0.join("plugins"), &p.0).map_err(|e| e.to_string())
 }
 
 const NOTA: &str = r#"echo '{"nota": 9, "unidade": "pontos", "texto": "ok"}' > resposta.json"#;

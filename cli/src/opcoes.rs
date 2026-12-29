@@ -24,10 +24,19 @@ impl<'a> Opcoes<'a> {
                 o.livres.push(a);
                 continue;
             };
+            // O valor vem depois ou colado: `--z -2,2` e `--z=-2,2`.
+            let (nome, colado) = match nome.split_once('=') {
+                Some((n, v)) => (n, Some(v)),
+                None => (nome, None),
+            };
             if sem_valor.contains(&nome) {
+                if colado.is_some() {
+                    return Err(format!("--{nome} não leva valor"));
+                }
                 o.chaves.push(nome);
             } else if com_valor.contains(&nome) {
-                let v = resto.next().ok_or(format!("falta o valor de --{nome}"))?;
+                let v = colado.or_else(|| resto.next().copied());
+                let v = v.ok_or(format!("falta o valor de --{nome}"))?;
                 o.pares.push((nome, v));
             } else {
                 let aceitas: Vec<String> = com_valor

@@ -63,7 +63,7 @@ macro_rules! medidas {
 }
 
 /// Todas, na ordem em que o relatório as mostra.
-pub const MEDIDAS: [Medida; 30] = medidas! {
+pub const MEDIDAS: [Medida; 32] = medidas! {
     IMPEDE "furos" "furos na malha";
     IMPEDE "arestas_ruins" "arestas com 3 faces ou mais, ou viradas";
     IMPEDE "superficies_encostadas" "arestas que ficam ruins quando o STL junta os pontos";
@@ -86,6 +86,8 @@ pub const MEDIDAS: [Medida; 30] = medidas! {
     UMA "pinos_fracos" "pinos em pé mais finos do que o encaixe pede";
     MENOR_NA_AREA "parede_mm" "a parede mais fina, sem contar quina";
     MENOR_NA_AREA "fio_mm" "o fio ou a ponta mais fina";
+    UMA "parede_abaixo_do_minimo_pct" "parte da área com parede abaixo da mínima do perfil";
+    UMA "parede_abaixo_do_recomendado_pct" "parte da área com parede abaixo da recomendada do perfil";
     NA_AREA "balanco_mm2" "área em balanço";
     UMA "altura_mm" "altura deitada na mesa";
     UMA "largura_mm" "tamanho em X deitada na mesa";
@@ -173,6 +175,8 @@ pub fn conta(medida: &str, p: &Peca, contato_min_mm2: f64) -> f64 {
         "farelos" => n(p.farelos),
         "vertices_soltos" => n(d.vertices_soltos),
         "fios_finos" => n(p.parede.saliencias_finas.len()),
+        "parede_abaixo_do_minimo_pct" => p.parede.area_abaixo_do_minimo_pct,
+        "parede_abaixo_do_recomendado_pct" => p.parede.area_abaixo_do_recomendado_pct,
         "balanco_pct" => p.balanco.pct,
         "balanco_mm2" => p.balanco.area_mm2,
         "degraus" => p.degraus.iter().map(|d| d.linhas).fold(0.0, f64::max),
@@ -274,7 +278,7 @@ fn frases(medida: &str, p: &Peca, perfil: &Perfil) -> Vec<String> {
             }
         ),
         "ponta_abaixo_mm2" => format!("ponta de {:.1} mm² abaixo do apoio", a.ponta_abaixo_mm2),
-        "falta_contato_mm2" => format!("só {:.1} mm² encostam na mesa", a.area_mm2),
+        "falta_contato_mm2" => format!("só {:.1} mm² encostam na mesa: use brim", a.area_mm2),
         "faces_que_se_cruzam" => format!("{} faces se cruzam", p.faces_que_se_cruzam),
         "faces_sem_area" => format!("{} faces sem área", d.faces_sem_area),
         "farelos" => format!("{} casca(s) solta(s) quase sem volume", p.farelos),

@@ -86,7 +86,7 @@ pub fn conferir(antes: &Cena, depois: &Cena, par: &Par, uso: &Uso) -> Result<Con
     let velhas = antes.malhas().filter(|_| par.cortado);
     let velhas: Vec<Arvore> = velhas.map(Arvore::nova).collect();
     let c = &uso.encaixes.conferir;
-    let alcance = c.alcance_mm.max(par.vao_mm * 2.0);
+    let alcance = c.em_volta().max(par.vao_mm * 2.0);
     let mut l = vaos(&arvores[1], &arvores[0], &velhas, alcance);
     let contato_mm2: f64 = l.iter().map(|x| x.1).sum();
     let vao_mm = (!l.is_empty()).then(|| fatia(&mut l, 0.5));

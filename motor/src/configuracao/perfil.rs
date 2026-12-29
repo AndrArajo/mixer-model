@@ -34,6 +34,9 @@ pub struct Perfil {
     pub base_tolerancia_mm: f64,
     #[schemars(range(min = 0.0, max = 100000.0))]
     pub area_contato_min_mm2: f64,
+    /// Peça que encosta menos do que o mínimo ainda assenta se ao menos isto deita na mesa.
+    #[schemars(range(min = 0.0, max = 100000.0))]
+    pub assenta_min_mm2: f64,
     /// Quanto o centro de massa precisa ficar para dentro da borda do apoio.
     #[schemars(range(min = 0.0, max = 100.0))]
     pub tombo_margem_mm: f64,

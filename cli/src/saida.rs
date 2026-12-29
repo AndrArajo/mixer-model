@@ -1,6 +1,7 @@
 //! Como um comando termina: o que ele diz e o código de saída. 0 passa, 1 não passa, 2 erro de
-//! uso ou de configuração. Os comandos da v0.7.0 ainda saem com 1 em qualquer falha.
+//! uso ou de configuração.
 
+use motor::frase::Parada;
 use std::fmt;
 
 /// Por que não deu.
@@ -15,6 +16,18 @@ pub enum Falha {
 impl From<String> for Falha {
     fn from(e: String) -> Self {
         Self::Erro(e)
+    }
+}
+
+impl From<&str> for Falha {
+    fn from(e: &str) -> Self {
+        Self::Erro(e.into())
+    }
+}
+
+impl From<Parada> for Falha {
+    fn from(e: Parada) -> Self {
+        Self::Erro(e.into())
     }
 }
 
@@ -43,12 +56,10 @@ impl Saida {
     }
 }
 
+/// O comando que só faz ou só mede não tem recusa: o que falha nele é erro.
 impl From<Result<String, String>> for Saida {
     fn from(r: Result<String, String>) -> Self {
-        match r {
-            Ok(t) => Self::nova(t, 0, false),
-            Err(e) => Self::nova(e, 1, true),
-        }
+        r.map_err(Falha::Erro).into()
     }
 }
 

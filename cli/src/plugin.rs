@@ -3,6 +3,7 @@
 use crate::{
     config::ativa,
     opcoes::Opcoes,
+    saida::Falha,
     trabalho::{
         TRABALHOS, abrir, curto, fechar, json_de, olhar, resposta, separar, uso, veredito, zona,
     },
@@ -160,11 +161,11 @@ const USO: &str = "plugin listar\n     \
      mixer plugin rodar NOME ENTRADA SAIDA           (tipo arquivo)\n     \
      mixer plugin cancelar TRABALHO";
 
-pub fn plugin(args: &[&str]) -> Result<String, String> {
+pub fn plugin(args: &[&str]) -> Result<String, Falha> {
     plugin_em(args, Path::new(PLUGINS), Path::new(TRABALHOS))
 }
 
-pub fn plugin_em(args: &[&str], raiz: &Path, trabalhos: &Path) -> Result<String, String> {
+pub fn plugin_em(args: &[&str], raiz: &Path, trabalhos: &Path) -> Result<String, Falha> {
     let o = Opcoes::ler(
         args,
         &[
@@ -202,7 +203,13 @@ pub fn plugin_em(args: &[&str], raiz: &Path, trabalhos: &Path) -> Result<String,
         ["rodar", nome, entrada, saida] => {
             let p = plugin::achar_em(&raizes, nome)?;
             let pasta = pasta_nova(&trabalhos.join(".arquivos"), nome)?;
-            converter(&p, Path::new(entrada), Path::new(saida), &pasta, autorizado)
+            Ok(converter(
+                &p,
+                Path::new(entrada),
+                Path::new(saida),
+                &pasta,
+                autorizado,
+            )?)
         }
         ["rodar", nome, alvo] => {
             let p = plugin::achar_em(&raizes, nome)?;
@@ -301,7 +308,7 @@ fn converter(
     ))
 }
 
-fn rodar(c: &Chamado, alvo: &str, rotulo: Option<&str>) -> Result<String, String> {
+fn rodar(c: &Chamado, alvo: &str, rotulo: Option<&str>) -> Result<String, Falha> {
     let mut s = Sessao::abrir(abrir(alvo)?)?;
     match c.plugin.ficha.tipo {
         Tipo::Operacao => {
@@ -341,10 +348,12 @@ fn rodar(c: &Chamado, alvo: &str, rotulo: Option<&str>) -> Result<String, String
             "{} é um pedido: use pedir NOME {} \"ÁREA\"",
             c.plugin.nome(),
             c.plugin.composto()
-        )),
+        )
+        .into()),
         Tipo::Detector | Tipo::Validador => Err(format!(
             "{} olha a figura quando está em detectores ou validadores, em regras.json",
             c.plugin.nome()
-        )),
+        )
+        .into()),
     }
 }

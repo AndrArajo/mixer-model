@@ -175,7 +175,10 @@ fn parede(p: &Peca) -> String {
     let minima = w
         .minima_mm
         .map_or("sem medida".into(), |m| format!("mínima {m:.3} mm"));
-    format!("{minima}, {:.1}% fina", w.abaixo_do_minimo_pct)
+    format!(
+        "{minima}, {:.1}% fina ({:.1}% da área)",
+        w.abaixo_do_minimo_pct, w.area_abaixo_do_minimo_pct
+    )
 }
 
 pub fn poucos(l: &[String]) -> String {

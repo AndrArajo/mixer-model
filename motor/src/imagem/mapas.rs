@@ -159,11 +159,20 @@ pub fn cores_de_problemas(m: &Malha, detalhe: &Detalhe, perfil: &Perfil) -> Vec<
         .map(|p| p[2])
         .fold(f32::INFINITY, f32::min);
     let limite = -perfil.overhang_graus.to_radians().cos();
+    // Face grande e fina só tem vértice na quina, onde ele mede a diagonal.
+    let mut espessura = detalhe.espessura.clone();
+    for x in &detalhe.nas_faces {
+        if f64::from(x.mm) < perfil.parede_min_mm {
+            for v in m.triangulos[x.face as usize] {
+                espessura[v as usize] = espessura[v as usize].min(x.mm);
+            }
+        }
+    }
     let mut cores: Vec<Cor> = m
         .normais_dos_vertices()
         .iter()
         .zip(&m.posicoes)
-        .zip(&detalhe.espessura)
+        .zip(&espessura)
         .map(|((n, p), &t)| {
             if f64::from(t) < perfil.parede_min_mm {
                 VERMELHO

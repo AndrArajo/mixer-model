@@ -12,7 +12,7 @@ use motor::{
     prontas,
     solidos::{Conta, combinar},
 };
-use serde_json::json;
+use serde_json::{Value, json};
 
 pub fn em(mut m: Malha, d: [f64; 3]) -> Malha {
     for p in &mut m.posicoes {
@@ -50,7 +50,7 @@ fn olhar(c: &Cena, tipo: &str) -> Result<Entre, String> {
     let uso = Uso::padrao().unwrap();
     let espera = Espera {
         tipo: tipo.into(),
-        eixo: DVec3::Z,
+        eixo: Some(DVec3::Z),
     };
     conferir(c, [0, 1], &espera, &uso.encaixes, &uso.perfil)
 }
@@ -119,7 +119,7 @@ fn faces_encostadas_e_pecas_longe() {
     }
     consta(
         &olhar(&c, "colado").unwrap().motivos,
-        "não têm faces a menos de 1.5 mm",
+        "não têm faces a menos de 0.70 mm",
     );
     let (a, b) = (c.malha_no_lugar(0), c.malha_no_lugar(1));
     assert!(!vizinhas(&a, &b, 1.5) && vizinhas(&a, &b, 31.0));
@@ -135,7 +135,7 @@ fn o_tipo_diz_onde_a_folga_vale() {
         let uso = Uso::novo(&Config::padrao().com("teste", &t).unwrap(), "fdm").unwrap();
         let espera = Espera {
             tipo: "teste".into(),
-            eixo: DVec3::Z,
+            eixo: Some(DVec3::Z),
         };
         conferir(c, [0, 1], &espera, &uso.encaixes, &uso.perfil).unwrap()
     };
@@ -149,7 +149,7 @@ fn o_tipo_diz_onde_a_folga_vale() {
     assert_eq!(r.motivos, [""; 0]);
     assert!(mede(&c, "paredes").folga_tipica_mm.is_none());
 
-    let mut c = encaixe(1.2);
+    let mut c = encaixe(0.7);
     assert_eq!(mede(&c, "volume").motivos, [""; 0]);
     consta(&mede(&c, "paredes").motivos, "frouxo");
     for p in &mut c.objetos[1].malha.posicoes {
@@ -168,7 +168,7 @@ fn pedido_sem_sentido_e_recusado() {
     let com = |eixo, pecas| {
         let e = Espera {
             tipo: "pino".into(),
-            eixo,
+            eixo: Some(eixo),
         };
         conferir(&c, pecas, &e, &uso.encaixes, &uso.perfil)
     };
@@ -186,7 +186,7 @@ fn peca_aberta_ou_do_avesso_nao_passa_calada() {
         let uso = Uso::novo(&Config::padrao().com("teste", &t).unwrap(), "fdm").unwrap();
         let espera = Espera {
             tipo: "vago".into(),
-            eixo: DVec3::Z,
+            eixo: Some(DVec3::Z),
         };
         conferir(c, [0, 1], &espera, &uso.encaixes, &uso.perfil).unwrap()
     };
@@ -211,16 +211,173 @@ fn peca_aberta_ou_do_avesso_nao_passa_calada() {
 #[test]
 fn faces_so_com_vao_nao_sao_encaixe() {
     let mut c = Cena::de("base", formas::caixa(20.0, 20.0, 5.0));
-    let alto = em(formas::caixa(10.0, 10.0, 5.0), [0.0, 0.0, 6.0]);
+    let alto = em(formas::caixa(10.0, 10.0, 5.0), [0.0, 0.0, 5.6]);
     c.objetos.push(Objeto::novo("topo", alto));
     for tipo in ["pino", "colado"] {
         let r = olhar(&c, tipo).unwrap();
         assert!(r.so_perto(), "{r:?}");
-        consta(&r.motivos, "não se encostam: vão de 1.00 mm");
+        consta(&r.motivos, "não se encostam: vão de 0.60 mm");
     }
     // Um vão do tamanho da folga aceita é o de peças cortadas com folga.
     for p in &mut c.objetos[1].malha.posicoes {
-        p[2] -= 0.7;
+        p[2] -= 0.3;
     }
     assert_eq!(olhar(&c, "pino").unwrap().motivos, [""; 0]);
+}
+
+/// Malha de revolução: anéis com os mesmos pontos, de baixo para cima por fora, com um leque
+/// fechando o primeiro e o último.
+fn girada(aneis: &[Vec<DVec3>]) -> Malha {
+    let n = aneis[0].len() as u32;
+    let mut m = Malha::default();
+    let mut pontos: Vec<DVec3> = aneis.iter().flatten().copied().collect();
+    let meio = |l: &Vec<DVec3>| DVec3::Z * (l.iter().map(|p| p.z).sum::<f64>() / f64::from(n));
+    pontos.extend([meio(&aneis[0]), meio(aneis.last().unwrap())]);
+    m.posicoes = pontos.iter().map(|p| p.as_vec3().to_array()).collect();
+    let k = aneis.len() as u32;
+    for i in 0..n {
+        let j = (i + 1) % n;
+        for a in 0..k - 1 {
+            let (b, c) = (a * n, (a + 1) * n);
+            m.triangulos
+                .extend([[b + i, b + j, c + j], [b + i, c + j, c + i]]);
+        }
+        let topo = (k - 1) * n;
+        m.triangulos
+            .extend([[j, i, k * n], [topo + i, topo + j, k * n + 1]]);
+    }
+    m
+}
+
+/// Uma rosca M52 × 0,75 rosqueada até perto do ombro: `raio` é quanto se tira do macho, e
+/// `ponta`, quanto se devolve no último meio fio. O ombro plano fica a 0,37 mm.
+fn rosca(raio: f64, ponta: f64) -> Cena {
+    const PASSO: f64 = 0.75;
+    const LADOS: usize = 180;
+    const FUNDO: f64 = 0.406;
+    let onda = |z: f64, i: usize| {
+        let f = (z / PASSO - i as f64 / LADOS as f64).rem_euclid(1.0);
+        26.0 - FUNDO * (2.0 * f - 1.0).abs()
+    };
+    let anel = |z: f64, r: &dyn Fn(usize) -> f64| -> Vec<DVec3> {
+        let volta = (0..LADOS).map(|i| {
+            let (s, c) = (i as f64 / LADOS as f64 * std::f64::consts::TAU).sin_cos();
+            DVec3::new(r(i) * c, r(i) * s, z)
+        });
+        volta.collect()
+    };
+    let alturas = |de: f64| (0..=48).map(move |k| de + f64::from(k) / 16.0 * PASSO);
+    let macho = alturas(2.37).map(|z| {
+        let menos = if z < 2.37 + PASSO / 2.0 {
+            raio - ponta
+        } else {
+            raio
+        };
+        anel(z, &|i| onda(z, i) - menos)
+    });
+    let macho = girada(&macho.collect::<Vec<_>>());
+    let mut femea = vec![anel(0.0, &|_| 29.0), anel(4.25, &|_| 29.0)];
+    let dentro: Vec<f64> = alturas(2.0).collect();
+    femea.extend(dentro.iter().rev().map(|&z| anel(z, &|i| onda(z, i))));
+    let mut c = Cena::de("adaptador", girada(&femea));
+    c.objetos.push(Objeto::novo("lupa", macho));
+    c
+}
+
+fn com_tipo(c: &Cena, tipo: Value) -> Entre {
+    let t = json!({"encaixes": {"tipos": {"teste": tipo}}});
+    let uso = Uso::novo(&Config::padrao().com("teste", &t).unwrap(), "fdm").unwrap();
+    let espera = Espera {
+        tipo: "teste".into(),
+        eixo: Some(DVec3::Z),
+    };
+    conferir(c, [0, 1], &espera, &uso.encaixes, &uso.perfil).unwrap()
+}
+
+/// Item 8.40: a ponta plana da rosca não é folga dela.
+#[test]
+fn a_ponta_plana_nao_entra_na_folga_da_rosca() {
+    let tipo = || json!({"folga_mm": 0.2, "aceita_mm": [0.08, 0.35], "mede": "faces"});
+    let r = com_tipo(&rosca(0.162, 0.0), tipo());
+    assert!((r.folga_tipica_mm.unwrap() - 0.11).abs() < 0.01, "{r:?}");
+    assert_eq!(r.motivos, [""; 0]);
+    // O aperto só no último meio fio continua aparecendo na folga menor.
+    let r = com_tipo(&rosca(0.162, 0.1), tipo());
+    assert!(r.folga_menor_mm.unwrap() < 0.06, "{r:?}");
+    consta(&r.motivos, "apertado");
+}
+
+/// Item 8.41: o alcance acompanha a faixa do tipo.
+#[test]
+fn o_alcance_vem_da_faixa_do_encaixe() {
+    let largo = json!({"folga_mm": 2.0, "aceita_mm": [0.3, 3.5]});
+    let r = com_tipo(&encaixe(2.0), largo);
+    assert!((r.folga_tipica_mm.unwrap() - 2.0).abs() < 0.01, "{r:?}");
+    assert_eq!(r.motivos, [""; 0]);
+    // Baioneta: 2 mm de parede com folga 0,20 e, ao lado, 6 mm com um vão de 1,4.
+    let furo = com(&cilindro(3.2, 2.0, 4.0), &cilindro(4.4, 4.0, 11.0));
+    let base = sem(&formas::caixa(20.0, 20.0, 10.0), &furo);
+    let mut c = Cena::de("anel", base);
+    c.objetos
+        .push(Objeto::novo("camera", cilindro(3.0, 2.2, 10.0)));
+    let baioneta = json!({"folga_mm": 0.2, "aceita_mm": [0.1, 0.35]});
+    let r = com_tipo(&c, baioneta);
+    assert!((r.folga_tipica_mm.unwrap() - 0.2).abs() < 0.01, "{r:?}");
+    assert_eq!(r.motivos, [""; 0]);
+}
+
+/// Quem já escreve o alcance continua sendo obedecido, e o do tipo vale mais que o de todos.
+#[test]
+fn o_alcance_escrito_vale() {
+    let com = |v: Value| {
+        let c = Config::padrao().com("teste", &json!({"encaixes": v}));
+        let u = Uso::novo(&c.unwrap(), "fdm").unwrap();
+        u.encaixes.alcance("pino", &u.perfil).unwrap()
+    };
+    assert!((com(json!({})) - 0.95).abs() < 1e-9);
+    assert!((com(json!({"conferir": {"alem_mm": 1.0}})) - 1.45).abs() < 1e-9);
+    assert_eq!(com(json!({"conferir": {"alcance_mm": 1.5}})), 1.5);
+    let no_tipo = json!({"conferir": {"alcance_mm": 1.5}, "tipos": {"pino": {"alcance_mm": 3}}});
+    assert_eq!(com(no_tipo), 3.0);
+}
+
+/// Sem o eixo dito, a rosca é medida como antes: ninguém sabe qual face é a ponta.
+#[test]
+fn sem_o_eixo_a_ponta_conta() {
+    let t = json!({"encaixes": {"tipos": {"teste":
+        {"folga_mm": 0.2, "aceita_mm": [0.08, 0.35], "mede": "faces"}}}});
+    let u = Uso::novo(&Config::padrao().com("teste", &t).unwrap(), "fdm").unwrap();
+    let espera = Espera {
+        tipo: "teste".into(),
+        eixo: None,
+    };
+    let c = rosca(0.162, 0.0);
+    let r = conferir(&c, [0, 1], &espera, &u.encaixes, &u.perfil).unwrap();
+    consta(&r.motivos, "frouxo: folga típica 0.37");
+}
+
+/// Um pino de Ø10 que entra 10 mm num furo de fundo livre.
+fn aperto(folga: f64) -> Cena {
+    let bloco = formas::caixa(30.0, 30.0, 20.0);
+    let mut c = Cena::de("base", sem(&bloco, &cilindro(5.0 + folga, 9.5, 21.0)));
+    c.objetos
+        .push(Objeto::novo("pino", cilindro(5.0, 10.0, 30.0)));
+    c
+}
+
+/// Item 8.42: o aperto que a faixa aceita não é recusado pelo volume.
+#[test]
+fn aperto_dentro_da_faixa_passa() {
+    let r = olhar(&aperto(-0.04), "atrito").unwrap();
+    assert!((r.cruza_mm3 - 12.5).abs() < 0.3, "{}", r.cruza_mm3);
+    assert_eq!(r.motivos, [""; 0]);
+    // A folga dos lados está na faixa, mas o pino passa 3 mm do fundo do furo.
+    let mut fundo = aperto(-0.04);
+    fundo.objetos[1].malha = cilindro(5.0, 6.5, 30.0);
+    let r = olhar(&fundo, "atrito").unwrap();
+    consta(&r.motivos, "as peças dividem");
+    // Fora da faixa, recusa pelos dois motivos.
+    let r = olhar(&aperto(-0.08), "atrito").unwrap();
+    consta(&r.motivos, "apertado");
+    consta(&r.motivos, "as peças dividem");
 }

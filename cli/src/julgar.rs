@@ -6,6 +6,7 @@ use crate::{
     medir::poucos,
     opcoes::Opcoes,
     saber::anotar_no_diario,
+    saida::Falha,
     trabalho::{abrir, json_de, mudou, olhar, proteger, separar, uso, zona},
     ver,
 };
@@ -158,7 +159,7 @@ fn regras_em_texto(l: &[Regra]) -> String {
     }
 }
 
-pub fn validar(args: &[&str]) -> Result<String, String> {
+pub fn validar(args: &[&str]) -> Result<String, Falha> {
     let o = Opcoes::ler(args, &["nota"], &["sem-diario"])?;
     let &[alvo] = &o.livres[..] else {
         return uso("validar NOME[/vNN] [--nota \"o que mudou\"] [--sem-diario]");
@@ -197,7 +198,7 @@ pub fn validar(args: &[&str]) -> Result<String, String> {
     if certo {
         Ok(l.join("\n"))
     } else {
-        Err(l.join("\n"))
+        Err(Falha::Nao(l.join("\n")))
     }
 }
 

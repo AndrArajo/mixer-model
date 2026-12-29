@@ -144,11 +144,15 @@ impl Lista {
         self.itens.iter().filter(novo).collect()
     }
 
-    /// Se o problema de `antes` sumiu ou diminuiu.
+    /// Se o problema de `antes` sumiu ou diminuiu, no número ou na metade do lugar.
     pub fn melhorou(&self, antes: &Problema) -> bool {
         match self.itens.iter().find(|p| p.codigo == antes.codigo) {
             None => true,
-            Some(p) => piorou(&p.achado, &antes.achado),
+            Some(p) => {
+                let (era, e) = (antes.achado.pontos, p.achado.pontos);
+                let metade = era.zip(e).is_some_and(|(era, e)| e * 2 <= era);
+                metade || piorou(&p.achado, &antes.achado)
+            }
         }
     }
 

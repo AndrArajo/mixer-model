@@ -98,18 +98,21 @@ operacao! {
             let era = Espessura::nova(&era, &cascas);
             // Quanto falta em cada vértice, em quantos falta e o pior deles.
             let ainda = |v: &f64| *v > TOLERA;
-            let faltando = |o: &Obra| {
-                let parede = espessuras(o, &todos);
+            let faltando = |o: &Obra, medir: fn(&Obra, &[u32]) -> Vec<f64>| {
+                let parede = medir(o, &todos);
                 let falta: Vec<f64> = parede.iter().map(|t| (self.minimo_mm - t).max(0.0)).collect();
                 let n = (falta.iter().zip(&todos)).filter(|x| ainda(x.0) && peso[*x.1 as usize] > 0.5);
                 let n = n.count();
                 let maior = falta.iter().copied().fold(0.0, f64::max);
                 (falta, n, maior)
             };
+            // Quando nenhum vértice é fino, a parede pode ser fina no meio das faces.
+            let em_vertices = faltando(&o, espessuras).1 > 0;
+            let medir = if em_vertices { espessuras } else { nas_faces };
             // A melhor volta: num vão apertado, insistir estraga o que já estava bom.
             let mut melhor = (usize::MAX, 0, inteira.clone(), BTreeMap::new());
             for vez in 0..=self.iteracoes {
-                let (falta, n, maior) = faltando(&o);
+                let (falta, n, maior) = faltando(&o, medir);
                 if vez == 0 {
                     finos += n;
                 }
@@ -146,7 +149,10 @@ operacao! {
             }
             (o.p, mexidos) = (melhor.2, melhor.3);
             let antes = o.p.clone();
-            passadas(&mut o, &viz, &mexidos, self.suavizar_final, 0.3, true);
+            if em_vertices {
+                // Em face grande o alisamento comeria os cantos da peça.
+                passadas(&mut o, &viz, &mexidos, self.suavizar_final, 0.3, true);
+            }
             acompanhar(&mut o, &antes, &viz);
             // Numa dobra apertada, um lado que anda pode deixar o outro mais fino do que era.
             // Ali ele anda como os vizinhos; se não basta, volta em rampa; e, no que ainda
@@ -189,7 +195,7 @@ operacao! {
                 }
             }
             recuar(&mut o, &inteira);
-            let (_, n, maior) = faltando(&o);
+            let (_, n, maior) = faltando(&o, medir);
             sobrou += n;
             menor = menor.min(self.minimo_mm - maior);
             o.fechar(cena, i);
@@ -337,6 +343,16 @@ pub(super) fn espessuras(o: &Obra, quais: &[u32]) -> Vec<f64> {
         e.no_vertice(v).filter(em_frente).unwrap_or(f64::INFINITY)
     });
     l.collect()
+}
+
+/// A parede dentro das faces grandes, para os vértices delas: numa chapa de poucos triângulos
+/// todo vértice está numa quina, e nenhum vê que ela é fina.
+fn nas_faces(o: &Obra, quais: &[u32]) -> Vec<f64> {
+    let m = o.malha();
+    let a = Arvore::nova(&m);
+    let cascas = Cascas::nova(&a);
+    let l = Espessura::nova(&a, &cascas).das_faces_grandes();
+    quais.iter().map(|&v| l[v as usize]).collect()
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
