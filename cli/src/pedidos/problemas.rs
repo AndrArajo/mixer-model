@@ -3,7 +3,7 @@
 
 use crate::{
     opcoes::Opcoes,
-    pedir::{Partida, conserto},
+    pedir::{Partida, conserto, imagem},
     plugin::autorizacao,
     saida::Falha,
     trabalho::{abrir, curto, olhar, uso},
@@ -101,7 +101,11 @@ pub fn problemas(args: &[&str]) -> Result<(String, bool), Falha> {
 }
 
 pub fn consertar(args: &[&str]) -> Result<String, Falha> {
-    let o = Opcoes::ler(args, &["rotulo", "autorizar"], &["simular"])?;
+    let o = Opcoes::ler(
+        args,
+        &["rotulo", "autorizar", "imagem"],
+        &["simular", "sem-sombra"],
+    )?;
     let [alvo, quais @ ..] = &o.livres[..] else {
         return uso(USO);
     };
@@ -114,7 +118,8 @@ pub fn consertar(args: &[&str]) -> Result<String, Falha> {
     let mut s = Sessao::abrir(t)?;
     s.autorizado = autorizacao(o.valor("autorizar"))?;
     let simular = o.tem("simular");
-    let a = p.atender(&mut s, &conserto(quais), simular)?;
+    let mut a = p.atender_como(&mut s, &conserto(quais), &o)?;
+    let cenas = a.cenas.take();
     let Some(c) = &a.conserto else {
         return Err(Falha::Nao(a.recusa.map_or_else(String::new, |r| r.motivo)));
     };
@@ -132,6 +137,9 @@ pub fn consertar(args: &[&str]) -> Result<String, Falha> {
         let rotulo = o.valor("rotulo").unwrap_or(&rotulo);
         l.push(p.gravar(&mut s, Some(rotulo), a.medida.as_ref())?);
     }
+    if !nada {
+        l.extend(imagem(cenas, &o)?);
+    }
     let texto = l.join("\n");
     // Pedido por código que não deu é recusa, como nas operações.
     if nada && !c.recusados.is_empty() {
@@ -141,7 +149,8 @@ pub fn consertar(args: &[&str]) -> Result<String, Falha> {
     }
 }
 
-const USO: &str = "consertar NOME P1 P3 | seguros [com=PLUGIN] [--simular] [--rotulo R]";
+const USO: &str = "consertar NOME P1 P3 | seguros [com=PLUGIN] [--simular] [--rotulo R] \
+                   [--imagem ARQ.png] [--sem-sombra]";
 
 /// Até 9 linhas: o que saiu, o que não deu e o que sobra, com o caminho.
 pub fn contar(c: &Conserto, nome: &str) -> Vec<String> {

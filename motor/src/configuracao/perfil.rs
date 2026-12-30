@@ -65,6 +65,9 @@ pub struct Perfil {
     /// Folga por lado que o cupom mostrou servir nesta impressora com este material, pelo
     /// tipo do encaixe. Vale no lugar da de `encaixes.json`.
     pub folgas: BTreeMap<String, f64>,
+    /// Folga por lado que o cupom mostrou não servir, pelo tipo do encaixe.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub nao_serviram: BTreeMap<String, Vec<f64>>,
     /// Arquivos que vão inteiros para dentro do 3MF: caminho lá dentro e conteúdo.
     pub fatiador: BTreeMap<String, Value>,
     /// Do projeto: o motor guarda e entrega, sem interpretar.

@@ -194,6 +194,8 @@ case "$cmd" in
       pasta=$(cd "$DE" && realpath -e "$pasta")
       monta=(-v "$pasta:/config" -e MIXER_CONFIG=/config)
     fi
+    # O `cargo` compila calado; sem aviso, parece que o terminal travou.
+    if [ -t 2 ]; then echo "abrindo o mixer; se o código mudou, compila antes e leva uns minutos" >&2; fi
     rodar "${monta[@]}" motor cargo run -q --release --locked --offline --bin mixer -- "${args[@]}" ;;
   fatiar)
     [ $# -gt 0 ] || { ajuda; exit 2; }

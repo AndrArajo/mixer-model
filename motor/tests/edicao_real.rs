@@ -74,7 +74,7 @@ fn cantos(c: &Cena, i: usize, f: usize) -> Cantos {
     m.triangulos[f].map(|v| m.posicoes[v as usize])
 }
 
-const EUDES: [&str; 1] = ["cabeça > orelha direita"];
+const EUDES: [&str; 2] = ["cabeça > orelha direita", "camisa"];
 const SOLO: [&str; 4] = [
     "mão direita",
     "mão esquerda",
@@ -307,6 +307,69 @@ fn a_parte_se_divide_pelo_nome() {
         s.spawn(|| meio((&l[0], "cabeça > orelha direita")));
         s.spawn(|| meio((&l[1], "botas")));
     });
+}
+
+/// O que o nome pega, em mm², e o aviso de que a superfície dele mudou.
+fn com_nome(m: &Mapa, posta: &Cena, nome: &str) -> (f64, Option<String>) {
+    let t = Terreno::novo(posta);
+    let a = m.achar(&t);
+    let quais = m.do_nome(nome);
+    let area: Area = (a.rotulos.iter())
+        .map(|r| r.iter().map(|c| quais.contains(c)).collect())
+        .collect();
+    (
+        t.medir(&area).map_or(0.0, |t| t.area_mm2),
+        m.mudou(&t, &a, &area),
+    )
+}
+
+/// 8.69: sem as peças que saíram, cada face das que ficaram continua da mesma parte.
+#[test]
+fn tirar_pecas_nao_muda_o_nome_das_que_ficam() {
+    let Some([_, p]) = prontas() else { return };
+    let inteira = p.mapa.achar(&Terreno::novo(&p.posta));
+    for nome in ["base", "personagem"] {
+        let i = p.posta.peca(nome).unwrap();
+        let so = Cena {
+            objetos: vec![p.posta.objetos[i].clone()],
+            ..p.posta.clone()
+        };
+        let t = Terreno::novo(&so);
+        let a = p.mapa.achar(&t);
+        assert_eq!(a.escala, None, "{nome}");
+        assert!(a.rotulos[0] == inteira.rotulos[i], "{nome}: mudou de parte");
+        assert!(a.saiu[0] == inteira.saiu[i], "{nome}: saiu do lugar");
+    }
+}
+
+/// 8.69: cortar a figura no meio da camisa não põe a tampa do corte na camisa.
+#[test]
+fn a_tampa_do_corte_nao_entra_na_camisa() {
+    let Some([p, _]) = prontas() else { return };
+    let (antes, _) = com_nome(&p.mapa, &p.posta, "camisa");
+    let t = Terreno::novo(&p.posta);
+    let area = pedir(&t, &p.mapa, &p.mapa.achar(&t), "camisa");
+    let [min, max] = caixa(&p.posta, &vertices(&p.posta, &area));
+    let mut o = Oficina::nova("tampa", &p.cena, None);
+    let corte = json!({"operacoes": [{"op": "separar_acima_de_z", "para": "cima",
+        "z_corte": (min.z + max.z) / 2.0}], "zona": "tudo"});
+    let r = o.ensaiar(&[corte]).remove(0).unwrap();
+    let c = r.cena.unwrap().toda_no_lugar();
+    assert_eq!(c.objetos.len(), 2);
+    let (depois, mudou) = com_nome(&p.mapa, &c, "camisa");
+    println!("camisa: {antes:.0} mm² antes do corte e {depois:.0} depois");
+    assert_eq!(mudou, None);
+    assert!((depois - antes).abs() < antes * 0.03);
+    // Com uma metade só, a soma das duas continua sendo a camisa, sem tampa.
+    let metades = [0, 1].map(|i| {
+        let so = Cena {
+            objetos: vec![c.objetos[i].clone()],
+            ..c.clone()
+        };
+        com_nome(&p.mapa, &so, "camisa").0
+    });
+    println!("em cada metade: {metades:.0?}");
+    assert!((metades[0] + metades[1] - antes).abs() < antes * 0.05);
 }
 
 /// Auxílio 3: "tudo" em palavras é a figura inteira, e não uma casca em volta dela.

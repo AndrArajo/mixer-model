@@ -15,7 +15,7 @@ use motor::{
 };
 use serde_json::{Value, json};
 
-const CASA: [&str; 8] = [
+const CASA: [&str; 15] = [
     "consertar",
     "separar",
     "unir",
@@ -24,10 +24,17 @@ const CASA: [&str; 8] = [
     "mover",
     "encaixar",
     "preparar",
+    "igualar",
+    "aumentar",
+    "ir_para",
+    "como",
+    "passar",
+    "ligar",
+    "deitar",
 ];
 
 #[test]
-fn os_oito_pedidos_tem_manual() {
+fn os_pedidos_tem_manual() {
     let r = Registro::default();
     let l = r.verbos();
     let nomes: Vec<&str> = l.iter().map(|v| v.nome.as_str()).collect();

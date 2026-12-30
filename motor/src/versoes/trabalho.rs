@@ -11,6 +11,7 @@ use crate::{
     camadas::{Config, PASTA},
     conferencia::{Conferencia, Trava},
     data::agora,
+    figura::{self, Figura},
     guia::Guia,
     livre::Livre,
     mapa::Mapa,
@@ -75,6 +76,9 @@ pub struct Passo {
     /// O que o pedido mudou na configuração, só para ele.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub config: Option<Value>,
+    /// O motivo de quem aceitou uma recusa neste passo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forcada: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -88,6 +92,22 @@ pub struct Versao {
     /// Os números com que foi feita: o nome do arquivo em `configs/`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub config: Option<String>,
+    /// O arquivo da figura que valia, já somado com os modelos: o nome dele em `figuras/`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub figura: Option<String>,
+    /// Feita aceitando uma recusa, com o motivo. Não se exporta sem forçar de novo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forcada: Option<String>,
+}
+
+/// O que se diz de uma versão nova, além da figura.
+#[derive(Clone, Debug, Default)]
+pub struct Nova<'a> {
+    pub base: Option<&'a str>,
+    pub rotulo: &'a str,
+    pub descricao: &'a str,
+    pub tentativas: Vec<usize>,
+    pub forcada: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -165,7 +185,11 @@ impl Evento {
     /// Uma linha para gente ler.
     pub fn resumo(&self) -> String {
         match self {
-            Self::Versao(v) => format!("{} gravada: {}", v.versao, v.rotulo),
+            Self::Versao(v) => {
+                let f = v.forcada.as_ref();
+                let f = f.map_or(String::new(), |m| format!(" (forçada: {m})"));
+                format!("{} gravada: {}{f}", v.versao, v.rotulo)
+            }
             Self::Tentativa(t) => format!(
                 "tentativa {}{}: {}",
                 t.numero,
@@ -358,6 +382,8 @@ impl Trabalho {
                 descricao: "o computador parou antes de anotar esta versão".into(),
                 tentativas: vec![],
                 config: None,
+                figura: None,
+                forcada: None,
             }))?;
             t.avisos
                 .push(format!("recuperei a {v}, que não estava anotada"));
@@ -479,6 +505,7 @@ impl Trabalho {
             regioes: self.regioes()?,
             mapa: self.mapa()?,
             livres: self.livres()?,
+            buscas: BTreeMap::new(),
         })
     }
 
@@ -570,6 +597,77 @@ impl Trabalho {
         self.config.de_guardada(&v).map(Some)
     }
 
+    /// O arquivo da figura deste trabalho, somado com os modelos da casa que ele usa.
+    pub fn figura(&self) -> Result<Option<Figura>, String> {
+        let a = self.pasta.join(figura::ARQUIVO);
+        match fs::read_to_string(&a) {
+            Ok(t) => self
+                .somar_modelos(&t, &mut vec![])
+                .map(Some)
+                .map_err(|e| format!("{}: {e}", a.display())),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(erro(&a)(e)),
+        }
+    }
+
+    /// `dentro`: os modelos que já se está lendo, para um não usar a si mesmo.
+    fn somar_modelos(&self, texto: &str, dentro: &mut Vec<String>) -> Result<Figura, String> {
+        let mut f = Figura::ler(texto)?;
+        // O último escrito vale mais, e a figura vale mais do que todos.
+        for nome in f.usa.clone().into_iter().rev() {
+            if dentro.contains(&nome) {
+                return Err(format!("o modelo {nome} usa a si mesmo"));
+            }
+            let arquivo = format!("{nome}.txt");
+            let a = self
+                .config
+                .figuras()
+                .map(|p| p.join(&arquivo))
+                .find(|a| a.is_file());
+            let a = a.ok_or_else(|| {
+                format!(
+                    "não achei o modelo da casa {nome}: ele fica em {}/{}/{arquivo}, na pasta da \
+                 configuração",
+                    PASTA,
+                    figura::MODELOS
+                )
+            })?;
+            let t = fs::read_to_string(&a).map_err(erro(&a))?;
+            dentro.push(nome.clone());
+            let base = self.somar_modelos(&t, dentro);
+            dentro.pop();
+            f = f.sobre(&nome, &base.map_err(|e| format!("modelo {nome}: {e}"))?);
+        }
+        Ok(f)
+    }
+
+    /// Guarda o texto que vale agora, uma vez só cada um, e diz o nome dele.
+    fn guardar_figura(&self) -> Result<Option<String>, String> {
+        let Some(f) = self.figura()? else {
+            return Ok(None);
+        };
+        let texto = f.sem_origem().escrever(false);
+        let nome = arquivos::digital([&texto]);
+        let a = self.pasta.join(figura::MODELOS).join(format!("{nome}.txt"));
+        if !a.exists() {
+            fs::create_dir_all(self.pasta.join(figura::MODELOS)).map_err(erro(&a))?;
+            fs::write(&a, texto).map_err(erro(&a))?;
+        }
+        Ok(Some(nome))
+    }
+
+    /// O arquivo da figura que valia nesta versão. O que muda depois não muda a entrega dela.
+    pub fn figura_da(&self, versao: &str) -> Result<Option<Figura>, String> {
+        let Some(nome) = &self.versao(versao)?.figura else {
+            return Ok(None);
+        };
+        let a = self.pasta.join(figura::MODELOS).join(format!("{nome}.txt"));
+        let t = fs::read_to_string(&a).map_err(erro(&a))?;
+        Figura::ler(&t)
+            .map(Some)
+            .map_err(|e| format!("{}: {e}", a.display()))
+    }
+
     /// Cria a próxima versão e passa a trabalhar nela. As outras não mudam.
     pub fn gravar(
         &mut self,
@@ -580,19 +678,19 @@ impl Trabalho {
         tentativas: Vec<usize>,
     ) -> Result<String, String> {
         let config = self.config.clone();
-        self.gravar_com(&config, cena, base, rotulo, descricao, tentativas)
+        let n = Nova {
+            base,
+            rotulo,
+            descricao,
+            tentativas,
+            forcada: None,
+        };
+        self.gravar_com(&config, cena, n)
     }
 
     /// Como [`Trabalho::gravar`], com os números que valeram nesta versão.
-    pub fn gravar_com(
-        &mut self,
-        config: &Config,
-        cena: &Cena,
-        base: Option<&str>,
-        rotulo: &str,
-        descricao: &str,
-        tentativas: Vec<usize>,
-    ) -> Result<String, String> {
+    pub fn gravar_com(&mut self, config: &Config, cena: &Cena, n: Nova) -> Result<String, String> {
+        let base = n.base;
         // Conta também os arquivos: um pode ter ficado sem anotação.
         let no_disco = arquivos_de(&self.pasta)?;
         let no_disco = no_disco
@@ -612,13 +710,16 @@ impl Trabalho {
         p.set_readonly(true);
         fs::set_permissions(&a, p).map_err(erro(&a))?;
         let config = Some(self.guardar_config(config)?);
+        let figura = self.guardar_figura()?;
         self.anotar(Evento::Versao(Versao {
             versao: versao.clone(),
             base: base.map(str::to_owned),
-            rotulo: rotulo.into(),
-            descricao: descricao.into(),
-            tentativas,
+            rotulo: n.rotulo.into(),
+            descricao: n.descricao.into(),
+            tentativas: n.tentativas,
             config,
+            figura,
+            forcada: n.forcada,
         }))?;
         self.estado.atual.clone_from(&versao);
         self.estado.refazer.clear();

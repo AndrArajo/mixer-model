@@ -506,6 +506,8 @@ operacao! {
     ["trazer", "importar", "biblioteca", "peça pronta", "pino", "base", "acessório"],
     altera [Dado::Pecas], exige [], ate 1000.0;
 
+    const JA_DIZ_ONDE: bool = true;
+
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)
     }

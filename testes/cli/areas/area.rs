@@ -4,6 +4,7 @@
 use crate::{
     area::{area, dividir, etiquetas, juntar, nomear, partes},
     combinado::travar,
+    linha::linha,
     testes::{
         comum::{Pasta, boneco_pintado},
         curta, diz, gravar, recusa,
@@ -382,4 +383,32 @@ fn dividir_pelo_nome_da_parte() {
         .collect();
     z.sort_by(f64::total_cmp);
     assert_eq!(z, [4.0, 8.0], "a calça vai de Z = 0 a 8");
+}
+
+/// Itens 8.24 e 8.60: a área conferida ganha um código, e o nome sai da própria linha.
+#[test]
+fn a_area_conferida_ganha_codigo_e_o_nome_sai_da_linha() {
+    let p = Pasta::nova("area-codigo");
+    let nome = boneco(&p);
+    let r = area(&[&nome, "calça"]).unwrap();
+    diz(&r, &["código A1: na linha, `em A1: ...`"]);
+    // A mesma área não gasta outro código.
+    diz(&area(&[&nome, "calça"]).unwrap(), &["código A1"]);
+    diz(&area(&[&nome, "camisa"]).unwrap(), &["código A2"]);
+    let r = linha(&[&nome, "simular em A1: inflar mm=0.2"]).unwrap();
+    diz(&r, &["A1 é a área conferida na v00", "só simulei"]);
+    recusa(
+        linha(&[&nome, "em A9: inflar mm=0.2"]),
+        "não há A9. Existem: A1, A2",
+    );
+    let r = linha(&[&nome, "ver \"cabeça\""]).unwrap();
+    diz(&r, &["ver.png", "daqui em diante, A3 é esta área"]);
+
+    let r = linha(&[&nome, "nomear \"roupa\" = \"camisa + calça\""]).unwrap();
+    diz(&r, &["roupa"]);
+    assert!(mapa(&nome)["nomes"]["roupa"]["partes"][0].is_number());
+    recusa(
+        linha(&[&nome, "nomear \"roupa\" = tudo"]),
+        "área em palavras",
+    );
 }

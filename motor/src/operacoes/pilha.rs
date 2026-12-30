@@ -121,6 +121,8 @@ operacao! {
     altera [Dado::Arranjo, Dado::Forma, Dado::Triangulos, Dado::Cor, Dado::Abertura], exige [],
     ate 1000.0;
 
+    const JA_DIZ_ONDE: bool = true;
+
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)
     }

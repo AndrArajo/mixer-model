@@ -3,13 +3,14 @@
 use crate::operacoes::{Parte, Peso, Ponto, Quem, mover, registro::operacao};
 use crate::{
     Cena,
-    contrato::{Dado, Operacao},
+    contrato::{Dado, Operacao, mais_perto_de},
     onde::Onde,
     zona::Zona,
 };
 use glam::DVec3;
 use schemars::JsonSchema;
 use serde::Deserialize;
+use serde_json::{Value, json};
 
 /// Maior lado da figura que ainda faz sentido imprimir, em mm.
 const MAIOR_LADO: f64 = 1000.0;
@@ -167,5 +168,12 @@ operacao! {
         let f = f?;
         mover(cena, alvo, &quem, |p, peso| escalado(p, c, f, peso));
         conferir_lado(cena)
+    }
+
+    fn menores(&self) -> Vec<Value> {
+        match &self.fator {
+            Fator::Igual(f) => mais_perto_de(1.0, *f).into_iter().map(|f| json!({"fator": f})).collect(),
+            _ => vec![],
+        }
     }
 }

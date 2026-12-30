@@ -1,7 +1,9 @@
+//! `render`, `montar`, `ponto` e `regua`: a imagem desenhada e o caminho de volta até a figura.
+
 use crate::{
     regiao::regiao,
-    testes::{agulha, bola, comum::Pasta, diz, gravar, mover, recusa, tres_pecas, virar},
-    ver::{lado_a_lado, montar, ponto, regua, render},
+    testes::{bola, comum::Pasta, diz, gravar, mover, recusa, tres_pecas, virar},
+    ver::{montar, ponto, regua, render},
 };
 use motor::{
     Cena, Imagem, Material, formas,
@@ -457,24 +459,4 @@ fn regua_mede_reta_e_angulo() {
         regua(&[&s, "50,100", "150,100"]).unwrap(),
         "10.000 mm (x 10.000, y 0.000, z 0.000)"
     );
-}
-
-#[test]
-fn lado_a_lado_cabe_a_maior_figura() {
-    let p = Pasta::nova("lado-a-lado");
-    let s = p.em("s.png");
-    let l = vec![
-        ("antes".into(), agulha(5.0)),
-        ("depois".into(), agulha(10.0)),
-    ];
-    lado_a_lado(l, Path::new(&s)).unwrap();
-    let img = abrir(&s);
-    assert!(
-        img.janelas.is_empty(),
-        "sem arquivo por trás, `ponto` não abre"
-    );
-    // A figura é cinza e o fundo, quase branco: nada escuro encosta na beirada de
-    // baixo, que é da linha da figura maior.
-    let ultima = &img.pontos[(img.altura - 2) * img.largura..];
-    assert!(ultima.iter().all(|c| c[0] > 215), "a figura saiu cortada");
 }

@@ -2,7 +2,12 @@
 //! quem ele é. Não depende do número dos vértices, então continua valendo quando
 //! a malha é trocada. Em outra malha, cada face é de quem for a amostra mais perto.
 
-use crate::{Arvore, Cena, area::pele::Pele, desenho::caixa, superficie::percentil};
+use crate::{
+    Arvore, Cena,
+    area::{pele::Pele, terreno::Terreno},
+    desenho::caixa,
+    superficie::percentil,
+};
 use glam::DVec3;
 use parry3d::{
     bounding_volume::Aabb,
@@ -11,7 +16,7 @@ use parry3d::{
 };
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 /// De quem é cada face, por peça.
 pub type Rotulos = Vec<Vec<u32>>;
@@ -23,6 +28,10 @@ const PESO_DO_LADO: f64 = 1.5;
 const PESO_DA_PECA: f64 = 0.3;
 /// Superfície que saiu mais do que isto do lugar não é mais a mesma, em mm.
 const SAIU: f64 = 0.4;
+/// Mais perto do que isto, em mm, duas superfícies são a mesma, só guardada de outro jeito.
+const JUSTO: f64 = 0.05;
+/// O dono de quem não tem dono.
+pub(crate) const NINGUEM: u32 = u32::MAX;
 
 #[derive(Clone, Debug, PartialEq)]
 struct Amostra {
@@ -37,6 +46,9 @@ pub struct Amostras {
     /// Canto mínimo e máximo da figura de onde as amostras saíram.
     caixa: [[f64; 3]; 2],
     pecas: Vec<String>,
+    /// Das peças, as que entraram depois, com um nome dado em outra versão.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    depois: Vec<String>,
     #[serde(with = "compacta")]
     lista: Vec<Amostra>,
 }
@@ -53,6 +65,29 @@ pub struct Achadas {
 
 struct Custo(f64, f64);
 
+/// As amostras já no lugar da figura aberta, prontas para achar a mais perto.
+struct Levadas<'a> {
+    de: &'a Amostras,
+    pontos: Vec<DVec3>,
+    normais: Vec<DVec3>,
+    bvh: Bvh,
+    /// Que peça das amostras é cada peça da figura.
+    da_peca: Vec<Option<u16>>,
+    longe: f64,
+}
+
+/// A amostra de quem uma face é.
+#[derive(Clone, Copy)]
+struct Dona {
+    /// `NINGUEM` quando não há amostra nenhuma.
+    amostra: u32,
+    /// Quanto a superfície da face está fora da superfície da amostra, em mm.
+    fora: f64,
+    saiu: bool,
+    /// Longe demais para a face ter sido ela um dia.
+    longe: bool,
+}
+
 impl BvhLeafCost for Custo {
     fn cost(&self) -> f32 {
         self.0 as f32
@@ -67,6 +102,7 @@ impl Amostras {
         let mut a = Self {
             caixa: [min.to_array(), max.to_array()],
             pecas: cena.objetos.iter().map(|o| o.nome.clone()).collect(),
+            depois: Vec::new(),
             lista: Vec::new(),
         };
         a.juntar(peles, rotulos, &|_| true);
@@ -90,6 +126,7 @@ impl Amostras {
         for o in &cena.objetos {
             if !self.pecas.contains(&o.nome) {
                 self.pecas.push(o.nome.clone());
+                self.depois.push(o.nome.clone());
             }
         }
         self.juntar(peles, rotulos, mudou);
@@ -160,7 +197,7 @@ impl Amostras {
         rotulos: &Rotulos,
         vale: &dyn Fn(u32) -> bool,
     ) -> usize {
-        let achadas = self.rotular(cena, peles, [DVec3::ONE, DVec3::ZERO]).0;
+        let achadas = self.rotulos(&self.levar(cena, PARADA).donas(peles));
         let antes = self.lista.len();
         for (i, pele) in peles.iter().enumerate() {
             for (f, (&a, &r)) in achadas[i].iter().zip(&rotulos[i]).enumerate() {
@@ -175,13 +212,105 @@ impl Amostras {
 
     /// De quem é cada face de `cena`.
     pub fn achar(&self, cena: &Cena, peles: &[Pele]) -> Achadas {
-        let ida = self.acompanhar(cena);
-        let (rotulos, saiu) = self.rotular(cena, peles, ida.unwrap_or([DVec3::ONE, DVec3::ZERO]));
+        let ida = self.acompanhar(cena, peles);
+        let donas = self.levar(cena, ida.unwrap_or(PARADA)).donas(peles);
+        self.achadas(&donas, ida)
+    }
+
+    fn achadas(&self, donas: &[Vec<Dona>], ida: Option<[DVec3; 2]>) -> Achadas {
+        let saiu = donas.iter().map(|l| l.iter().map(|d| d.saiu).collect());
         Achadas {
-            rotulos,
-            saiu,
+            rotulos: self.rotulos(donas),
+            saiu: saiu.collect(),
             escala: ida.map(|i| i[0].to_array()),
         }
+    }
+
+    fn rotulos(&self, donas: &[Vec<Dona>]) -> Rotulos {
+        let rotulo = |d: &Dona| self.lista.get(d.amostra as usize).map(|a| a.rotulo);
+        let l = donas.iter();
+        l.map(|l| l.iter().map(|d| rotulo(d).unwrap_or(NINGUEM)).collect())
+            .collect()
+    }
+
+    /// Como [`Amostras::achar`], e a superfície que não existia, como a tampa de um corte ou
+    /// uma peça que entrou, fica com [`NINGUEM`] em vez de ir para a vizinha.
+    ///
+    /// Um pedaço fora do lugar é novo quando a superfície antiga em volta dele continua onde
+    /// estava, ou é outra. Quando ela sumiu dali e ele olha para onde ela olhava, foi ela que
+    /// se moveu. `antes_mm2` é a superfície da figura quando ela foi dividida.
+    pub(crate) fn achar_sem_as_novas(&self, t: &Terreno, antes_mm2: f64) -> Achadas {
+        /// Quanto da superfície de um dono tem de estar no lugar para ela contar como inteira.
+        const INTEIRA: f64 = 0.85;
+        /// Figura que ficou com menos do que isto da superfície perdeu um pedaço.
+        const SOBROU: f64 = 0.9;
+        /// Com a figura toda ali, só a superfície nova que passa disto do dono é solta.
+        const MUITO: f64 = 0.15;
+        let ida = self.acompanhar(t.cena, &t.peles);
+        let levadas = self.levar(t.cena, ida.unwrap_or(PARADA));
+        let donas = levadas.donas(&t.peles);
+        let mut a = self.achadas(&donas, ida);
+        // Quanto de cada dono há agora, e quanto disso está fora do lugar.
+        let mut mm: BTreeMap<u32, [f64; 2]> = BTreeMap::new();
+        for (i, p) in t.peles.iter().enumerate() {
+            for (f, r) in a.rotulos[i].iter().enumerate() {
+                let c = mm.entry(*r).or_default();
+                c[0] += p.area(f as u32);
+                c[1] += if a.saiu[i][f] { p.area(f as u32) } else { 0.0 };
+            }
+        }
+        let todo: f64 = mm.values().map(|c| c[0]).sum();
+        let outras = self.outras_pecas(t.cena) || (ida.is_none() && todo < antes_mm2 * SOBROU);
+        mm.retain(|_, [todo, fora]| *fora > if outras { 0.0 } else { *todo * MUITO });
+        if mm.is_empty() || self.lista.is_empty() {
+            return a;
+        }
+        // Num detalhe miúdo a amostra mais perto pode ser a do lado dele: não é face nova.
+        let menor = 10.0 * self.vao().powi(2);
+        let ficou = levadas.ficaram(t.arvores());
+        if !outras {
+            let mut quantas: BTreeMap<u32, [f64; 2]> = BTreeMap::new();
+            for (a, ficou) in self.lista.iter().zip(&ficou) {
+                let c = quantas.entry(a.rotulo).or_default();
+                c[0] += 1.0;
+                c[1] += f64::from(u8::from(*ficou));
+            }
+            mm.retain(|r, _| quantas.get(r).is_some_and(|q| q[1] >= q[0] * INTEIRA));
+        }
+        for (i, p) in t.peles.iter().enumerate() {
+            let olha = |f: usize, d: &Dona| {
+                let n = levadas.normais.get(d.amostra as usize);
+                n.is_some_and(|n| p.normal(f as u32).dot(*n) > 0.5)
+            };
+            // A beirada da tampa está perto da superfície antiga, mas olha para outro lado.
+            let l = donas[i].iter().enumerate();
+            let fora: Vec<bool> = l.map(|(f, d)| d.saiu || !olha(f, d)).collect();
+            let (de, tamanho) = p.pedacos(&fora);
+            // De cada pedaço, quanto se moveu e quanto só olha para outro lado.
+            let mut antiga = vec![0.0; tamanho.len()];
+            for (f, d) in donas[i].iter().enumerate().filter(|x| fora[x.0]) {
+                let andou = !d.longe && !ficou[d.amostra as usize] && olha(f, d);
+                if andou || !d.saiu {
+                    antiga[de[f] as usize] += p.area(f as u32);
+                }
+            }
+            for (f, r) in a.rotulos[i].iter_mut().enumerate().filter(|x| fora[x.0]) {
+                let n = de[f] as usize;
+                let nova = tamanho[n] > menor && antiga[n] < tamanho[n] * 0.5;
+                if nova && (outras || mm.contains_key(r)) {
+                    a.saiu[i][f] = true;
+                    *r = NINGUEM;
+                }
+            }
+        }
+        a
+    }
+
+    /// Se alguma peça entrou ou saiu desde que a figura foi dividida.
+    fn outras_pecas(&self, cena: &Cena) -> bool {
+        let antes = self.pecas.iter().filter(|p| !self.depois.contains(p));
+        let agora = cena.objetos.iter().map(|o| &o.nome);
+        antes.collect::<BTreeSet<_>>() != agora.collect()
     }
 
     /// As faces de quem tem o rótulo 1, que é como uma área guarda o que é dela.
@@ -194,7 +323,7 @@ impl Amostras {
 
     /// Se a figura inteira mudou de tamanho ou de lugar, a escala e o passo que
     /// levam as amostras junto. Só vale quando encaixa melhor do que ficar parado.
-    fn acompanhar(&self, cena: &Cena) -> Option<[DVec3; 2]> {
+    fn acompanhar(&self, cena: &Cena, peles: &[Pele]) -> Option<[DVec3; 2]> {
         const PROVAS: usize = 1000;
         if self.lista.is_empty() {
             return None;
@@ -220,79 +349,114 @@ impl Amostras {
                 .collect();
             percentil(&mut d, 75.0).unwrap_or(0.0)
         };
-        let (parado, junto) = (longe([DVec3::ONE, DVec3::ZERO]), longe(ida));
-        (junto < parado * 0.5).then_some(ida)
+        let (parado, junto) = (longe(PARADA), longe(ida));
+        if junto >= parado * 0.5 {
+            return None;
+        }
+        if junto <= JUSTO && !self.outras_pecas(cena) {
+            return Some(ida);
+        }
+        // Quando peças somem, as amostras delas ficam longe de tudo, e nem por isso a figura
+        // andou: o que sobrou está todo em cima das amostras dele.
+        let paradas = self.levar(cena, PARADA);
+        let faces = peles.iter().enumerate();
+        let faces: Vec<(usize, u32)> = faces
+            .flat_map(|(i, p)| (0..p.faces() as u32).map(move |f| (i, f)))
+            .collect();
+        let l = faces.par_iter().step_by(faces.len().div_ceil(PROVAS));
+        let mut d: Vec<f64> = l
+            .map(|&(i, f)| paradas.dona(&peles[i], i, f).fora.min(50.0))
+            .collect();
+        (junto < percentil(&mut d, 75.0)? * 0.5).then_some(ida)
     }
 
-    fn rotular(
-        &self,
-        cena: &Cena,
-        peles: &[Pele],
-        [escala, passo]: [DVec3; 2],
-    ) -> (Rotulos, Vec<Vec<bool>>) {
-        let pontos: Vec<DVec3> = self
-            .lista
-            .iter()
-            .map(|a| a.ponto * escala + passo)
-            .collect();
+    fn levar(&self, cena: &Cena, [escala, passo]: [DVec3; 2]) -> Levadas<'_> {
+        let l = self.lista.iter();
+        let pontos: Vec<DVec3> = l.map(|a| a.ponto * escala + passo).collect();
         // Esticar a figura inclina a superfície ao contrário do que estica o ponto.
-        let normais: Vec<DVec3> = self
-            .lista
-            .iter()
-            .map(|a| (a.normal / escala).normalize_or_zero())
-            .collect();
+        let l = self.lista.iter();
+        let normais = l.map(|a| (a.normal / escala).normalize_or_zero()).collect();
         let caixas = pontos.iter().map(|p| {
             let p = p.as_vec3().to_array().into();
             Aabb::new(p, p)
         });
         let bvh = Bvh::from_iter(BvhBuildStrategy::Binned, caixas.enumerate());
-        let da_peca: Vec<Option<u16>> = cena
-            .objetos
-            .iter()
-            .map(|o| {
-                self.pecas
-                    .iter()
-                    .position(|n| *n == o.nome)
-                    .map(|i| i as u16)
-            })
-            .collect();
-        // Sem amostra por perto, a superfície não estava lá.
-        let longe = 5.0 * self.vao() * escala.max_element().max(1.0) + SAIU;
-        let achar = |i: usize, f: u32| -> (u32, bool) {
-            let (c, n) = (peles[i].centro(f), peles[i].normal(f));
-            let q = c.as_vec3().to_array();
-            let melhor = bvh.find_best(
-                f32::MAX,
-                |no, _| no.aabb().distance_to_local_point(q.into(), true),
-                |k, _| {
-                    let a = &self.lista[k as usize];
-                    let reto = c.distance(pontos[k as usize]);
-                    let lado = if n == DVec3::ZERO || a.normal == DVec3::ZERO {
-                        0.0
-                    } else {
-                        PESO_DO_LADO * (1.0 - n.dot(normais[k as usize]))
-                    };
-                    let peca = f64::from(u8::from(da_peca[i] != Some(a.peca))) * PESO_DA_PECA;
-                    Some(Custo(reto + lado + peca, lado))
-                },
-            );
-            let Some((k, custo)) = melhor else {
-                return (u32::MAX, true);
-            };
-            let p = pontos[k as usize];
-            let fora = (c - p).dot(normais[k as usize]).abs();
-            let longe = c.distance(p) > longe;
-            let rotulo = self.lista[k as usize].rotulo;
-            (rotulo, longe || fora > SAIU || custo.1 > PESO_DO_LADO)
+        let da_peca = |nome: &String| self.pecas.iter().position(|n| n == nome);
+        let l = cena.objetos.iter();
+        Levadas {
+            de: self,
+            pontos,
+            normais,
+            bvh,
+            da_peca: l.map(|o| da_peca(&o.nome).map(|i| i as u16)).collect(),
+            // Sem amostra por perto, a superfície não estava lá.
+            longe: 5.0 * self.vao() * escala.max_element().max(1.0) + SAIU,
+        }
+    }
+}
+
+/// A figura que não mudou de tamanho nem de lugar.
+const PARADA: [DVec3; 2] = [DVec3::ONE, DVec3::ZERO];
+
+impl Levadas<'_> {
+    fn donas(&self, peles: &[Pele]) -> Vec<Vec<Dona>> {
+        let uma = |(i, p): (usize, &Pele)| {
+            let l = (0..p.faces() as u32).into_par_iter();
+            l.map(|f| self.dona(p, i, f)).collect()
         };
-        peles
-            .iter()
-            .enumerate()
-            .map(|(i, p)| {
-                let l = (0..p.faces() as u32).into_par_iter();
-                l.map(|f| achar(i, f)).unzip()
+        peles.iter().enumerate().map(uma).collect()
+    }
+
+    /// A amostra mais perto da face `f` da peça `i`.
+    fn dona(&self, pele: &Pele, i: usize, f: u32) -> Dona {
+        let (c, n) = (pele.centro(f), pele.normal(f));
+        let q = c.as_vec3().to_array();
+        let melhor = self.bvh.find_best(
+            f32::MAX,
+            |no, _| no.aabb().distance_to_local_point(q.into(), true),
+            |k, _| {
+                let a = &self.de.lista[k as usize];
+                let reto = c.distance(self.pontos[k as usize]);
+                let lado = if n == DVec3::ZERO || a.normal == DVec3::ZERO {
+                    0.0
+                } else {
+                    PESO_DO_LADO * (1.0 - n.dot(self.normais[k as usize]))
+                };
+                let peca = f64::from(u8::from(self.da_peca[i] != Some(a.peca))) * PESO_DA_PECA;
+                Some(Custo(reto + lado + peca, lado))
+            },
+        );
+        let Some((k, custo)) = melhor else {
+            return Dona {
+                amostra: NINGUEM,
+                fora: f64::INFINITY,
+                saiu: true,
+                longe: true,
+            };
+        };
+        let p = self.pontos[k as usize];
+        let reto = c.distance(p);
+        let na_normal = (c - p).dot(self.normais[k as usize]).abs();
+        let longe = reto > self.longe;
+        let outra = longe || custo.1 > PESO_DO_LADO;
+        Dona {
+            amostra: k,
+            fora: if outra { reto } else { na_normal },
+            saiu: outra || na_normal > SAIU,
+            longe,
+        }
+    }
+
+    /// Se a superfície da figura ainda passa por cada amostra, olhando para o mesmo lado.
+    fn ficaram(&self, arvores: &[Arvore]) -> Vec<bool> {
+        let l = self.pontos.par_iter().zip(&self.normais);
+        l.map(|(&p, &n)| {
+            arvores.iter().any(|a| {
+                let q = a.mais_perto(p, SAIU);
+                q.is_some_and(|q| n == DVec3::ZERO || a.normal(q.face).dot(n) >= 0.0)
             })
-            .unzip()
+        })
+        .collect()
     }
 }
 

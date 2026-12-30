@@ -3,9 +3,14 @@
 mod consertar;
 mod cuidados;
 mod entrega;
+mod escolher;
+mod figura;
 mod imprimir;
+mod lembrados;
+mod mostrar;
 pub mod pedir;
 pub mod problemas;
+mod seguir;
 mod sessao;
 mod trabalho;
 

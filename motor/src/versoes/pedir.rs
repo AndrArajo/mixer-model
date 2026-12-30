@@ -10,6 +10,7 @@ use crate::{
     esforco::Cargas,
     guia::Guia,
     imprimir::Achado,
+    linha::{Condicao, DO_PROBLEMA, Nomes},
     plano::Plano,
     plugin::{Meio, Plugin, Tipo},
     problemas::Lista,
@@ -18,7 +19,7 @@ use crate::{
     verbos::{COM, Mesa, Montado, Recusa},
     zona::Zona,
 };
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 /// Quantos cortes o motor propõe de uma vez.
 const CORTES: usize = 6;
@@ -41,6 +42,8 @@ pub struct Atendido {
     pub riscos: Vec<String>,
     /// Só ao simular: o mesmo pedido mais fraco, e o que ele daria.
     pub alternativas: Vec<String>,
+    /// A figura antes e depois, quando se pede imagem.
+    pub cenas: Option<[Cena; 2]>,
     /// A medição da figura como ficou, se alguém a fez.
     pub medida: Option<(Relatorio, Lista)>,
 }
@@ -51,6 +54,12 @@ pub struct Atendente<'a> {
     pub antes: &'a dyn Fn() -> Result<(Relatorio, Lista), String>,
     /// Não ficar com nada: só mostrar o que daria.
     pub simular: bool,
+    /// Guardar a figura de antes e a de depois, para desenhar.
+    pub imagem: bool,
+    /// No fim nada fica, mesmo que este passo valha até lá: não é preciso perguntar.
+    pub ensaio: bool,
+    /// O que mais vai no plano de cada pedido: perfil, aceite, motivo. Vazio, só o pedido.
+    pub finais: Map<String, Value>,
 }
 
 /// O nome, os campos já conferidos e o plug-in escolhido.
@@ -166,8 +175,9 @@ impl Atendente<'_> {
     }
 
     fn fazer(&self, s: &mut Sessao, pedido: &Value) -> Result<Atendido, String> {
-        let l = ler(&s.registro, pedido)?;
+        let mut l = ler(&s.registro, pedido)?;
         let marca = s.marcar();
+        let antes = self.imagem.then(|| s.cena().clone());
         // Numa sessão com passos, o risco se compara com a figura de agora, não com a versão.
         let partida = if self.simular && !s.passos().is_empty() {
             Some((s.cena().clone(), self.agora(s)?))
@@ -178,7 +188,23 @@ impl Atendente<'_> {
             nome: l.nome.clone(),
             ..Atendido::default()
         };
-        let uso = Uso::novo(&s.trabalho.config, &s.trabalho.ficha.perfil)?;
+        let perfil = self.finais.get("perfil").and_then(Value::as_str);
+        let config = match self.finais.get("config") {
+            Some(v) => s.trabalho.config.com("pedido", v)?,
+            None => s.trabalho.config.clone(),
+        };
+        let uso = Uso::novo(&config, perfil.unwrap_or(&s.trabalho.ficha.perfil))?;
+        if let Some(onde) = l.campos.get("onde").and_then(Value::as_str)
+            && l.nome == "consertar"
+        {
+            match self.quais_sao(s, onde, &l.campos["quais"], &uso)? {
+                Ok(quais) => l.campos = json!({ "quais": quais }),
+                Err(r) => {
+                    a.recusa = Some(r);
+                    return Ok(a);
+                }
+            }
+        }
         let guia = s.trabalho.guia()?;
         let posta = s.cena().toda_no_lugar();
         let montado = match montar(s, &l, &posta, &guia, &uso) {
@@ -203,13 +229,62 @@ impl Atendente<'_> {
         }
         if let Some(quais) = &montado.conserta {
             self.consertar(s, &l, quais, &uso, &mut a)?;
-        } else if self.simular {
+            a.cenas = antes.map(|x| [x, s.cena().clone()]);
+        } else {
+            a.cenas = antes.map(|x| [x, s.cena().clone()]);
+            if !self.simular {
+                return Ok(a);
+            }
             self.arriscar(s, partida, &mut a)?;
             // As alternativas partem da mesma figura que o pedido, e não do que ele deu.
             s.voltar_a(marca)?;
-            a.alternativas = tentar_menores(s, &l, &guia, &uso, false)?;
+            a.alternativas = tentar_menores(s, &l, &guia, &uso, &self.finais, false)?;
         }
         Ok(a)
+    }
+
+    /// Os problemas que passam na condição. Fora do ensaio, quem pediu precisa ver a lista
+    /// antes: uma condição pega o que a pessoa não esperava.
+    fn quais_sao(
+        &self,
+        s: &Sessao,
+        onde: &str,
+        ditos: &Value,
+        uso: &Uso,
+    ) -> Result<Result<Vec<String>, Recusa>, String> {
+        let nomes = Nomes::novos(uso, &s.trabalho.medidas()?);
+        let c = Condicao::ler_com(onde, &DO_PROBLEMA)?;
+        let mut l = self.problemas_onde(s, &c, &nomes)?;
+        let ditos: Vec<String> = (ditos.as_array().into_iter().flatten())
+            .filter_map(|v| v.as_str().map(str::to_uppercase))
+            .collect();
+        if !ditos.is_empty() {
+            l.retain(|p| ditos.contains(p));
+        }
+        if l.is_empty() {
+            return Ok(Err(format!("nenhum problema passa em {onde}").into()));
+        }
+        if self.simular || self.ensaio || !ditos.is_empty() {
+            return Ok(Ok(l));
+        }
+        const CABEM: usize = 8;
+        let todos = self.problemas(s)?;
+        let diz = |c: &String| {
+            let p = todos.achar(c).ok()?;
+            Some(format!("{c} {}", p.achado.em_texto()))
+        };
+        let mut lista: Vec<String> = l.iter().take(CABEM).filter_map(diz).collect();
+        if l.len() > CABEM {
+            lista.push(format!("e mais {}", l.len() - CABEM));
+        }
+        Ok(Err(Recusa {
+            motivo: format!(
+                "são {} problema(s): {}. É isso mesmo?",
+                l.len(),
+                lista.join("; ")
+            ),
+            saidas: vec![format!("quais={}", l.join(","))],
+        }))
     }
 
     /// Ensaia o plano, confere o encaixe e fica com ele. O erro de dentro é a recusa.
@@ -224,7 +299,7 @@ impl Atendente<'_> {
         uso: &Uso,
         a: &mut Atendido,
     ) -> Result<Result<(), Recusa>, String> {
-        let plano = match completo(s, l, plano) {
+        let plano = match completo(s, l, plano, &self.finais) {
             Ok(p) => p,
             Err(e) => return Ok(Err(e.into())),
         };
@@ -237,7 +312,7 @@ impl Atendente<'_> {
             nao => {
                 let motivo = nao.map_or_else(|e| e, |r| r.motivos.join("; "));
                 let guia = s.trabalho.guia()?;
-                let mut saidas = tentar_menores(s, l, &guia, uso, true)?;
+                let mut saidas = tentar_menores(s, l, &guia, uso, &self.finais, true)?;
                 saidas.extend(pelo_motivo(&motivo, l, uso));
                 return Ok(Err(Recusa { motivo, saidas }));
             }
@@ -306,7 +381,7 @@ impl Atendente<'_> {
     }
 
     /// A medição da figura como a sessão está agora.
-    fn agora(&self, s: &Sessao) -> Result<(Relatorio, Lista), String> {
+    pub(super) fn agora(&self, s: &Sessao) -> Result<(Relatorio, Lista), String> {
         let antes = (self.antes)()?;
         if s.passos().is_empty() {
             return Ok(antes);
@@ -327,7 +402,7 @@ impl Atendente<'_> {
     }
 
     /// O que o pedido faria com a lista de problemas.
-    fn arriscar(
+    pub(super) fn arriscar(
         &self,
         s: &Sessao,
         partida: Option<(Cena, (Relatorio, Lista))>,
@@ -399,12 +474,18 @@ fn montar(s: &Sessao, l: &Lido, posta: &Cena, guia: &Guia, uso: &Uso) -> Result<
         posta,
         guia,
         uso,
+        versao: &|v| s.trabalho.arquivo(v),
     };
     s.registro.montar(&l.nome, &l.campos, &mesa)
 }
 
 /// O plano com o pedido que lhe deu origem, para o histórico.
-fn completo(s: &Sessao, l: &Lido, plano: &Value) -> Result<Plano, String> {
+fn completo(
+    s: &Sessao,
+    l: &Lido,
+    plano: &Value,
+    finais: &Map<String, Value>,
+) -> Result<Plano, String> {
     let mut v = plano.clone();
     let mut pedido = l.campos.clone();
     pedido["pedido"] = json!(l.nome);
@@ -419,6 +500,11 @@ fn completo(s: &Sessao, l: &Lido, plano: &Value) -> Result<Plano, String> {
         v["rotulo"] = json!(format!("{} {em}", l.nome).trim());
     }
     v["pedido"] = pedido;
+    for (k, x) in finais {
+        if v[k].is_null() {
+            v[k] = x.clone();
+        }
+    }
     Plano::ler_com(&v, &s.trabalho.config)
 }
 
@@ -456,13 +542,14 @@ fn tentar_menores(
     l: &Lido,
     guia: &Guia,
     uso: &Uso,
+    finais: &Map<String, Value>,
     so_boas: bool,
 ) -> Result<Vec<String>, String> {
-    if l.com.is_some() || s.registro.verbo_de_fora(&l.nome).is_some() {
+    if l.com.is_some() || s.registro.verbo_de_fora(&l.nome).is_some() || s.com_plano_b {
         return Ok(vec![]);
     }
     let posta = s.cena().toda_no_lugar();
-    let (mut nomes, mut planos) = (Vec::new(), Vec::new());
+    let mut planos = Vec::new();
     for troca in s.registro.menores(&l.nome, &l.campos, uso)? {
         let mut campos = l.campos.clone();
         let mut nome = Vec::new();
@@ -475,6 +562,7 @@ fn tentar_menores(
             posta: &posta,
             guia,
             uso,
+            versao: &|v| s.trabalho.arquivo(v),
         };
         let l = Lido {
             nome: l.nome.clone(),
@@ -485,13 +573,41 @@ fn tentar_menores(
             continue;
         };
         if let Some(p) = m.plano {
-            planos.push(completo(s, &l, &p)?);
-            nomes.push(nome.join(" "));
+            planos.push((nome.join(" "), completo(s, &l, &p, finais)?));
         }
     }
-    let feitos = s.ensaiar(&planos)?;
+    ensaiar_menores(s, &planos, so_boas)
+}
+
+/// O que cada plano mais fraco daria, com o nome dele na frente. Com `so_boas`, para no
+/// primeiro que passa: eles vêm do mais forte ao mais fraco.
+pub(super) fn ensaiar_menores(
+    s: &mut Sessao,
+    planos: &[(String, Plano)],
+    so_boas: bool,
+) -> Result<Vec<String>, String> {
+    /// De quantos em quantos se ensaia, para não gastar com o que já não importa.
+    const JUNTOS: usize = 2;
     let mut sai = Vec::new();
-    for (nome, r) in nomes.into_iter().zip(feitos) {
+    let lote = if so_boas { JUNTOS } else { planos.len().max(1) };
+    for l in planos.chunks(lote) {
+        let so: Vec<Plano> = l.iter().map(|p| p.1.clone()).collect();
+        let feitos = s.ensaiar(&so)?;
+        contar_menores(l, feitos, so_boas, &mut sai);
+        if so_boas && !sai.is_empty() {
+            break;
+        }
+    }
+    Ok(sai)
+}
+
+fn contar_menores(
+    planos: &[(String, Plano)],
+    feitos: Vec<Result<Resultado, String>>,
+    so_boas: bool,
+    sai: &mut Vec<String>,
+) {
+    for ((nome, _), r) in planos.iter().zip(feitos) {
         let anda = |r: &Resultado| {
             let m = r.medidas.iter().map(|m| m.1.mudanca.maior_mm);
             m.fold(0.0, f64::max)
@@ -507,11 +623,26 @@ fn tentar_menores(
             _ => {}
         }
     }
-    Ok(sai)
+}
+
+/// A saída de quem sabe que a parede vai ficar fina, e quer assim.
+pub(super) const FINA_MESMO: &str =
+    "ficar com a parede fina: `aceitando parede \"por quê\"` no fim";
+
+/// A trava que a recusa cita, e a linha que a solta. Com ela no caminho, outra opção engana.
+pub(super) fn destravar(motivo: &str) -> Option<Vec<String>> {
+    let nome = motivo.split_once("área travada ")?.1.split_once(" (")?.0;
+    Some(vec![
+        format!("destravar \"{nome}\" porque \"...\", se é para mudar ali mesmo"),
+        "uma área que não encoste nela".into(),
+    ])
 }
 
 /// O que costuma resolver cada motivo da conferência.
 fn pelo_motivo(motivo: &str, l: &Lido, uso: &Uso) -> Vec<String> {
+    if let Some(l) = destravar(motivo) {
+        return l;
+    }
     let em = l.campos["em"].as_str().unwrap_or("ÁREA");
     let mut sai = Vec::new();
     let mut se = |tem: &str, saida: String| {
@@ -531,10 +662,11 @@ fn pelo_motivo(motivo: &str, l: &Lido, uso: &Uso) -> Vec<String> {
             "afinou a parede",
             format!("engrossar \"{em}\" ate={minimo} antes"),
         );
+        se("afinou a parede", FINA_MESMO.into());
     }
     se(
         "fora da zona",
-        "uma área maior, se era para mudar ali".into(),
+        format!("uma área maior, se era para mudar ali: `em \"{em} + PARTE VIZINHA\"`"),
     );
     se(
         "de parede ou mais",

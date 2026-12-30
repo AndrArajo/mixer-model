@@ -54,6 +54,9 @@ impl Cliente {
             medidor: &exame,
             antes: &antes,
             simular,
+            imagem: false,
+            ensaio: false,
+            finais: serde_json::Map::new(),
         };
         let a = a.atender(&mut self.o.s, pedido).unwrap();
         self.pedidos += 1;

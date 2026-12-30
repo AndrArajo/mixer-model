@@ -36,7 +36,7 @@ pub struct Lista {
 }
 
 /// A distância entre dois achados que podem ser o mesmo problema.
-fn mesmo(a: &Achado, b: &Achado) -> Option<f64> {
+pub(super) fn mesmo(a: &Achado, b: &Achado) -> Option<f64> {
     if (&a.peca, &a.regra, &a.de) != (&b.peca, &b.regra, &b.de) {
         return None;
     }
@@ -58,7 +58,7 @@ fn falta(a: &Achado) -> f64 {
 }
 
 /// Se `depois` é bem pior do que `antes`, e não só outro arredondamento.
-fn piorou(antes: &Achado, depois: &Achado) -> bool {
+pub(super) fn piorou(antes: &Achado, depois: &Achado) -> bool {
     falta(depois) > falta(antes) * (1.0 + RUIDO.0) + RUIDO.1
 }
 

@@ -39,6 +39,8 @@ pub struct Pedido {
     /// Imagem ao fundo; a figura fica meio transparente por cima.
     pub referencia: Option<Referencia>,
     pub grade: bool,
+    /// Sem a sombra que uma parte joga na outra.
+    pub sem_sombra: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -58,6 +60,7 @@ impl Default for Pedido {
             corte: None,
             referencia: None,
             grade: true,
+            sem_sombra: false,
         }
     }
 }
@@ -314,10 +317,10 @@ impl<'a> Desenhista<'a> {
         }
         let aberto = claro.0 / claro.1.max(1e-6);
         let direta = n.dot(-DVec3::from(luz.camera.frente)).max(0.0) as f32;
-        let direta = if direta > 0.0 {
+        let direta = if direta > 0.0 && !pedido.sem_sombra {
             direta * luz.chega(p, n)
         } else {
-            0.0
+            direta
         };
         let de_frente = (-n.dot(olhar)).max(0.0) as f32;
         let brilho = match pedido.pintura {

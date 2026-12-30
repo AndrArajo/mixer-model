@@ -199,6 +199,8 @@ operacao! {
     ["sombreado", "liso", "facetado", "aparência", "quina no desenho"],
     altera [Dado::Arranjo], exige [], ate 0.01;
 
+    const JA_DIZ_ONDE: bool = true;
+
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)
     }

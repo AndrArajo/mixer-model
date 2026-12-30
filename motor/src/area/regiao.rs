@@ -131,7 +131,7 @@ impl Regiao {
     }
 }
 
-fn mudou(antes: &Tamanho, agora: &Tamanho) -> Option<String> {
+pub(crate) fn mudou(antes: &Tamanho, agora: &Tamanho) -> Option<String> {
     let lado = (DVec3::from(antes.maximo) - DVec3::from(antes.minimo)).length();
     let andou = DVec3::from(antes.centro).distance(DVec3::from(agora.centro));
     let razao = agora.area_mm2 / antes.area_mm2.max(1e-9);

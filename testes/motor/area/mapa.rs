@@ -3,15 +3,20 @@
 
 use crate::{
     boneco::{Boneco, boneco, cena, na_camisa, sem_nomes},
-    comum::{Pasta, recusou},
+    comum::{Pasta, blocos, recusou},
+    oficina::fazer,
 };
 use motor::{
-    Cena, Objeto, formas,
+    Cena, Objeto,
+    busca::Busca,
+    formas,
     lado::Lado,
-    mapa::{Mapa, arrumar},
-    terreno::Terreno,
+    mapa::{Mapa, NOVA, arrumar},
+    regiao::Regioes,
+    terreno::{Area, Terreno},
     trabalho::gravar_json,
 };
+use serde_json::json;
 use std::collections::BTreeSet;
 
 fn nomes(m: &Mapa) -> Vec<&str> {
@@ -315,4 +320,193 @@ fn vai_para_o_arquivo_e_volta() {
     let a = m.achar(&t);
     let so_ele = t.onde(|i, _| i == 1);
     assert!(m.mudou(&t, &a, &so_ele).unwrap().contains("100%"));
+}
+
+/// O que o nome pega numa figura mudada, quantos mm² são, e o aviso do mapa.
+fn nesta(m: &Mapa, c: &Cena, nome: &str) -> (f64, Option<String>) {
+    let t = Terreno::novo(c);
+    let a = m.achar(&t);
+    let quais = m.do_nome(nome);
+    let area = t.onde(|i, f| quais.contains(&a.rotulos[i][f as usize]));
+    let mm2 = t.medir(&area).map_or(0.0, |t| t.area_mm2);
+    (mm2, m.mudou(&t, &a, &area))
+}
+
+/// O boneco em pé numa base larga com uma pedra num canto, em duas peças, com nomes.
+fn na_base() -> (Cena, Mapa) {
+    let pedra = |[x, y, z]: [i32; 3]| z < 3 || (x < -20 && y < -6);
+    let mut c = cena().clone();
+    let l = c.objetos[0].malha.posicoes.iter_mut();
+    l.for_each(|p| p[2] += 3.0);
+    c.objetos[0].nome = "Figura.personagem".into();
+    let base = blocos([-26, -12, 0], [26, 12, 6], &pedra);
+    c.objetos.push(Objeto::novo("Figura.base", base));
+    let t = Terreno::novo(&c);
+    let mut m = Mapa::novo(&t).unwrap();
+    let mut a = m.achar(&t);
+    let mut dar = |nome: &str, vale: &(dyn Fn(usize, glam::DVec3) -> bool + Sync)| {
+        let area = t.onde(|i, f| vale(i, t.peles[i].centro(f)));
+        m.nomear(&t, &mut a, nome, &area, "teste", false).unwrap();
+    };
+    dar("pedra", &|i, p| i == 1 && p.z > 3.0);
+    dar("piso", &|i, p| i == 1 && p.z <= 3.0);
+    dar("camisa", &|i, p| {
+        i == 0 && na_camisa(p - glam::DVec3::Z * 3.0)
+    });
+    dar("resto", &|i, p| {
+        i == 0 && !na_camisa(p - glam::DVec3::Z * 3.0)
+    });
+    drop(t);
+    (c, m)
+}
+
+#[test]
+fn tirar_uma_peca_nao_estica_os_nomes_das_outras() {
+    let (c, m) = na_base();
+    let inteira = ["pedra", "piso", "camisa"].map(|n| nesta(&m, &c, n).0);
+    for (fica, some) in [(1, 0), (0, 1)] {
+        let mut so = c.clone();
+        so.objetos.remove(some);
+        assert_eq!(m.achar(&Terreno::novo(&so)).escala, None);
+        let nomes = ["pedra", "piso", "camisa"];
+        for (n, inteira) in nomes.iter().zip(inteira) {
+            let (mm2, mudou) = nesta(&m, &so, n);
+            let devia = if (*n == "camisa") == (fica == 0) {
+                inteira
+            } else {
+                0.0
+            };
+            assert!((mm2 - devia).abs() < 1e-6, "{n}: {mm2} e {devia}");
+            assert_eq!(mudou, None, "{n}");
+        }
+    }
+    // A figura inteira, com todas as peças, em outro lugar e tamanho, leva os nomes junto.
+    let mut outra = c.clone();
+    let l = outra.objetos.iter_mut().flat_map(|o| &mut o.malha.posicoes);
+    l.for_each(|p| *p = [p[0] * 1.5 + 9.0, p[1] * 1.5, p[2] * 1.5]);
+    assert!(m.achar(&Terreno::novo(&outra)).escala.is_some());
+    let (mm2, mudou) = nesta(&m, &outra, "pedra");
+    assert!((mm2 - inteira[0] * 2.25).abs() < 1e-3, "{mm2}");
+    assert_eq!(mudou, None);
+}
+
+/// O boneco cortado em dois no meio da camisa, cada metade com a tampa dela.
+fn cortado() -> Cena {
+    let p = json!({"para": "Figura.cima", "z_corte": 12.0});
+    fazer(cena(), "separar_acima_de_z", &p).unwrap()
+}
+
+fn na_tampa(t: &Terreno) -> Area {
+    t.onde(|i, f| {
+        (t.peles[i].centro(f).z - 12.0).abs() < 1e-6 && t.peles[i].normal(f).z.abs() > 0.9
+    })
+}
+
+#[test]
+fn a_face_nova_do_corte_nao_entra_no_nome() {
+    let mut m = boneco().mapa;
+    let c = cortado();
+    let (mm2, mudou) = nesta(&m, &c, "camisa");
+    assert!((mm2 - 558.0).abs() < 1e-3, "{mm2}");
+    assert_eq!(mudou, None);
+    // Só uma das metades: o nome não pega a tampa, e avisa que a camisa encolheu.
+    for some in [0, 1] {
+        let mut so = c.clone();
+        so.objetos.remove(some);
+        let antes = {
+            let t = Terreno::novo(&so);
+            let tampa = t.medir(&na_tampa(&t)).unwrap().area_mm2;
+            assert!((tampa - 96.0).abs() < 1e-3, "{tampa}");
+            let meia = t.onde(|i, f| na_camisa(t.peles[i].centro(f)));
+            t.medir(&meia).unwrap().area_mm2 - tampa
+        };
+        let (mm2, mudou) = nesta(&m, &so, "camisa");
+        assert!((mm2 - antes).abs() < 1e-3, "{mm2} e {antes}");
+        assert!(mudou.unwrap().contains("e agora tem"));
+        let resto = ["calça", "cabeça"][some ^ 1];
+        assert_eq!(nesta(&m, &so, resto).1, None, "{resto}");
+    }
+    // Um nome dado nesta versão não leva a tampa para dentro do vizinho dele.
+    let t = Terreno::novo(&c);
+    let mut a = m.achar(&t);
+    let bolso = t.onde(|i, f| {
+        let p = t.peles[i].centro(f);
+        p.y == -4.0 && (1.0..4.0).contains(&p.x) && p.z < 12.0 && p.z > 9.0
+    });
+    m.nomear(&t, &mut a, "camisa > bolso", &bolso, "teste", false)
+        .unwrap();
+    assert!(!m.partes.contains_key(&NOVA));
+    let (mm2, mudou) = nesta(&m, &c, "camisa");
+    assert!((mm2 - 558.0).abs() < 1e-3, "{mm2}");
+    assert_eq!(mudou, None);
+    assert!((nesta(&m, cena(), "camisa").0 - 558.0).abs() < 1e-3);
+}
+
+#[test]
+fn a_face_nova_pode_ganhar_nome_e_ser_aceita() {
+    let c = cortado();
+    let t = Terreno::novo(&c);
+    let tampa = na_tampa(&t);
+    let mut m = boneco().mapa;
+    let mut a = m.achar(&t);
+    let l = tampa.iter().flatten().zip(a.rotulos.iter().flatten());
+    l.for_each(|(tampa, &r)| assert_eq!(*tampa, r == NOVA));
+    assert_eq!(m.chamar(NOVA), "superfície nova");
+    recusou(m.existe(NOVA), "ainda não é de parte nenhuma");
+    let regioes = Regioes::new();
+    let b = Busca {
+        t: &t,
+        mapa: Some((&m, &a)),
+        regioes: &regioes,
+    };
+    recusou(
+        b.uma_parte("em 0.2, 0.3, 12").map_err(String::from),
+        "ainda não é de parte nenhuma",
+    );
+    // Aceitar a figura de agora dá um número à face nova, e o nome continua sem ela.
+    let mut aceita = m.clone();
+    let mut b = m.achar(&t);
+    aceita.confirmar(&t, &mut b).unwrap();
+    assert!(!aceita.partes.contains_key(&NOVA));
+    assert!(!b.rotulos.iter().flatten().any(|r| *r == NOVA));
+    assert!((nesta(&aceita, &c, "camisa").0 - 558.0).abs() < 1e-3);
+
+    m.nomear(&t, &mut a, "encaixe", &tampa, "teste", false)
+        .unwrap();
+    assert!((nesta(&m, &c, "encaixe").0 - 192.0).abs() < 1e-3);
+    assert!((nesta(&m, &c, "camisa").0 - 558.0).abs() < 1e-3);
+    assert_eq!(m.achar(&t).rotulos, a.rotulos);
+}
+
+#[test]
+fn no_corte_o_que_se_moveu_continua_avisando() {
+    let m = boneco().mapa;
+    // A mão esquerda, na metade de cima, sobe depois do corte.
+    for (sobe, diz) in [(1.5, "saiu do lugar"), (3.0, "e agora tem"), (9.0, "")] {
+        let mut c = cortado();
+        for o in &mut c.objetos {
+            for p in o.malha.posicoes.iter_mut().filter(|p| p[0] >= 14.0) {
+                p[2] += sobe;
+            }
+        }
+        let (mm2, mudou) = nesta(&m, &c, "mão esquerda");
+        if diz.is_empty() {
+            // Longe assim o nome não pega nada, e o pedido é recusado por isso.
+            assert_eq!(mm2, 0.0);
+        } else {
+            assert!(mudou.is_some_and(|m| m.contains(diz)), "{sobe} mm");
+        }
+        assert_eq!(nesta(&m, &c, "mão direita").1, None);
+    }
+}
+
+#[test]
+fn peca_que_entra_nao_ganha_o_nome_de_ninguem() {
+    let m = boneco().mapa;
+    let mut c = cena().clone();
+    let chapeu = formas::esfera([0.0, 0.0, 33.0], 4.0, 3);
+    c.objetos.push(Objeto::novo("Figura.chapeu", chapeu));
+    let (mm2, mudou) = nesta(&m, &c, "cabeça");
+    assert!((mm2 - 204.0).abs() < 1e-3, "{mm2}");
+    assert_eq!(mudou, None);
 }

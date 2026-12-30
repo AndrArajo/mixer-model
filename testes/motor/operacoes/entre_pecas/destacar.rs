@@ -11,7 +11,7 @@ use motor::{
     Arvore, Cena, Malha, Objeto,
     conjunto::conferir,
     contrato::Uso,
-    corte::{Corte, Face, achar},
+    corte::{Corte, Face, achar, no_escrito},
     entre::face_plana,
     formas,
     mapa::Mapa,
@@ -76,6 +76,52 @@ fn acha_o_plano_da_emenda() {
     let coluna = blocos([-7, -7, 0], [7, 7, 40], &|_| true);
     let sela = |p: DVec3| p.z > if p.x * p.y > 0.0 { 32.0 } else { 8.0 };
     recusou(achar(&coluna, &quais(&coluna, sela)), "não é plana");
+}
+
+/// A cabeça inclinada para trás desce atrás do pescoço. O corte gira até ela sair inteira, e não
+/// deixa uma aba no corpo.
+#[test]
+fn o_corte_gira_para_nao_deixar_aba() {
+    let cabeca = |[_, y, z]: [i32; 3]| f64::from(z) >= 20.0 - f64::from((y - 7).max(0)) * 0.8;
+    let m = blocos([-15, -10, 0], [15, 22, 36], &|c| {
+        let [x, y, z] = c;
+        (y < 8 && z < 10) || (x.abs() < 7 && y.abs() < 7 && z < 22) || (x.abs() < 10 && cabeca(c))
+    });
+    let dela = |p: DVec3| p.z > 16.0 || p.y > 8.1;
+    let c = Cena::de("Figura", m.clone());
+    let corte = achar(&m, &quais(&m, dela)).unwrap();
+    assert!((0.25..0.6).contains(&corte.normal[1]), "{corte:?}");
+    let onde = faces(&c, dela);
+    let s = fazer_em(&c, "destacar", &json!({"nome": "Figura.cabeca"}), &onde).unwrap();
+    saos(&s);
+    let corpo = s.objetos[s.peca("Figura").unwrap()].malha.medir();
+    assert!(corpo.maximo[1] < 8.1, "{:?}", corpo.maximo);
+}
+
+/// Um remendo que ficou fora da área faz outra volta na borda, e não estraga o plano.
+#[test]
+fn um_remendo_de_fora_nao_estraga_o_corte() {
+    let m = pescocudo();
+    let com_remendo =
+        |p: DVec3| da_cabeca(p) && !(p.z > 35.5 && p.x.abs() < 1.5 && p.y.abs() < 1.5);
+    let c = achar(&m, &quais(&m, com_remendo)).unwrap();
+    assert!(
+        (c.ponto[2] - 16.0).abs() < 1e-6 && c.normal[2] > 0.999,
+        "{c:?}"
+    );
+    // Escrito, o plano é o que se disse, e a normal aponta para a área.
+    let area = quais(&m, da_cabeca);
+    let c = no_escrito(&m, &area, None, Some(DVec3::new(0.0, 0.2, -1.0))).unwrap();
+    assert!(c.normal[2] > 0.97 && c.normal[1] < -0.1, "{c:?}");
+    let c = no_escrito(&m, &area, Some(DVec3::new(0.0, 0.0, 17.0)), None).unwrap();
+    assert!(
+        (c.ponto[2] - 17.0).abs() < 1e-6 && c.normal[2] > 0.999,
+        "{c:?}"
+    );
+    recusou(
+        no_escrito(&m, &area, Some(DVec3::new(0.0, 0.0, 80.0)), None),
+        "o corte não passa por ela",
+    );
 }
 
 /// Duas pernas num corpo só: um corte solta as duas.

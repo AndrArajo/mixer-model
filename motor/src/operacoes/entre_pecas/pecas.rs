@@ -75,6 +75,8 @@ operacao! {
     ["duplicar", "copiar", "cópia", "repetir"],
     altera [Dado::Pecas], exige [], ate LONGE;
 
+    const JA_DIZ_ONDE: bool = true;
+
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)
     }
@@ -105,6 +107,8 @@ operacao! {
     "junta várias peças numa só, sem fundir as superfícies",
     ["juntar", "unir peças", "uma peça só"],
     altera [Dado::Pecas, Dado::Forma, Dado::Triangulos, Dado::Arranjo], exige [], ate LONGE;
+
+    const JA_DIZ_ONDE: bool = true;
 
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)
@@ -255,6 +259,8 @@ operacao! {
     ["apagar peça", "tirar peça", "remover peça", "excluir"],
     altera [Dado::Pecas, Dado::Arranjo], exige [], ate LONGE;
 
+    const JA_DIZ_ONDE: bool = true;
+
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)
     }
@@ -286,6 +292,8 @@ operacao! {
     ["renomear", "nome da peça"],
     altera [Dado::Pecas, Dado::Arranjo], exige [], ate LONGE;
 
+    const JA_DIZ_ONDE: bool = true;
+
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)
     }
@@ -310,6 +318,8 @@ operacao! {
     "prende a peça em outra, que passa a levá-la junto, sem tirar ninguém do lugar",
     ["pai", "filho", "prender", "soltar do pai", "hierarquia"],
     altera [Dado::Arranjo], exige [], ate LONGE;
+
+    const JA_DIZ_ONDE: bool = true;
 
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)
@@ -347,6 +357,8 @@ operacao! {
     ["grupo", "agrupar", "desagrupar", "coleção"],
     altera [Dado::Arranjo], exige [], ate LONGE;
 
+    const JA_DIZ_ONDE: bool = true;
+
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)
     }
@@ -375,6 +387,8 @@ operacao! {
     "leva a origem da peça para outro ponto, sem mexer na forma",
     ["origem", "pivô", "ponto de giro"],
     altera [Dado::Arranjo], exige [], ate 0.01;
+
+    const JA_DIZ_ONDE: bool = true;
 
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)
@@ -405,6 +419,8 @@ operacao! {
     "passa o lugar, o giro e a escala da peça para a malha, sem mexer na forma",
     ["aplicar transformação", "escala 1", "zerar giro"],
     altera [Dado::Arranjo], exige [], ate 0.01;
+
+    const JA_DIZ_ONDE: bool = true;
 
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)
@@ -458,6 +474,8 @@ operacao! {
     ["alinhar", "centralizar", "mesma linha", "encostar"],
     altera [Dado::Forma, Dado::Arranjo], exige [], ate LONGE;
 
+    const JA_DIZ_ONDE: bool = true;
+
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)
     }
@@ -498,6 +516,8 @@ operacao! {
     ["chão", "apoiar", "encostar no chão", "flutuando", "afundada"],
     altera [Dado::Forma, Dado::Arranjo], exige [], ate LONGE;
 
+    const JA_DIZ_ONDE: bool = true;
+
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)
     }
@@ -531,6 +551,8 @@ operacao! {
     ["esconder", "mostrar", "ocultar", "visível"],
     altera [Dado::Arranjo], exige [], ate LONGE;
 
+    const JA_DIZ_ONDE: bool = true;
+
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)
     }
@@ -558,6 +580,8 @@ operacao! {
     "trava a peça: nenhuma operação mexe nela até destravar",
     ["travar peça", "destravar", "proteger", "bloquear"],
     altera [Dado::Arranjo], exige [], ate LONGE;
+
+    const JA_DIZ_ONDE: bool = true;
 
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)

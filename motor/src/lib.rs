@@ -19,23 +19,24 @@ mod pedido;
 mod versoes;
 
 pub use area::{
-    amostras, busca, cor, frase, guia, lado, mapa, onde, partes, pele, recibo, regiao, selecao,
-    terreno, zona,
+    amostras, busca, cor, esquecida, frase, guia, lado, mapa, onde, partes, pele, recibo, regiao,
+    selecao, terreno, zona,
 };
 pub use arquivos::caso;
 pub use configuracao::{camadas, encaixe, perfil, regra};
 pub use externo::{esforco, insumos, plugin};
 pub use geometria::{
-    alisamento, campo, cruzar, formas, lascas, obra, pintura, poligono, prontas, recorte, solidos,
-    sombra,
+    alisamento, boneco, campo, cruzar, espelho, formas, lascas, obra, pintura, poligono, prontas,
+    recorte, solidos, sombra,
 };
 pub use imagem::{desenho, etiquetas, mapas, olhar, tela};
 pub use medir::{analise, camada, defeitos, fisica, impressao, primeira, regras, superficie};
 pub use montagem::{caminho, conjunto, cortador, corte, cupom, entre, livre, logo, propor};
-pub use pedido::{conferencia, contrato, esquema, plano, verbos};
+pub use pedido::{conferencia, contrato, esquema, figura, linha, plano, verbos};
 pub use versoes::{
-    biblioteca, consertar, cuidados, data, exame, exportar, imprimir, medida, pedir, problemas,
-    revisao, sessao, trabalho,
+    aceitos, biblioteca, buscas, consertar, cuidados, cumprir, curtas, data, escolher, exame,
+    exportar, falta, imprimir, medida, mostrar, pedir, problemas, refeitos, revisao, seguir,
+    sessao, trabalho,
 };
 
 pub use geometria::arvore::{Arvore, Batida, Perto, ponto_no_triangulo};
@@ -48,4 +49,4 @@ pub use imagem::camera::{Camera, VISTAS};
 pub use imagem::raster::Corte;
 
 pub(crate) use geometria::grade;
-pub(crate) use imagem::{raster, textura};
+pub(crate) use imagem::{pincel, raster, textura};

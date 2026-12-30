@@ -9,7 +9,8 @@ trap 'rm -rf "$TEMPOS"' EXIT
 
 unitarios() {
   cargo test --workspace --bins --test unidade --test comando --locked --offline \
-    -- "$@" >"$TEMPOS/saida" 2>&1 || { grep -v '\.\.\. ok$' "$TEMPOS/saida"; return 1; }
+    -- "$@" >"$TEMPOS/saida" 2>&1 || {
+      grep -v '\.\.\. ok$' "$TEMPOS/saida"; explicar "$TEMPOS/saida"; return 1; }
   n=$(awk '/^test result: ok/ {n += $4} END {print n + 0}' "$TEMPOS/saida")
   [ "$n" -gt 0 ] || { echo "nenhum teste unitário com esse nome: $*"; return 1; }
   echo "$n testes passaram"

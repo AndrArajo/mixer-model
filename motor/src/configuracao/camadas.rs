@@ -6,7 +6,7 @@ use super::{
     perfil::Perfil,
     regra::{Examinador, Forca, Regra},
 };
-use crate::{arquivos::digital, esquema, medir::regras};
+use crate::{arquivos::digital, esquema, figura, medir::regras};
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 use std::{
@@ -42,6 +42,8 @@ pub struct Config {
     origens: BTreeMap<String, String>,
     /// Pastas de plug-in, da mais fraca para a mais forte.
     plugins: Vec<PathBuf>,
+    /// Pastas com os modelos do arquivo da figura, na mesma ordem.
+    figuras: Vec<PathBuf>,
     /// O que só este pedido muda: continua por cima de camada que entre depois.
     pedido: Vec<Value>,
 }
@@ -340,6 +342,7 @@ impl Config {
                 valores: json!({}),
                 origens: BTreeMap::new(),
                 plugins: vec![],
+                figuras: vec![],
                 pedido: vec![],
             };
             for (nome, texto) in DE_FABRICA {
@@ -387,6 +390,10 @@ impl Config {
         let l = pasta.join("plugins");
         if l.is_dir() {
             c.plugins.push(l);
+        }
+        let l = pasta.join(figura::MODELOS);
+        if l.is_dir() {
+            c.figuras.push(l);
         }
         Ok(c)
     }
@@ -614,6 +621,11 @@ impl Config {
         self
     }
 
+    /// As pastas dos modelos da figura, da mais forte para a mais fraca.
+    pub fn figuras(&self) -> impl Iterator<Item = &Path> {
+        self.figuras.iter().rev().map(PathBuf::as_path)
+    }
+
     /// As pastas de plug-in de quem configurou, da mais forte para a mais fraca.
     pub fn plugins(&self) -> impl Iterator<Item = &Path> {
         self.plugins.iter().rev().map(PathBuf::as_path)
@@ -675,6 +687,7 @@ impl Config {
         }
         let mut c = Self::padrao();
         c.plugins.clone_from(&self.plugins);
+        c.figuras.clone_from(&self.figuras);
         c.valores["regras"] = json!({});
         c.origens.retain(|k, _| !k.starts_with("regras."));
         let com_pai = |pai: Value| {

@@ -248,6 +248,8 @@ operacao! {
         Ok(())
     }
 
+    const JA_DIZ_ONDE: bool = true;
+
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)
     }
@@ -367,6 +369,8 @@ operacao! {
     ["refazer face", "sola", "contato", "encaixe", "npz"],
     altera [Dado::Forma, Dado::Triangulos], exige [], ate 500.0;
 
+    const JA_DIZ_ONDE: bool = true;
+
     fn zona(&self) -> Option<Zona> {
         zona_das(&self.zonas, 0.0).or(Some(Zona::Tudo))
     }
@@ -446,6 +450,8 @@ operacao! {
     "assenta a face da peça numa superfície lisa calculada fora, sem abrir vão com a vizinha",
     ["assentar", "tirar degrau do corte", "alisar contato", "npz"],
     altera [Dado::Forma], exige [], ate 5.0;
+
+    const JA_DIZ_ONDE: bool = true;
 
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)

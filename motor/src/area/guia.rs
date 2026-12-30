@@ -24,6 +24,9 @@ pub struct Guia {
     pub mapa: Option<Mapa>,
     /// O que nenhuma operação pode invadir.
     pub livres: BTreeMap<String, Livre>,
+    /// O que cada busca com nome pega nesta figura, em palavras. Ver
+    /// [`buscas`](crate::buscas).
+    pub buscas: BTreeMap<String, String>,
 }
 
 /// Uma zona pronta para usar, sem palavras.
@@ -82,6 +85,12 @@ impl Guia {
         posta: &Cena,
         mudar_pode: bool,
     ) -> Result<Achada, String> {
+        if let Zona::Area(p) | Zona::Nome(p) = zona
+            && !self.buscas.is_empty()
+            && let Some(t) = crate::buscas::trocar(p, &self.buscas)
+        {
+            return self.procurar(&Zona::Area(t), espera, posta, mudar_pode);
+        }
         // O grupo escolhido à mão vale inteiro, com o peso e os vértices soltos dele; em
         // palavras sobrariam só as faces.
         if let Zona::Area(p) = zona
@@ -118,8 +127,10 @@ impl Guia {
             })?,
             None => (self.da_zona(zona, &t)?, No::Tudo),
         };
-        // O recibo leva o mesmo aviso, para quem segue uma figura mudada.
+        // O recibo leva o mesmo aviso, para quem segue uma figura mudada. A região guardada
+        // é um lugar, e não um pedaço da superfície: ela tem a conferência dela.
         if !mudar_pode
+            && !matches!(no, No::Regiao(_))
             && let (Some(_), Some((m, a))) = (pedido, b.mapa)
             && let Some(mudou) = m.mudou(&t, a, &area)
         {

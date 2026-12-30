@@ -103,6 +103,54 @@ fn juntas(cena: &Cena, nomes: &BTreeSet<String>) -> Malha {
     formas::juntar(&l.map(|o| o.malha.clone()).collect::<Vec<_>>())
 }
 
+/// As malhas numa só, com a pintura de cada face: é por ela que duas faces no mesmo lugar se
+/// distinguem. Quem não tem pintura fica com a mesma que a operação de juntar peças lhe dá.
+fn juntas_pintadas(l: &[&Malha]) -> Malha {
+    let mut junta = formas::juntar(&l.iter().map(|m| (*m).clone()).collect::<Vec<_>>());
+    if l.iter().any(|m| !m.uv.is_empty()) {
+        for m in l {
+            let falta = m.triangulos.len() - m.uv.len();
+            junta.uv.extend(&m.uv);
+            junta.uv.extend(vec![[[0.0; 2]; 3]; falta]);
+        }
+    }
+    if l.iter().any(|m| !m.material.is_empty()) {
+        for m in l {
+            let falta = m.triangulos.len() - m.material.len();
+            junta.material.extend(&m.material);
+            junta.material.extend(vec![0; falta]);
+        }
+    }
+    junta
+}
+
+/// Se cortar `a` em `resto` e `nova` mexe fora da zona, pela mesma conta que julga o corte
+/// depois de feito.
+pub(super) fn corta_fora(
+    peca: &str,
+    a: &Malha,
+    (resto, nova): (&Malha, Malha),
+    zona: &Alcance,
+) -> bool {
+    let regras = Regras {
+        zona,
+        travas: &BTreeMap::new(),
+        altera: &[],
+        mudanca_max_mm: 0.0,
+        parede_min_mm: None,
+    };
+    let levado = Levado { novas: nova };
+    let mut motivos = Vec::new();
+    julgar_lugar(
+        peca,
+        (a, &Diferenca::nova(a, resto)),
+        &regras,
+        (&Travadas::new(), Some(&levado)),
+        &mut motivos,
+    );
+    !motivos.is_empty()
+}
+
 /// Peça que surgiu ou sumiu numa operação que declara mexer nas peças: ela não andou, e
 /// nem tem um antes com que se comparar. Ficam as travas e o aviso de malha ruim.
 fn julgar_peca(
@@ -187,6 +235,10 @@ pub fn conferir_copias(
     let vazia = Malha::default();
     let mexe_nas_pecas = regras.altera.contains(&Dado::Pecas) && na != nb;
     let sumiram = &na - &nb;
+    let corta = mexe_nas_pecas && regras.altera.contains(&Dado::Corte);
+    let levado = corta.then(|| Levado {
+        novas: juntas(depois, &(&nb - &na)),
+    });
     let mut retoques = Retoques::default();
     for peca in &na | &nb {
         let acha = |cena: &Cena| cena.objetos.iter().position(|o| o.nome == peca);
@@ -209,7 +261,9 @@ pub fn conferir_copias(
         // Quem sumiu pode ter entrado nesta peça: aí ele também é o antes dela.
         let com_as_outras;
         let a = if mexe_nas_pecas && !sumiram.is_empty() && a.triangulos != b.triangulos {
-            com_as_outras = formas::juntar(&[a.clone(), juntas(antes, &sumiram)]);
+            let l = antes.objetos.iter().filter(|o| sumiram.contains(&o.nome));
+            let l: Vec<&Malha> = std::iter::once(a).chain(l.map(|o| &o.malha)).collect();
+            com_as_outras = juntas_pintadas(&l);
             &com_as_outras
         } else {
             a
@@ -222,8 +276,13 @@ pub fn conferir_copias(
         let cor = match (ia, ib) {
             (Some(i), Some(j)) => {
                 let n = antes.objetos[i].malha.triangulos.len() as u32;
-                let iguais: Option<Vec<Option<u32>>> =
-                    (d.as_ref()).map(|d| d.iguais.iter().map(|f| f.filter(|f| *f < n)).collect());
+                let faces = b.triangulos.len() as u32;
+                // Só a face que já era desta peça tem uma cor de antes para comparar.
+                let iguais: Option<Vec<Option<u32>>> = match &d {
+                    Some(d) => Some(d.iguais.iter().map(|f| f.filter(|f| *f < n)).collect()),
+                    None if faces > n => Some((0..faces).map(|f| (f < n).then_some(f)).collect()),
+                    None => None,
+                };
                 match retoques.faces(antes, i, depois, j, iguais.as_deref()) {
                     Ok(l) => l,
                     Err(e) => {
@@ -254,7 +313,13 @@ pub fn conferir_copias(
                 c.mudanca.maior_mm = d.maior;
                 c.mudanca.onde = d.onde.to_array();
             }
-            julgar_lugar(&peca, &d, regras, &travas, &mut c.motivos);
+            julgar_lugar(
+                &peca,
+                (a, &d),
+                regras,
+                (&travas, levado.as_ref()),
+                &mut c.motivos,
+            );
             let copias = copias.get(&peca).map_or(&[][..], Vec::as_slice);
             julgar_forma((&peca, copias), (a, b), &d, regras, &mut c);
         }
@@ -266,12 +331,17 @@ pub fn conferir_copias(
             }
             // A face que cruza a borda da zona vale pelo canto que está dentro.
             let cantos = |f: u32| b.cantos(f as usize).map(DVec3::from);
-            let dentro = |p: &[DVec3]| regras.zona.dentro(&peca, p).contains(&true);
-            let fora: Vec<DVec3> = cor
-                .iter()
-                .filter(|&&f| !regras.zona.e_tudo() && !dentro(&cantos(f)))
-                .map(|&f| meio(b, f))
-                .collect();
+            let fora: Vec<DVec3> = if regras.zona.e_tudo() {
+                vec![]
+            } else {
+                // Todos de uma vez: procurar a área é caro.
+                let todos: Vec<DVec3> = cor.iter().flat_map(|&f| cantos(f)).collect();
+                let dentro = regras.zona.dentro(&peca, &todos);
+                let l = cor.iter().zip(dentro.chunks(3));
+                l.filter(|x| !x.1.contains(&true))
+                    .map(|x| meio(b, *x.0))
+                    .collect()
+            };
             if let Some(p) = fora.first() {
                 c.motivos.push(format!(
                     "{peca}: a cor mudou fora da zona em {} faces, como em {}",
@@ -389,11 +459,56 @@ fn julgar_travas(
     }
 }
 
+/// O que o corte levou para as peças novas. A emenda serrilhada nunca passa bem no plano: uma
+/// faixa ao lado da área vai junto com ela, e isso não é mexer fora.
+struct Levado {
+    novas: Malha,
+}
+
+impl Levado {
+    /// Da superfície da peça nova, no máximo esta parte pode não ser da área.
+    const JUNTO: f64 = 0.15;
+    /// Folga entre as duas peças em que o corte ainda conta como o mesmo lugar.
+    const NO_CORTE: f64 = 0.6;
+
+    /// Tira de `fora` o que foi para a peça nova. O que passa do limite continua fora.
+    fn tirar(&self, a: &Malha, peca: &str, zona: &Alcance, fora: Vec<DVec3>) -> Vec<DVec3> {
+        let arvore = Arvore::nova(&self.novas);
+        let nela = |p: &DVec3| arvore.mais_perto(*p, Self::NO_CORTE).is_some();
+        let ficam: Vec<DVec3> = fora.par_iter().copied().filter(|p| !nela(p)).collect();
+        if !ficam.is_empty() {
+            return ficam;
+        }
+        let velhas: BTreeSet<[u32; 3]> = a.posicoes.iter().map(|p| p.map(f32::to_bits)).collect();
+        let era = |t: &&[u32; 3]| {
+            let mut l = t
+                .iter()
+                .map(|&v| self.novas.posicoes[v as usize].map(f32::to_bits));
+            l.all(|p| velhas.contains(&p))
+        };
+        let faces: Vec<[DVec3; 3]> = (self.novas.triangulos.iter().filter(era))
+            .map(|t| t.map(|v| ponto(&self.novas, v)))
+            .collect();
+        let meios: Vec<DVec3> = faces.iter().map(|[p, q, r]| (*p + *q + *r) / 3.0).collect();
+        let mm2 = |[p, q, r]: &[DVec3; 3]| (*q - *p).cross(*r - *p).length() / 2.0;
+        let (mut toda, mut de_outro) = (0.0, 0.0);
+        for (f, da_area) in faces.iter().zip(zona.dentro(peca, &meios)) {
+            toda += mm2(f);
+            de_outro += if da_area { 0.0 } else { mm2(f) };
+        }
+        if de_outro <= toda * Self::JUNTO {
+            vec![]
+        } else {
+            fora
+        }
+    }
+}
+
 fn julgar_lugar(
     peca: &str,
-    d: &Diferenca,
+    (a, d): (&Malha, &Diferenca),
     regras: &Regras,
-    travas: &Travadas,
+    (travas, levado): (&Travadas, Option<&Levado>),
     motivos: &mut Vec<String>,
 ) {
     if !regras.zona.e_tudo() {
@@ -408,7 +523,10 @@ fn julgar_lugar(
             }
         }
         let l = d.depois.iter().zip(chegou).chain(d.antes.iter().zip(saiu));
-        let fora: Vec<DVec3> = l.filter(|x| !x.1).map(|x| *x.0).collect();
+        let mut fora: Vec<DVec3> = l.filter(|x| !x.1).map(|x| *x.0).collect();
+        if let Some(l) = levado.filter(|_| !fora.is_empty()) {
+            fora = l.tirar(a, peca, regras.zona, fora);
+        }
         if let Some(p) = fora.first() {
             let n = fora.len();
             motivos.push(format!(
@@ -589,7 +707,8 @@ fn julgar_forma(
     }
 }
 
-/// `12.0 mm² abaixo de 1.2 mm, até 0.40 mm em x,y,z`, quando a área já pesa.
+/// `ficou fino demais para imprimir: 12.0 mm² abaixo de 1.2 mm, até 0.40 mm em x,y,z`,
+/// quando a área já pesa.
 fn quanto_afinou(b: &Malha, afinou: &BTreeMap<u32, f64>, minimo: f64) -> Option<String> {
     let area: f64 = (0..b.triangulos.len())
         .map(|f| {
@@ -600,7 +719,10 @@ fn quanto_afinou(b: &Malha, afinou: &BTreeMap<u32, f64>, minimo: f64) -> Option<
     let (&v, mm) = afinou.iter().min_by(|x, y| x.1.total_cmp(y.1))?;
     (area > AREA_RUIM).then(|| {
         let onde = xyz(ponto(b, v));
-        format!("{area:.1} mm² abaixo de {minimo} mm, até {mm:.2} mm em {onde}")
+        format!(
+            "ficou fino demais para imprimir: {area:.1} mm² abaixo de {minimo} mm, até {mm:.2} mm \
+             em {onde}"
+        )
     })
 }
 
@@ -689,9 +811,27 @@ fn rente_ao_corte(
     };
     (
         so(true).map(|t| format!("afinou a parede: o corte deixou uma lasca, {t}")),
-        so(false).map(|t| format!("na beira do corte sobrou parede fina: {t}")),
+        so(false).map(|t| format!("na beira do corte, {t}")),
     )
 }
+
+/// O meio de cada face que ficou com outra cor, nas peças com os mesmos triângulos.
+pub fn onde_mudou_a_cor(antes: &Cena, depois: &Cena) -> Result<Vec<DVec3>, String> {
+    let mut retoques = Retoques::default();
+    let mut l = Vec::new();
+    for (ib, o) in depois.objetos.iter().enumerate() {
+        let mesma = |x: &Objeto| x.nome == o.nome && x.malha.triangulos == o.malha.triangulos;
+        if let Some(ia) = antes.objetos.iter().position(mesma) {
+            let faces = retoques.faces(antes, ia, depois, ib, None)?;
+            l.extend(faces.into_iter().map(|f| meio(&o.malha, f)));
+        }
+    }
+    Ok(l)
+}
+
+/// Até onde o lugar na imagem ainda é o mesmo: a conta de sólidos refaz a face e arredonda. É
+/// um centésimo de ponto numa imagem de 8192.
+const MESMO_UV: f32 = 1e-6;
 
 /// Diferenças de imagem já calculadas: várias peças usam a mesma textura.
 #[derive(Default)]
@@ -773,7 +913,10 @@ impl Retoques {
                 let k = |n: usize| (n + giro) % 3;
                 match (ix, iy) {
                     (Some(p), Some(q)) => {
-                        let outro_uv = (0..3).any(|n| a.uv[i][k(n)] != b.uv[j][n]);
+                        let longe = |x: [f32; 2], y: [f32; 2]| {
+                            (0..2).any(|e| (x[e] - y[e]).abs() > MESMO_UV)
+                        };
+                        let outro_uv = (0..3).any(|n| longe(a.uv[i][k(n)], b.uv[j][n]));
                         outro_uv || self.0[&(p, q)].as_ref().is_some_and(|r| r.toca(b.uv[j]))
                     }
                     (None, None) => (0..3).any(|n| {

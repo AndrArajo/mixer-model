@@ -186,4 +186,7 @@ fn a_costura_da_textura_nao_separa() {
     let furada = formas::malha_furada();
     let p = Pele::nova(&furada);
     assert!((0..p.faces() as u32).any(|f| p.na_borda(f)));
+    // Cada furo conta uma vez, seja de um triângulo ou de muitos.
+    assert_eq!(p.contornos(0..p.faces() as u32), 3);
+    assert_eq!(p.contornos(0..0), 0);
 }

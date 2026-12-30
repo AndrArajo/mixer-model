@@ -14,6 +14,7 @@ motor.workspace = true
 glam.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+rustyline.workspace = true
 
 [dev-dependencies]
 image.workspace = true

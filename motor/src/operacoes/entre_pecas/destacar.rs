@@ -2,6 +2,7 @@
 //! na emenda da área: um braço que cruze o mesmo plano fica inteiro.
 
 use crate::operacoes::{
+    Plano,
     corte::{NELE, lado, partir_no_plano, tampar_plano},
     entrada::uma,
     registro::operacao,
@@ -12,7 +13,7 @@ use crate::{
     Cena,
     contrato::{Dado, Operacao},
     cortador::cortadores,
-    corte::{Corte, achar, borda},
+    corte::{Corte, achar, borda, no_escrito},
     defeitos::Grupos,
     obra::{Obra, lacos, par},
     onde::Onde,
@@ -188,8 +189,12 @@ fn um_lado(
         .collect();
     let m = o.malha();
     let da_borda: Vec<(DVec3, f64)> = {
+        // Quem está longe do plano é de outra emenda, que este corte não solta.
+        let perto = |p: DVec3| (p - DVec3::from(c.ponto)).dot(n).abs() <= c.desvio_mm + NELE;
         let l = borda(&Pele::nova(&m), area).into_iter();
-        l.map(|x| (x.meio, x.mm)).collect()
+        l.filter(|x| perto(x.meio))
+            .map(|x| (x.meio, x.mm))
+            .collect()
     };
     let l = da_emenda(trechos(&o, &d, area), &da_borda, n);
     if l.is_empty() {
@@ -285,6 +290,8 @@ pub struct Destacar {
     #[serde(default = "trinta")]
     #[schemars(range(min = 0.1, max = 500.0))]
     pub raio_mm: f64,
+    /// Só no corte plano: o ponto e a direção dele. Sem isto, o motor acha os dois pela borda.
+    pub plano: Option<Plano>,
 }
 
 fn trinta() -> f64 {
@@ -324,7 +331,13 @@ operacao! {
         let o = Obra::abrir(cena, i);
         let (nova, resto) = match self.corte {
             Jeito::Plano => {
-                let c = achar(&m, area)?;
+                let c = match &self.plano {
+                    Some(p) => {
+                        let (c, n) = p.abrir()?;
+                        no_escrito(&m, area, Some(c), Some(n))?
+                    }
+                    None => achar(&m, area)?,
+                };
                 if c.raio_mm > self.raio_mm {
                     return Err(format!(
                         "o corte vai até {:.1} mm do meio dele, e raio_mm é {}",
@@ -333,6 +346,9 @@ operacao! {
                 }
                 let d = destacar(&o, area, &c, self.folga_mm)?;
                 (d.nova, d.resto)
+            }
+            Jeito::Curvo if self.plano.is_some() => {
+                return Err("o corte curvo segue a borda da área: tire o plano".into());
             }
             Jeito::Curvo => self.curvo(cena, i, &o, area)?,
         };

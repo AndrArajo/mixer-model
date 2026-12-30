@@ -148,6 +148,7 @@ fn com(
         autorizado: Autorizacao::default(),
         cuidados: &["Sem brim por dentro.".into(), "Bico 0,4 & camada".into()],
         separadas,
+        ate: None,
     };
     entregar(t, &e)
 }

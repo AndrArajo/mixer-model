@@ -125,13 +125,14 @@ pub(in crate::operacoes) fn com_nome<T>(
     r.map_err(|e| format!("{}: {e}", cena.objetos[i].nome))
 }
 
-/// Alisa a emenda: quanto mais perto das duas superfícies de antes, mais ele anda.
+/// Alisa a emenda: quanto mais perto das duas superfícies de antes, mais ele anda. Só anda
+/// quem está onde `vale`.
 pub(in crate::operacoes) fn alisar_juncao(
     o: &mut Obra,
     antes: &Obra,
     forma: &Obra,
-    mm: f64,
-    vezes: u32,
+    (mm, vezes): (f64, u32),
+    vale: &(dyn Fn(DVec3) -> bool + Sync),
 ) {
     // Só perto da forma: longe dela nada anda.
     let folga = DVec3::splat(mm * 2.0);
@@ -144,7 +145,7 @@ pub(in crate::operacoes) fn alisar_juncao(
     let ((a, _), b) = (recorte::so_estas(antes, &quais), forma.malha());
     let (a, b) = (Arvore::nova(&a), Arvore::nova(&b));
     let longe = |p: DVec3| {
-        if p.cmplt(min).any() || p.cmpgt(max).any() {
+        if p.cmplt(min).any() || p.cmpgt(max).any() || !vale(p) {
             return mm;
         }
         let d = |x: &Arvore| x.mais_perto(p, mm).map_or(mm, |l| l.distancia);
@@ -219,7 +220,7 @@ fn somar_ou_tirar(
         });
     }
     if mm > 0.0 && vezes > 0 {
-        alisar_juncao(&mut f.obra, &antes, forma, mm, vezes);
+        alisar_juncao(&mut f.obra, &antes, forma, (mm, vezes), &|_| true);
     }
     f.obra.fechar(cena, i);
     Ok(())
@@ -281,6 +282,8 @@ operacao! {
     ["adicionar", "somar", "unir", "pino", "reforço", "calombo", "forma"],
     altera [Dado::Forma, Dado::Triangulos], exige [], ate 500.0;
 
+    const JA_DIZ_ONDE: bool = true;
+
     fn zona(&self) -> Option<Zona> {
         let p = Posta::nova(self.forma, self.centro, self.dimensoes, self.rotacao_graus);
         Some(p.zona(self.suavizar_juncao_mm))
@@ -329,6 +332,8 @@ operacao! {
     ["remover", "subtrair", "furar", "furo", "rebaixo", "cavar", "tirar"],
     altera [Dado::Forma, Dado::Triangulos], exige [], ate 500.0;
 
+    const JA_DIZ_ONDE: bool = true;
+
     fn zona(&self) -> Option<Zona> {
         let p = Posta::nova(self.forma, self.centro, self.dimensoes, self.rotacao_graus);
         Some(p.zona(self.suavizar_juncao_mm))
@@ -370,6 +375,8 @@ operacao! {
     "conta entre duas peças: unir numa só, descontar uma da outra ou ficar com o que há em comum",
     ["booleana", "unir peças", "fundir", "subtrair", "descontar", "intersectar"],
     altera [Dado::Pecas, Dado::Forma, Dado::Triangulos, Dado::Arranjo], exige [], ate 500.0;
+
+    const JA_DIZ_ONDE: bool = true;
 
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)
@@ -542,6 +549,8 @@ operacao! {
         });
         Ok(())
     }
+
+    const JA_DIZ_ONDE: bool = true;
 
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)

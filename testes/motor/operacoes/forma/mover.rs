@@ -5,7 +5,14 @@ use crate::{
     oficina::{caixa, faces, fazer, fazer_em, fazer_nas, perto, recusas, vertices},
 };
 use glam::DVec3;
-use motor::{Cena, Objeto, formas, onde::Curva, onde::Onde};
+use motor::{
+    Cena, Objeto,
+    camadas::Config,
+    contrato::{Registro, Uso},
+    formas,
+    onde::Curva,
+    onde::Onde,
+};
 use serde_json::{Value, json};
 
 fn cubo() -> Cena {
@@ -298,4 +305,29 @@ fn a_sessao_aceita_a_figura_no_espelho() {
     );
     let m = pede(json!({"op": "espelhar", "eixo": "x", "zona": "tudo"}));
     assert!(m.is_empty(), "{m:?}");
+}
+
+#[test]
+fn cada_movimento_sabe_andar_menos() {
+    let menores = |op: &str, p: Value| {
+        let r = Registro::default();
+        let uso = Uso::novo(&Config::padrao(), "fdm").unwrap();
+        r.chamar_com(op, &p, &uso).unwrap().menores()
+    };
+    let l = menores("puxar", json!({"vetor": [4, 0, -2]}));
+    assert_eq!(l[1], json!({"vetor": [2.0, 0.0, -1.0]}));
+    assert_eq!(l.len(), 3);
+    assert!(menores("puxar", json!({"vetor": [0, 0, 0]})).is_empty());
+    for (op, campo, p) in [
+        ("girar", "graus", json!({"graus": -40})),
+        ("inflar", "mm", json!({"mm": -2})),
+    ] {
+        let era = p[campo].as_f64().unwrap();
+        let l = menores(op, p.clone());
+        assert!(!l.is_empty(), "{op}");
+        for v in l {
+            let v = v[campo].as_f64().unwrap();
+            assert!(v < 0.0 && v > era, "{op}: {v}");
+        }
+    }
 }

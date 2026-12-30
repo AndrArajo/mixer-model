@@ -195,11 +195,11 @@ fn prova(nome: &str, liso: Option<[f64; 3]>) {
 }
 
 #[test]
-fn eudes47() {
+fn a_eudes47_passa_pelo_fio_inteiro() {
     prova("eudes47_v06", Some([0.64, -21.03, 64.04]));
 }
 
 #[test]
-fn sololeving() {
+fn a_sololeving_passa_pelo_fio_inteiro() {
     prova("sololeving_v215", None);
 }

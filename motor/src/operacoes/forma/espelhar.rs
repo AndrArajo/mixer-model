@@ -1,14 +1,15 @@
 //! Espelhar uma peça inteira ou copiar o outro lado da figura para uma área.
 
+use super::copiar::{encostar, so_estas};
 use crate::operacoes::{Eixo, Parte, Plano, Ponto, Quem, registro::operacao};
+use crate::zona::Zona;
 use crate::{
-    Arvore, Cena,
+    Cena,
     contrato::{Dado, Exigencia, Operacao},
-    obra::{Obra, em_f32},
+    obra::Obra,
     onde::Onde,
 };
 use glam::DVec3;
-use rayon::prelude::*;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -54,6 +55,9 @@ pub struct EspelharRegiao {
     pub plano_x: Option<f64>,
     /// Um espelho em qualquer direção: `ponto` e `normal`.
     pub plano: Option<Plano>,
+    /// A área de lá que serve de modelo, em palavras. O que não tem par nela acompanha os
+    /// vizinhos. Sem isto, vale tudo o que estiver do outro lado do espelho.
+    pub de: Option<String>,
     /// Quanto a área pode mudar, em mm. Se o outro lado for mais diferente, recusa.
     #[serde(default = "cinco")]
     #[schemars(range(min = 0.01, max = 50.0))]
@@ -61,9 +65,6 @@ pub struct EspelharRegiao {
     /// Só esta parte, com queda suave. Sem ela, a área do pedido.
     pub regiao: Option<Parte>,
 }
-
-/// Até quantas vezes a distância do ponto mais perto a reta da normal pode andar.
-const RETO: f64 = 3.0;
 
 fn cinco() -> f64 {
     5.0
@@ -79,6 +80,10 @@ operacao! {
         self.max_mm
     }
 
+    fn modelo(&self) -> Option<Zona> {
+        self.de.clone().map(Zona::Area)
+    }
+
     fn aplicar_em(&self, cena: &mut Cena, alvo: &[usize], onde: &Onde) -> Result<(), String> {
         let plano = match (self.plano_x, &self.plano) {
             (Some(x), None) => (DVec3::X * x, DVec3::X),
@@ -89,44 +94,10 @@ operacao! {
         if quem.e_todos() {
             return Err("diga a área que vai ficar igual ao outro lado".into());
         }
-        let malhas: Vec<_> = alvo.iter().map(|&i| cena.malha_no_lugar(i)).collect();
-        let arvores: Vec<_> = malhas.iter().map(Arvore::nova).collect();
-        let origem = Plano::refletir(plano, DVec3::ZERO);
-        // O lugar em que o vértice, que olha para `n`, fica igual ao outro lado.
-        let reflete = |p: DVec3, n: DVec3| -> Option<DVec3> {
-            let (q, n) = (Plano::refletir(plano, p), Plano::refletir(plano, n) - origem);
-            let l = arvores.iter().filter_map(|a| a.mais_perto(q, self.max_mm));
-            let perto = l.min_by(|a, b| a.distancia.total_cmp(&b.distancia))?;
-            // Andar pela normal acerta a ponta de um calombo; o ponto mais perto, só o lado
-            // dele. Se a reta passa longe, vale o mais perto.
-            let alcance = (perto.distancia * RETO).min(self.max_mm);
-            let raios = arvores.iter().flat_map(|a| [n, -n].map(|d| a.raio(q, d, alcance)));
-            let mesma = raios.flatten().filter(|b| b.normal.dot(n) > 0.0);
-            let reta = mesma.min_by(|a, b| a.distancia.total_cmp(&b.distancia));
-            Some(Plano::refletir(plano, reta.map_or(perto.ponto, |b| b.ponto)))
+        let malhas: Vec<_> = match onde.modelo() {
+            Some(l) => (0..cena.objetos.len()).map(|i| so_estas(cena.malha_no_lugar(i), &l[i])).collect(),
+            None => alvo.iter().map(|&i| cena.malha_no_lugar(i)).collect(),
         };
-        for (k, &i) in alvo.iter().enumerate() {
-            let mut o = Obra::abrir(cena, i);
-            let normais = o.normais(&|_| true);
-            let novos: Option<Vec<DVec3>> = (o.p.par_iter().zip(normais).enumerate())
-                .map(|(v, (&p, n))| {
-                    let peso = quem.de(k, v, p);
-                    if peso == 0.0 {
-                        return Some(p);
-                    }
-                    let q = reflete(p, n)?;
-                    Some(if em_f32(p) == em_f32(q) { p } else { p.lerp(q, peso) })
-                })
-                .collect();
-            o.p = novos.ok_or_else(|| {
-                format!(
-                    "o outro lado do espelho é diferente demais: há ponto a mais de {} mm. \
-                     Confira o plano ou aumente max_mm",
-                    self.max_mm
-                )
-            })?;
-            o.fechar(cena, i);
-        }
-        Ok(())
+        encostar(cena, alvo, &quem, &malhas, Some(plano), self.max_mm)
     }
 }

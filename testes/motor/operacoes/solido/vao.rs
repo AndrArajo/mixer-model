@@ -2,11 +2,21 @@
 
 use crate::{
     comum::recusou,
-    oficina::{abertos, faces, fazer, fazer_em, recusas, ruins},
+    oficina::{abertos, faces, fazer, fazer_em, grupo, recusas, ruins},
 };
 use glam::DVec3;
-use motor::{Arvore, Cena, Malha, Material, defeitos::cruzamentos, formas};
+use motor::{
+    Arvore, Cena, Malha, Material,
+    conferencia::{Regras, conferir},
+    contrato::{Dado, Registro},
+    defeitos::cruzamentos,
+    formas,
+    regiao::Regioes,
+    selecao::Modo,
+    zona::Zona,
+};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 
 #[track_caller]
 fn sa(m: &Malha) {
@@ -82,6 +92,75 @@ fn a_area_com_nome_tambem_diz_onde() {
     let n = fazer_em(&c, "fechar_sdf", &json!({"g_mm": 0.4}), &onde).unwrap();
     sa(&n.objetos[0].malha);
     assert!(volume(&n) > 249.25, "{}", volume(&n));
+}
+
+/// Fecha o vão na zona e passa o resultado pela conferência, como num trabalho.
+#[track_caller]
+fn fechar_conferido(c: &Cena, zona: &Value, regioes: &Regioes, p: &Value) -> Cena {
+    let dita = zona.get("regiao").is_some();
+    let mut area = (Zona::ler(zona).unwrap()).achar(c, regioes, 1.0).unwrap();
+    if dita {
+        let r = Registro::default();
+        area.dar_folga(r.chamar("fechar_sdf", p).unwrap().folga());
+    }
+    let n = fazer_em(c, "fechar_sdf", p, &area.onde(dita)).unwrap();
+    sa(&n.objetos[0].malha);
+    let regras = Regras {
+        zona: &area,
+        travas: &BTreeMap::new(),
+        altera: &[Dado::Forma, Dado::Triangulos],
+        mudanca_max_mm: 20.0,
+        parede_min_mm: Some(0.8),
+    };
+    let r = conferir(c, &n, &regras);
+    assert!(r.passou(), "{zona}: {:?}", r.motivos);
+    n
+}
+
+#[test]
+fn o_enchimento_nao_passa_da_area_pedida() {
+    // O vão de 1,5 mm segue para todo lado, bem além da área.
+    let c = duas(1.5);
+    let no_vao = |p: DVec3| p.x.abs() < 2.5 && p.y.abs() < 2.5 && (3.9..5.6).contains(&p.z);
+    let regioes = Regioes::from([("vão".into(), grupo(&c, Modo::Face, no_vao))]);
+    let cresceu = |n: &Cena| volume(n) - volume(&c);
+    // Uma área com nome e uma bola, uma caixa e a bola com a emenda alisada.
+    for (zona, alisar, mm3) in [
+        (json!({"regiao": "vão"}), 0.0, 25.0..45.0),
+        (json!({"centro": [0, 0, 4.75], "raio": 3}), 0.0, 32.0..45.0),
+        (json!({"caixa": [[-2, -2, 3], [2, 2, 7]]}), 0.0, 20.0..26.0),
+        (json!({"centro": [0, 0, 4.75], "raio": 3}), 0.4, 30.0..45.0),
+    ] {
+        let p = json!({"g_mm": 1.0, "alisar_mm": alisar});
+        let n = fechar_conferido(&c, &zona, &regioes, &p);
+        assert!(mm3.contains(&cresceu(&n)), "{zona}: {}", cresceu(&n));
+        // Longe do vão, cada vértice continua onde estava.
+        let (m, velha) = (&n.objetos[0].malha, &c.objetos[0].malha);
+        let fora = |p: &&[f32; 3]| p[0].hypot(p[1]) > 4.0 || !(3.9..5.6).contains(&p[2]);
+        assert!((velha.posicoes.iter().filter(fora)).all(|p| m.posicoes.contains(p)));
+    }
+}
+
+#[test]
+fn a_area_de_um_lado_so_diz_o_que_falta() {
+    let c = duas(1.5);
+    let embaixo = faces(&c, |p| {
+        p.x.abs() < 2.5 && p.y.abs() < 2.5 && (3.9..4.1).contains(&p.z)
+    });
+    let p = json!({"g_mm": 1.0});
+    recusou(
+        fazer_em(&c, "fechar_sdf", &p, &embaixo),
+        "do vão de até 2 mm daqui, a área só pega um lado",
+    );
+    // A folha fina entre os dois lados de uma chapa, pedida só por cima.
+    let c = Cena::de("folha", formas::caixa(10.0, 10.0, 0.5));
+    let c = fazer(&c, "subdividir", &json!({"vezes": 4})).unwrap();
+    let em_cima = faces(&c, |p| p.x.abs() < 2.5 && p.y.abs() < 2.5 && p.z > 0.4);
+    let p = json!({"g_mm": 0.5, "modo": "abrir"});
+    recusou(
+        fazer_em(&c, "fechar_sdf", &p, &em_cima),
+        "da parede de até 1 mm daqui, a área só pega um lado",
+    );
 }
 
 #[test]

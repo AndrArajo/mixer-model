@@ -2,6 +2,7 @@
 
 mod biblioteca_externa;
 mod cruzar;
+mod espelho;
 mod formas;
 mod malha;
 mod obra;

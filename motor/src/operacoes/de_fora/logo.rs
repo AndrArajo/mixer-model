@@ -63,6 +63,8 @@ operacao! {
         Ok(())
     }
 
+    const JA_DIZ_ONDE: bool = true;
+
     fn zona(&self) -> Option<Zona> {
         let raio = self.largura_mm + self.profundidade_mm.unwrap_or(0.0);
         Some(Zona::Forma(crate::regiao::Forma::Esfera { centro: self.centro, raio }))

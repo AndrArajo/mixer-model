@@ -7,7 +7,7 @@ use crate::{
         cor::{nome, oklab},
         frase::{Ajuste, Filtro, No, Opcao, Para, Parada, Pergunta, Vocabulario, escolha, ler, mm},
         lado::Lado,
-        mapa::Mapa,
+        mapa::{Mapa, NOVA},
         pele::Faces,
         terreno::{Area, Lugar, Terreno, misturar},
     },
@@ -96,6 +96,9 @@ impl<'a, 'c> Busca<'a, 'c> {
             }
         }
         faces.retain(|_, n| n[1] > 0);
+        if faces.contains_key(&NOVA) {
+            m.existe(NOVA).map_err(|e| nao(&e))?;
+        }
         let l: Vec<u32> = faces.keys().copied().collect();
         match l[..] {
             [n] if faces[&n][0] == faces[&n][1] => Ok(n),
@@ -220,6 +223,9 @@ impl<'a, 'c> Busca<'a, 'c> {
                     let l = partes.iter().map(|c| format!("parte {c}"));
                     return Err(duvida("duas superfícies se encostam neste ponto:", l));
                 }
+                if partes.contains(&NOVA) {
+                    return Ok(self.nova_em(&perto));
+                }
                 self.das_partes(&partes)
             }
             No::Casca(p) => self.casca(DVec3::from(*p))?,
@@ -244,6 +250,20 @@ impl<'a, 'c> Busca<'a, 'c> {
             }
             No::Ajusta(n, a) => self.ajustar(self.area(n)?, a)?,
         })
+    }
+
+    /// O pedaço ligado da superfície nova em cada um destes lugares.
+    fn nova_em(&self, l: &[Lugar]) -> Area {
+        let mut a = self.das_partes(&[NOVA].into());
+        for (i, a) in a.iter_mut().enumerate() {
+            let de = self.t.peles[i].pedacos(a).0;
+            let l = l.iter().filter(|l| l.peca == i);
+            let aqui: BTreeSet<u32> = l.map(|l| de[l.face as usize]).collect();
+            a.iter_mut()
+                .zip(de)
+                .for_each(|(a, n)| *a = *a && aqui.contains(&n));
+        }
+        a
     }
 
     /// O ponto mais perto de `p` em cada casca que passa junto dele.

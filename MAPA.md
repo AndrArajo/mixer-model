@@ -22,13 +22,21 @@ Gerado por `./dev mapa`; não edite à mão. Ache aqui o arquivo, procure o nome
 - `impressao/mod.rs`: Comandos de peças e impressão: encaixes, o que atrapalha imprimir e a entrega.
 - `impressao/pecas.rs`: Comandos das peças que se encaixam: a folga entre elas, a montagem, os cortadores, o cupom de teste e a zona livre. Comandos: `pecas-conferir`, `montagem`, `pecas-campo`, `cupom`, `livre`.
 - `main.rs`: Comando `mixer`. Comandos: `info`, `importar`, `casos`.
+- `olhar/lado.rs`: A imagem de antes e depois: as mesmas vistas de cada figura, uma linha para cada uma.
 - `olhar/medir.rs`: Comandos que respondem com números. Comandos: `analisar`, `pre-analisar`, `rugosidade`, `frestas`, `secao`, `degrau`.
 - `olhar/mod.rs`: Comandos que medem e mostram a figura, sem mudar nada.
 - `olhar/ver.rs`: Comandos de imagem: `render`, `montar`, `ponto` e `regua`. Comandos: `ponto`, `regua`, `render`, `montar`.
+- `pedidos/arquivo.rs`: Comando `figura`: compara a figura com o arquivo dela, `figura.txt`, e, quando se pede, faz o que falta dentro dos limites dele. Comandos: `figura`.
 - `pedidos/fechar.rs`: Comando `fechar-local`: enche o vão ou o furo em volta de um ponto e grava a versão. Comandos: `fechar-local`.
-- `pedidos/mod.rs`: Comandos do nível de cima: pedir, consertar e fechar um vão.
+- `pedidos/linha.rs`: Comando `linha`: o pedido escrito curto, com a área, a condição e uma ação ou várias.
+- `pedidos/mod.rs`: Comandos do nível de cima: pedir, escrever uma linha, seguir o arquivo da figura, consertar e fechar um vão.
+- `pedidos/ordens.rs`: O que as ordens da linha fazem, como `comparar v01 com v03` e `aceitar P3 porque "..."`.
 - `pedidos/pedir.rs`: Comando `pedir`: o nível de cima, com um verbo, a área e os números. Comandos: `pedir`.
 - `pedidos/problemas.rs`: Comandos `problemas` e `consertar`: a lista do que está errado, com um código para cada coisa, e o conserto que mede de novo e repete. Comandos: `problemas`, `consertar`.
+- `pedidos/teclado.rs`: De onde vêm as linhas do terminal: do teclado, com setas e Tab, ou de um arquivo.
+- `pedidos/terminal.rs`: O terminal da linha: `linha NOME` sem pedido. Comandos: `linha`.
+- `pedidos/treino.rs`: O treino da linha: uma cópia que some no fim, e um arquivo com o que se digitou, o que o motor respondeu e o que ele não entendeu.
+- `pedidos/variar.rs`: Vários valores numa linha só: ensaia cada um sem mudar nada, e guarda as linhas para o `escolher` de depois.
 - `saber/diario.rs`: Comandos do que ficou anotado: `diario`, `historico` e `ver`, que mostra um pedaço de um JSON. Comandos: `ver`, `diario`, `historico`.
 - `saber/manual.rs`: Comandos que contam o que o motor sabe fazer: `ref`, `decidir` e `mapa`. Comandos: `ref`, `decidir`, `mapa`.
 - `saber/mod.rs`: Comandos que só respondem ou anotam.
@@ -46,6 +54,7 @@ Onde mexer: áreas com nome e o que um pedido pode mudar.
 - `amostras.rs`: Uma área guardada por amostras da superfície: ponto, para onde ele olha e de quem ele é.
 - `busca.rs`: Acha na figura a área que o pedido descreve.
 - `cor.rs`: Cor como o olho vê, e o nome dela em português.
+- `esquecida.rs`: O pedaço que ficou ao lado da área e parece dela: sem nome, da mesma cor ou quase todo cercado por ela.
 - `frase.rs`: O pedido escrito por gente, como `camisa + costas - gola`, vira uma conta de áreas.
 - `grupo.rs`: O grupo guardado de uma seleção: o lugar e o peso de cada canto, compactos no arquivo, e como achá-los de novo na malha.
 - `guia.rs`: Troca a área que uma pessoa descreveu pela superfície dela na figura de agora, e confere o que se esperava.
@@ -100,9 +109,11 @@ A figura em triângulos e as contas de espaço que o resto usa.
 
 - `alisamento.rs`: Alisar com conta: a média dos vizinhos, passo a passo, e o sistema de equações que acha de uma vez a superfície mais lisa entre pontos presos.
 - `arvore.rs`: Árvore de busca da malha: raio, ponto mais perto e "está dentro?".
+- `boneco.rs`: O boneco de cubinhos dos testes e do treino: conhecido até o último milímetro, e de ninguém.
 - `campo.rs`: Volume em grade: a distância até a superfície, negativa dentro, guardada em blocos só perto dela.
 - `cena.rs`: A cena: as peças, com lugar, pai, materiais e imagens.
 - `cruzar.rs`: Faces que se atravessam só onde a malha mudou, e o recuo de quem atravessou.
+- `espelho.rs`: O plano do espelho entre duas áreas parecidas, como o olho direito e o esquerdo.
 - `formas.rs`: Formas simples de medida conhecida, usadas nos testes.
 - `grade.rs`: Pontos guardados em cubinhos, para achar vizinhos e juntar pontos próximos.
 - `lascas.rs`: Lascas: triângulos finos demais que uma conta deixa na emenda.
@@ -126,6 +137,7 @@ Da figura para a imagem, e da imagem de volta para a figura.
 - `etiquetas.rs`: A figura com cada parte de uma cor e com etiqueta, e o caminho de volta: o clique, a caixa ou o traço na imagem vira o mesmo pedido que se escreveria.
 - `mapas.rs`: Mapas de cor sobre a figura (espessura, diferença, problemas) e mapas da vista para uso fora do motor (profundidade, normal, máscara, área, curvatura).
 - `olhar.rs`: Do ponto da imagem para o ponto da figura, e medidas entre pontos.
+- `pincel.rs`: Pinta pedaços de uma imagem de cor.
 - `raster.rs`: Pinta os triângulos na tela e guarda, em cada ponto, qual ficou na frente.
 - `tela.rs`: Imagem pronta: texto, colagem e arquivo PNG com os dados da câmera dentro.
 - `textura.rs`: Leitura das imagens de cor.
@@ -171,6 +183,7 @@ As operações do motor, cada uma com o seu contrato.
 - `entre_pecas/mod.rs`: As peças como objetos: criar outra a partir de uma área, dividir, encaixar e arrumar na cena.
 - `entre_pecas/pecas.rs`: As peças como objetos: duplicar, juntar, separar, arrumar na cena e esconder. Operações: `duplicar`, `juntar`, `separar`, `apagar_peca`, `renomear`, `parentear`, `agrupar`, `mudar_origem`, `aplicar_transformacao`, `alinhar`, `apoiar_no_chao`, `esconder`, `travar_peca`.
 - `entre_pecas/repartir.rs`: Dividir a figura em peças que se encostam: por cortadores, por altura ou passando um pedaço de uma para a outra. Operações: `separar_pecas`, `separar_acima_de_z`, `transferir_volume`, `mesa`.
+- `forma/copiar.rs`: Copiar para uma área a forma ou a cor de outro lugar: do outro lado de um espelho, ou da mesma área em outro arquivo, que pode ser uma versão antiga. Operações: `copiar_superficie`, `copiar_cor`.
 - `forma/deformar.rs`: Os modificadores de forma: imagem em relevo, projeção, gaiola, dobrar, torcer, afunilar e seguir curva. Operações: `deslocar_por_imagem`, `projetar`, `gaiola`, `torcer`, `afunilar`, `dobrar`, `seguir_curva`.
 - `forma/escalar.rs`: Aumenta ou diminui a figura, uma peça ou uma área. Operações: `escalar`.
 - `forma/espelhar.rs`: Espelhar uma peça inteira ou copiar o outro lado da figura para uma área. Operações: `espelhar`, `espelhar_regiao`.
@@ -204,8 +217,26 @@ O pedido, do JSON à conferência do que mudou.
 
 - `conferencia.rs`: A conferência que roda depois de cada operação.
 - `contrato.rs`: O contrato: cada operação declara nome, parâmetros, limites, o que altera e o que exige.
+- `de_pecas.rs`: Pedidos sobre as peças: passar um pedaço de uma para outra, ligar um pedaço solto ao corpo e dizer que face vai para a mesa da impressora.
 - `diferenca.rs`: O que mudou de uma malha para outra: que pontos saíram do lugar, quanto, e que face de antes é igual a cada uma de depois.
 - `esquema.rs`: Confere um JSON contra o esquema publicado pelo contrato e explica o esquema em português.
+- `figura/escritor.rs`: Escreve o arquivo da figura de volta.
+- `figura/leitor.rs`: Lê o arquivo da figura, uma linha de cada vez.
+- `figura/mod.rs`: O arquivo da figura: como ela precisa ficar, até onde o motor pode ir sozinho e o que se entrega.
+- `linha/ajuste.rs`: Troca o que foi escrito numa linha pelo que o campo espera: a conta vira número, `P1` vira lista de um.
+- `linha/completar.rs`: O que pode vir depois de meia linha, para a tecla Tab, e a palavra que se quis escrever, para o erro.
+- `linha/condicao.rs`: A condição de uma linha, como `parede < 0.8 e não em "rosto"`: lê, escreve de volta e diz se uma parte passa.
+- `linha/conta.rs`: Conta simples num valor, como `parede_min + 0.4`: números, nomes de medidas, `+ - * /` e parênteses.
+- `linha/direta.rs`: A área que não vai em palavras: o código curto de uma já conferida (`A3`), um ponto exato da malha ou o clique numa imagem que o motor gravou.
+- `linha/escritor.rs`: Escreve a linha a partir do pedido.
+- `linha/leitor.rs`: Lê a linha escrita.
+- `linha/letras.rs`: Corta a linha em palavras, números, textos entre aspas, JSON e sinais, e anda por eles.
+- `linha/mod.rs`: A linha: o pedido escrito curto, como `em "capa" onde parede < 0.8: engrossar ate=1.2`.
+- `linha/opcao.rs`: A linha pronta de uma opção: o que o motor sugere quando recusa vira o próximo pedido, sem ninguém escrever tudo de novo.
+- `linha/ordem.rs`: As ordens da linha: o que não mexe numa área, como `comparar v01 com v03` e `ir para v03`.
+- `linha/pergunta.rs`: A pergunta de uma linha: `mostrar nome, parede de partes onde parede < 1.2 até 5`.
+- `linha/variar.rs`: Vários valores numa linha só: `simular em "capa": engrossar ate={1.2 | 1.6}` vira uma linha para cada valor.
+- `parecidos.rs`: Pedidos que olham para outra área ou outra versão: igualar ao outro lado, trazer como estava numa versão, levar para um ponto exato e aumentar só um pouco.
 - `plano.rs`: O plano: um pedido em JSON, no mesmo formato do projeto antigo.
 - `simples.rs`: Os oito pedidos simples do motor: consertar, separar, unir, engrossar, alisar, mover, encaixar e preparar.
 - `verbos.rs`: Os pedidos simples, o nível de cima: "engrossar o indicador até 1,6 mm".
@@ -214,19 +245,29 @@ O pedido, do JSON à conferência do que mudou.
 
 O trabalho de uma figura: sessão, versões, critério, medidas e entrega.
 
+- `aceitos.rs`: O problema que a pessoa olhou e aceitou, com o motivo.
 - `biblioteca.rs`: Peças prontas para usar em qualquer trabalho: bases, pinos e acessórios.
+- `buscas.rs`: Busca com nome: `chamar "pontas finas" = partes onde parede < 0.8`.
 - `consertar.rs`: Consertar problemas da lista, medir de novo e repetir.
 - `cuidados.rs`: O que não pode ser ligado nem mudado no fatiador, em até cinco linhas: vai ao lado do arquivo entregue, para quem imprime não desfazer sem querer o que a peça precisa.
+- `cumprir.rs`: Faz o que falta para a figura ficar como o arquivo dela manda, e só isso.
+- `curtas.rs`: O código curto de uma área conferida (`A3`), e a troca do que só a figura de agora sabe dizer (código, ponto, número ou clique) por uma zona comum.
 - `data.rs`: Data e hora em texto, sem biblioteca.
+- `escolher.rs`: Escolhe as partes da figura que passam na condição de uma linha, como `parede < 0.8`, e devolve a área delas em palavras, que qualquer pedido entende.
 - `exame.rs`: O exame de uma figura: a análise com as regras de quem configurou, o que os plug-ins escolhidos por ele acham, e a lista de problemas que sai disso.
 - `exportar.rs`: Entrega: grava os arquivos de impressão, com cada peça deitada na mesa dela, e confere o que foi gravado.
+- `falta.rs`: Compara a figura com o arquivo dela: regra por regra, o que passa, o que falta, quanto, onde e as linhas que consertam.
 - `imprimir.rs`: O diagnóstico de impressão por área: o que está errado, onde e o conserto de cada coisa, num plano que só mexe onde precisa.
 - `medida.rs`: Medida com origem: de onde veio o número e se alguém confirmou.
+- `mostrar.rs`: Responde às perguntas de uma linha: só as colunas e as linhas pedidas.
 - `pedir.rs`: Atender um pedido simples do começo ao fim: montar o plano, ensaiar, conferir o encaixe, consertar e, quando não dá, dizer por quê e o que dá.
 - `problemas.rs`: A lista de problemas de um trabalho.
+- `refeitos.rs`: Os passos de umas versões, feitos de novo em cima de outra.
 - `revisao.rs`: O critério de um trabalho: o que uma versão precisa cumprir além de não quebrar.
+- `seguir.rs`: Faz o que uma linha pede: um passo depois do outro, na figura da sessão.
 - `sessao.rs`: A sessão: o modelo fica na memória e recebe um pedido atrás do outro.
 - `trabalho.rs`: Um trabalho: uma figura, as versões dela e tudo que já se tentou.
+- `uma.rs`: O que se mede de um pedaço da figura, seja uma parte, uma peça ou uma área: é o que as condições, as perguntas e as contas de uma linha usam.
 
 ## Testes
 
@@ -236,8 +277,8 @@ O trabalho de uma figura: sessão, versões, critério, medidas e entrega.
 - `testes/cli/areas`: area, regiao, selecionar
 - `testes/cli/fora`: insumos, plugin
 - `testes/cli/impressao`: entrega, imprimir, pecas
-- `testes/cli/olhar`: medir, ver
-- `testes/cli/pedidos`: fechar, pedir, problemas
+- `testes/cli/olhar`: lado, medir, ver
+- `testes/cli/pedidos`: arquivo, fechar, linha, ordens, pedir, problemas, terminal, treino, variar
 - `testes/cli/saber`: diario, manual
 - `testes/cli/versoes`: combinado, julgar, sessao, trabalho
 - `testes/conversor`: teste_converter, teste_referencia
@@ -248,18 +289,18 @@ O trabalho de uma figura: sessão, versões, critério, medidas e entrega.
 - `testes/motor/arquivos`: caso, formatos
 - `testes/motor/configuracao`: camadas, presos
 - `testes/motor/externo`: esforco, examinador, ficha, insumos, plugin
-- `testes/motor/geometria`: biblioteca_externa, cruzar, formas, malha, obra, pintura, poligono, recorte
+- `testes/motor/geometria`: biblioteca_externa, cruzar, espelho, formas, malha, obra, pintura, poligono, recorte
 - `testes/motor/imagem`: etiquetas, vistas
 - `testes/motor/medir`: camada, defeitos, fisica, impressao, medidas, primeira, regras
 - `testes/motor/montagem`: caminho, cortador, cupom, entre, livre, logo
 - `testes/motor/operacoes`: blender, na_sessao, pilha
 - `testes/motor/operacoes/de_fora`: entrada
 - `testes/motor/operacoes/entre_pecas`: destacar, pecas, repartir
-- `testes/motor/operacoes/forma`: deformar, mover, tamanho
+- `testes/motor/operacoes/forma`: copiar, deformar, mover, tamanho
 - `testes/motor/operacoes/malha`: alisar, arrumar, corte, desencostar, furos, refazer, superficie
 - `testes/motor/operacoes/solido`: criar, parede, solidos, vao, volume
-- `testes/motor/pedido`: conferencia, contrato, plano, verbos
-- `testes/motor/versoes`: consertar, cuidados, entrega, imprimir, pedir, problemas, sessao, trabalho
+- `testes/motor/pedido`: completar, conferencia, contrato, de_pecas, figura, linha, opcao, ordem, parecidos, pergunta, plano, verbos
+- `testes/motor/versoes`: consertar, cuidados, entrega, escolher, figura, imprimir, lembrados, mostrar, pedir, problemas, seguir, sessao, trabalho
 - `testes/plugins`: teste_inflar, teste_tombar
 - `testes/scripts`: cobertura, empacotar, entregas, fases, mapa, rapido, teste_mapa, tudo, um_por_processo
-- `motor/tests`: casos_reais, edicao_real, fio_real, lista_de_areas, medidas_reais, pecas_reais, pedidos_reais, solidos_reais
+- `motor/tests`: casos_reais, edicao_real, fio_real, linha_real, lista_de_areas, medidas_reais, pecas_reais, pedidos_reais, solidos_reais

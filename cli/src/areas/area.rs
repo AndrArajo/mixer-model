@@ -19,6 +19,7 @@ use motor::{
     tela::{Tela, montar},
     terreno::{Area, Terreno},
     trabalho::gravar_json,
+    zona::Zona,
 };
 use serde_json::Value;
 use std::{
@@ -418,6 +419,12 @@ pub fn area(args: &[&str]) -> Result<String, Falha> {
             &f.figura.arquivo,
         )?;
         let _ = write!(s, "\n{}", gravar_vistas(&l, 3, saida)?);
+    }
+    let (pasta, _) = separar(alvo);
+    if pasta.join("trabalho.json").exists() {
+        let (t, versao) = olhar(alvo)?;
+        let n = t.encurtar(&Zona::Area(pedido), &versao, &f.figura.cena)?;
+        let _ = write!(s, "\ncódigo A{n}: na linha, `em A{n}: ...`");
     }
     if let Some(nome) = o.valor("guardar") {
         let _ = write!(s, "\n{}", guardar(&f, &t, nome, &achada, o.tem("trocar"))?);

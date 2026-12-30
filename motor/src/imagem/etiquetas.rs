@@ -7,7 +7,7 @@ use crate::{
         amostras::Rotulos,
         busca::Busca,
         frase::{Opcao, Parada, Pergunta},
-        mapa::Mapa,
+        mapa::{Mapa, NOVA},
     },
     desenho::{Desenhista, Pedido, Pintura},
     raster::{MIOLO, NADA, Quadro, inicios, rasterizar},
@@ -313,6 +313,12 @@ impl Gesto {
             let l: Vec<&str> = l.into_iter().map(|x| x.0.as_str()).collect();
             l.join(" + ")
         };
+        // A superfície nova não tem nome que se possa pedir.
+        let nova = mapa.chamar(NOVA);
+        if l.first().is_some_and(|x| x.0 == nova) {
+            mapa.existe(NOVA)?;
+        }
+        l.retain(|x| x.0 != nova);
         match (self, &l[..]) {
             (_, []) => Err("isso caiu no fundo da imagem, fora da figura".into()),
             (_, [so]) => Ok(so.0.clone()),

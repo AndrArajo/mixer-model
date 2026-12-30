@@ -6,7 +6,7 @@ use crate::operacoes::{
 };
 use crate::{
     Cena,
-    contrato::{Dado, Operacao},
+    contrato::{Dado, Operacao, mais_perto_de},
     obra::Obra,
     onde::Onde,
     zona::Zona,
@@ -14,6 +14,7 @@ use crate::{
 use glam::{DQuat, DVec3, EulerRot};
 use schemars::JsonSchema;
 use serde::Deserialize;
+use serde_json::{Value, json};
 
 /// Ninguém anda mais do que isto num pedido, em mm.
 const LONGE: f64 = 1000.0;
@@ -73,6 +74,11 @@ operacao! {
         });
         Ok(())
     }
+
+    fn menores(&self) -> Vec<Value> {
+        let l = mais_perto_de(0.0, self.graus).into_iter();
+        l.map(|g| json!({"graus": g})).collect()
+    }
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -116,6 +122,12 @@ operacao! {
         mover(cena, alvo, &quem, |p, peso| p + v * peso);
         Ok(())
     }
+
+    fn menores(&self) -> Vec<Value> {
+        let parte = |f: f64| self.vetor.map(|v| (v * f * 100.0).round() / 100.0);
+        let l = [0.75, 0.5, 0.25].map(parte).into_iter();
+        l.filter(|v| *v != [0.0; 3]).map(|v| json!({"vetor": v})).collect()
+    }
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -153,6 +165,11 @@ operacao! {
             o.fechar(cena, i);
         }
         Ok(())
+    }
+
+    fn menores(&self) -> Vec<Value> {
+        let l = mais_perto_de(0.0, self.mm).into_iter();
+        l.map(|mm| json!({"mm": mm})).collect()
     }
 }
 

@@ -186,18 +186,18 @@ fn conferir(nome: &str) {
 }
 
 #[test]
-fn eudes47_v06() {
+fn a_eudes47_v06_mede_como_no_projeto_antigo() {
     conferir("eudes47_v06");
 }
 
 #[test]
-fn sololeving_v215() {
+fn a_sololeving_v215_mede_como_no_projeto_antigo() {
     conferir("sololeving_v215");
 }
 
 /// Tem rosto e mãos medidos na rugosidade.
 #[test]
-fn sololeving_v182() {
+fn a_sololeving_v182_mede_como_no_projeto_antigo() {
     conferir("sololeving_v182");
 }
 

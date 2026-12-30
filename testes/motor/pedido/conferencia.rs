@@ -343,7 +343,10 @@ fn pintada(cores: [[u8; 3]; 4]) -> Cena {
     for (i, p) in t.pontos.iter_mut().enumerate() {
         *p = cores[i % 8 / 4 + i / 32 * 2];
     }
-    let a = std::env::temp_dir().join(format!("cor-{}-{:?}.png", std::process::id(), cores));
+    // Dois testes pintam com as mesmas cores ao mesmo tempo: cada um tem o seu arquivo.
+    static VEZ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let vez = VEZ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let a = std::env::temp_dir().join(format!("cor-{}-{vez}.png", std::process::id()));
     t.gravar(&a).unwrap();
     let dados = std::fs::read(&a).unwrap();
     std::fs::remove_file(&a).unwrap();
@@ -414,6 +417,15 @@ fn cor_mudada_de_outros_jeitos() {
     let mut b = a.clone();
     b.objetos[0].malha.uv[0][0] = [0.5, 0.5];
     assert_eq!(m.ver(&a, &b).mudanca.faces_com_outra_cor, 1);
+    // O arredondamento de uma conta não é mudança; o que já se mede na imagem é.
+    for (anda, mudam) in [(3e-8, 0), (1e-4, 1)] {
+        let mut b = a.clone();
+        b.objetos[0].malha.uv[0][0][0] = a.objetos[0].malha.uv[0][0][0] * 0.5 + 0.25;
+        let mut c = b.clone();
+        c.objetos[0].malha.uv[0][0][0] += anda;
+        assert_ne!(b.objetos[0].malha.uv, c.objetos[0].malha.uv);
+        assert_eq!(m.ver(&b, &c).mudanca.faces_com_outra_cor, mudam, "{anda}");
+    }
     // Sem imagem de um lado, tudo muda.
     let mut b = a.clone();
     b.materiais[0].imagem = None;

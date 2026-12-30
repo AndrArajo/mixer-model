@@ -20,6 +20,10 @@ use std::{
     path::Path,
 };
 
+/// O rótulo da superfície que não existia quando a figura foi dividida, como a tampa de
+/// um corte: ela não é de parte nenhuma.
+pub const NOVA: u32 = crate::area::amostras::NINGUEM;
+
 /// Parte com mais área do que isto fora do lugar, em %, precisa de confirmação.
 const MUDOU: f64 = 15.0;
 
@@ -150,7 +154,8 @@ impl Mapa {
 
     /// De que parte é cada face da figura aberta.
     pub fn achar(&self, t: &Terreno) -> Achadas {
-        self.amostras.achar(t.cena, &t.peles)
+        let antes = self.partes.values().map(|p| p.area_mm2).sum();
+        self.amostras.achar_sem_as_novas(t, antes)
     }
 
     /// As partes de um nome e de todos os nomes debaixo dele.
@@ -167,6 +172,9 @@ impl Mapa {
 
     /// O nome da parte, ou "parte 12" quando ninguém deu nome a ela.
     pub fn chamar(&self, parte: u32) -> String {
+        if parte == NOVA {
+            return "superfície nova".into();
+        }
         let nome = self.nome_de(parte).map(str::to_owned);
         nome.unwrap_or_else(|| format!("parte {parte}"))
     }
@@ -184,6 +192,13 @@ impl Mapa {
     pub fn existe(&self, parte: u32) -> Result<u32, String> {
         if self.partes.contains_key(&parte) {
             return Ok(parte);
+        }
+        if parte == NOVA {
+            return Err(
+                "essa superfície é nova, de um corte ou de uma peça que entrou, e ainda não é \
+                 de parte nenhuma: dê um nome a ela"
+                    .into(),
+            );
         }
         Err(match self.aposentadas.get(&parte) {
             Some(l) => {
@@ -316,9 +331,17 @@ impl Mapa {
         let pedida: f64 = mm.values().map(|m| m[1]).sum();
         let mut minhas = BTreeSet::new();
         let mut cortes = BTreeMap::new();
+        let mut nova = None;
         for (c, [fora, dentro]) in mm {
             let sobra = |mm2: f64| mm2 <= (fora + dentro).min(pedida) * SOBRA;
-            if sobra(fora) && dentro > 0.0 {
+            if c == NOVA {
+                // Ela não tem código para dividir: o que a área pega ganha um.
+                if !sobra(dentro) {
+                    minhas.insert(self.proximo);
+                    nova = Some(self.proximo);
+                    self.proximo += 1;
+                }
+            } else if sobra(fora) && dentro > 0.0 {
                 minhas.insert(c);
             } else if !sobra(dentro) {
                 let novas = [self.proximo, self.proximo + 1];
@@ -327,16 +350,18 @@ impl Mapa {
                 cortes.insert(c, novas);
             }
         }
-        if !cortes.is_empty() {
+        if !cortes.is_empty() || nova.is_some() {
             for (i, r) in achadas.rotulos.iter_mut().enumerate() {
                 for (f, c) in r.iter_mut().enumerate() {
                     if let Some([dentro, fora]) = cortes.get(c) {
                         *c = if area[i][f] { *dentro } else { *fora };
+                    } else if let Some(n) = nova.filter(|_| *c == NOVA && area[i][f]) {
+                        *c = n;
                     }
                 }
             }
             let trocas = cortes.into_iter().map(|(c, n)| (c, n.to_vec())).collect();
-            self.trocar(t, achadas, &trocas)?;
+            self.trocar(t, achadas, &trocas, nova)?;
         }
         Ok(minhas)
     }
@@ -370,6 +395,7 @@ impl Mapa {
             t,
             achadas,
             &quais.iter().map(|&c| (c, vec![nova])).collect(),
+            None,
         )?;
         Ok(nova)
     }
@@ -426,7 +452,7 @@ impl Mapa {
                 achadas.rotulos[i][f] = n;
             }
             let novas: Vec<u32> = novas.into_values().collect();
-            self.trocar(t, achadas, &[(parte, novas.clone())].into())?;
+            self.trocar(t, achadas, &[(parte, novas.clone())].into(), None)?;
             return Ok(novas);
         }
         Err(format!(
@@ -434,12 +460,14 @@ impl Mapa {
         ))
     }
 
-    /// Aposenta códigos e põe os novos no lugar, com medida, nome e amostras.
+    /// Aposenta códigos e põe os novos no lugar, com medida, nome e amostras. `nova` é o
+    /// código que uma superfície sem dono ganhou.
     fn trocar(
         &mut self,
         t: &Terreno,
         achadas: &mut Achadas,
         trocas: &BTreeMap<u32, Vec<u32>>,
+        nova: Option<u32>,
     ) -> Result<(), String> {
         for n in self.nomes.values_mut() {
             for (velha, novas) in trocas {
@@ -449,7 +477,7 @@ impl Mapa {
             }
         }
         self.aposentadas.extend(trocas.clone());
-        let novas: BTreeSet<u32> = trocas.values().flatten().copied().collect();
+        let novas: BTreeSet<u32> = trocas.values().flatten().copied().chain(nova).collect();
         let mexe = |c: u32| novas.contains(&c) || trocas.contains_key(&c);
         if achadas.escala.is_some() {
             // A figura mudou de tamanho: misturar medida velha com nova daria errado.
@@ -476,7 +504,13 @@ impl Mapa {
     }
 
     /// Aceita a figura de agora como a certa: as partes passam a valer como estão nela.
+    /// A superfície nova passa a ser uma parte em cada peça, sem nome.
     pub fn confirmar(&mut self, t: &Terreno, achadas: &mut Achadas) -> Result<(), String> {
+        for r in achadas.rotulos.iter_mut().filter(|r| r.contains(&NOVA)) {
+            let n = self.proximo;
+            self.proximo += 1;
+            r.iter_mut().filter(|c| **c == NOVA).for_each(|c| *c = n);
+        }
         self.partes = medir_partes(t, &achadas.rotulos, &|_| true)?;
         self.amostras = Amostras::tirar(t.cena, &t.peles, &achadas.rotulos);
         let existe: BTreeSet<u32> = self.partes.keys().copied().collect();
@@ -564,7 +598,7 @@ fn cortar(
     ))
 }
 
-/// Medidas de cada parte. A parede, que custa caro, só das que `vale` escolhe.
+/// Medidas de cada parte; a superfície nova fica de fora. A parede, que custa caro, só das que `vale` escolhe.
 fn medir_partes(
     t: &Terreno,
     rotulos: &Rotulos,
@@ -578,6 +612,9 @@ fn medir_partes(
         let mut soma: BTreeMap<u32, (DVec3, DVec3, Vec<u32>)> = BTreeMap::new();
         for f in 0..r.len() as u32 {
             let c = r[f as usize];
+            if c == NOVA {
+                continue;
+            }
             let (mm, centro) = (pele.area(f), pele.centro(f));
             let p = partes.entry(c).or_insert_with(|| Parte {
                 peca: t.cena.objetos[i].nome.clone(),
@@ -597,7 +634,7 @@ fn medir_partes(
                 p.maximo = DVec3::from(p.maximo).max(q).to_array();
             }
             for (g, lado) in pele.vizinhas(f) {
-                if r[g as usize] != c {
+                if r[g as usize] != c && r[g as usize] != NOVA {
                     *p.vizinhas.entry(r[g as usize]).or_default() += lado;
                 }
             }

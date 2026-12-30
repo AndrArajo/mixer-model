@@ -14,7 +14,7 @@ pub(crate) fn seguir<'a>(e: &'a Value, raiz: &'a Value) -> &'a Value {
     alvo.and_then(|p| raiz.pointer(p)).unwrap_or(e)
 }
 
-fn opcoes(e: &Value) -> Option<&Vec<Value>> {
+pub(crate) fn opcoes(e: &Value) -> Option<&Vec<Value>> {
     e["anyOf"].as_array().or_else(|| e["oneOf"].as_array())
 }
 
@@ -91,7 +91,16 @@ fn objeto(o: &Map<String, Value>, e: &Value, raiz: &Value, onde: &str) -> Result
     for k in e["required"].as_array().into_iter().flatten() {
         let k = k.as_str().unwrap_or_default();
         if !o.contains_key(k) {
-            return Err(format!("falta {}", caminho(k)));
+            // A primeira frase do que ele é: só o nome não diz o que escrever.
+            let diz = campos.get(k).and_then(|c| c["description"].as_str());
+            let diz = diz
+                .and_then(|d| d.split(['.', '\n']).next())
+                .unwrap_or_default();
+            let diz = match diz.is_empty() {
+                true => String::new(),
+                false => format!(" ({})", diz.to_lowercase()),
+            };
+            return Err(format!("falta {}{diz}", caminho(k)));
         }
     }
     for (k, v) in o {

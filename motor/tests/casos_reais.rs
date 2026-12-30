@@ -135,18 +135,18 @@ fn ida_e_volta(nome: &str) {
 }
 
 #[test]
-fn eudes47_v06() {
+fn a_eudes47_vai_a_cada_formato_e_volta_igual() {
     ida_e_volta("eudes47_v06");
 }
 
 #[test]
-fn sololeving_v215() {
+fn a_sololeving_vai_a_cada_formato_e_volta_igual() {
     ida_e_volta("sololeving_v215");
 }
 
 /// STL gravado pelo projeto antigo, com a mesma versão que saiu do `.blend`.
 #[test]
-fn stl_de_fora() {
+fn o_stl_do_projeto_antigo_abre_igual() {
     let (Some(a), Some(b)) = (
         caminho("arquivos/eudes47_v06_121mm.stl"),
         caminho("versoes/eudes47_v06"),
@@ -158,7 +158,7 @@ fn stl_de_fora() {
 
 /// GLB gravado pelo Blender, com textura.
 #[test]
-fn glb_de_fora() {
+fn o_glb_do_projeto_antigo_abre_igual() {
     let (Some(a), Some(b)) = (
         caminho("arquivos/sololeving_v174_120mm.glb"),
         caminho("versoes/sololeving_v174"),
@@ -177,7 +177,7 @@ fn glb_de_fora() {
 
 /// OBJ com material e JPEG, como veio do Hitem3D.
 #[test]
-fn obj_de_fora() {
+fn o_obj_de_fora_abre_e_avisa_o_que_nao_entra() {
     let Some(a) = caminho("arquivos/model.obj") else {
         return;
     };

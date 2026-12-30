@@ -249,6 +249,8 @@ operacao! {
     ["emenda", "solda", "tubo", "fio", "canto vivo", "encher o canto"],
     altera [Dado::Forma], exige [], ate 20.0;
 
+    const JA_DIZ_ONDE: bool = true;
+
     fn zona(&self) -> Option<Zona> {
         let (a, b) = (DVec3::from(self.p0), DVec3::from(self.p1));
         let r = DVec3::splat(self.rx.max(self.ry) + self.k + self.max_mm);

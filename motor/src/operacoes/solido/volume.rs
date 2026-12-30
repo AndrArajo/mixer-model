@@ -720,6 +720,8 @@ operacao! {
     ["envoltória", "casco convexo", "embrulhar", "cobrir"],
     altera [Dado::Pecas, Dado::Forma, Dado::Triangulos, Dado::Cor], exige [], ate 1000.0;
 
+    const JA_DIZ_ONDE: bool = true;
+
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)
     }

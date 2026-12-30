@@ -3,6 +3,7 @@
 
 use crate::{
     figura::{analise_autorizada, guardar_analise},
+    olhar::lado,
     opcoes::Opcoes,
     plugin::autorizacao,
     problemas::contar,
@@ -10,20 +11,28 @@ use crate::{
     trabalho::{abrir, curto, json_de, mudou, uso},
 };
 use motor::{
+    Cena,
     analise::Relatorio,
     camadas::Config,
+    contrato::Uso,
+    cumprir::Cumprida,
     exame::Exame,
+    falta::Item,
+    figura::Figura,
     guia::Guia,
     imprimir::diagnosticar,
+    linha::{Condicao, Linha, Nomes, Pergunta},
+    medida::Medidas,
     pedir::{Atendente, Atendido},
     plugin::Autorizacao,
     problemas::Lista,
+    seguir::Seguida,
     sessao::Sessao,
     trabalho::Trabalho,
     verbos::{COM, Recusa, Verbo},
 };
 use serde_json::{Map, Value, json};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Tudo o que é preciso para medir a versão de onde um pedido parte.
 pub struct Partida {
@@ -71,6 +80,108 @@ impl Partida {
         pedido: &Value,
         simular: bool,
     ) -> Result<Atendido, String> {
+        self.com(simular, |a| a.atender(s, pedido))
+    }
+
+    /// O mesmo, com o que a linha de comando pediu: só simular, e a figura de antes e a de
+    /// depois, se for para desenhar.
+    pub(super) fn atender_como(
+        &self,
+        s: &mut Sessao,
+        pedido: &Value,
+        o: &Opcoes,
+    ) -> Result<Atendido, String> {
+        self.com(o.tem("simular"), |a| {
+            let a = Atendente {
+                imagem: o.valor("imagem").is_some(),
+                finais: Map::new(),
+                ..*a
+            };
+            a.atender(s, pedido)
+        })
+    }
+
+    /// Segue uma linha na figura da sessão, sem gravar versão.
+    pub fn seguir(&self, s: &mut Sessao, l: &Linha, simular: bool) -> Result<Seguida, String> {
+        let uso = Uso::novo(&self.config, &self.perfil)?;
+        let nomes = Nomes::novos(&uso, &s.trabalho.medidas()?);
+        self.com(simular, |a| a.seguir(s, l, &nomes))
+    }
+
+    /// Responde a uma pergunta sobre a figura da sessão. Não muda nada.
+    pub fn mostrar(&self, s: &Sessao, p: &Pergunta) -> Result<String, String> {
+        let uso = Uso::novo(&self.config, &self.perfil)?;
+        let nomes = Nomes::novos(&uso, &s.trabalho.medidas()?);
+        self.com(true, |a| a.mostrar(s, p, &nomes))
+            .map(|r| r.texto())
+    }
+
+    /// A lista da figura como a sessão está, com o que ela ainda não gravou.
+    pub fn problemas(&self, s: &Sessao) -> Result<Lista, String> {
+        self.com(true, |a| a.problemas(s))
+    }
+
+    pub fn problemas_onde(&self, s: &Sessao, c: &Condicao) -> Result<Vec<String>, String> {
+        let uso = Uso::novo(&self.config, &self.perfil)?;
+        let nomes = Nomes::novos(&uso, &s.trabalho.medidas()?);
+        self.com(true, |a| a.problemas_onde(s, c, &nomes))
+    }
+
+    /// Se a figura desta partida já tinha o problema `codigo` da `lista`. Nada é anotado.
+    pub fn tinha(&self, lista: &Lista, codigo: &str) -> Result<bool, String> {
+        let (perfil, config) = (&self.perfil, &self.config);
+        let r = analise_autorizada(&self.arquivo, perfil, config, self.autorizado)?.relatorio;
+        let achados = diagnosticar(&r, &config.perfil(perfil)?, usize::MAX);
+        let l = lista.seguinte(&self.versao, perfil, achados);
+        Ok(l.itens.iter().any(|p| p.codigo == codigo))
+    }
+
+    /// Com o perfil, o bico e a camada que o arquivo da figura pede.
+    pub(crate) fn com_figura(mut self, f: &Figura) -> Result<Self, String> {
+        let e = &f.entrega;
+        if let Some(p) = &e.perfil {
+            self.perfil.clone_from(p);
+        }
+        let mut o = Map::new();
+        for (k, v) in [("bico_mm", e.bico_mm), ("camada_mm", e.camada_mm)] {
+            o.extend(v.map(|v| (k.to_owned(), json!(v))));
+        }
+        if !o.is_empty() {
+            let v = json!({"perfis": {&self.perfil: o}});
+            self.config = self.config.com("figura", &v)?;
+        }
+        Ok(self)
+    }
+
+    /// O que as contas podem usar: os números do perfil e estas medidas.
+    pub(super) fn nomes(&self, medidas: &Medidas) -> Result<Nomes, String> {
+        Ok(Nomes::novos(
+            &Uso::novo(&self.config, &self.perfil)?,
+            medidas,
+        ))
+    }
+
+    /// Cada regra do arquivo da figura, medida na sessão.
+    pub(crate) fn comparar(
+        &self,
+        s: &Sessao,
+        f: &Figura,
+        nomes: &Nomes,
+    ) -> Result<Vec<Item>, String> {
+        self.com(true, |a| a.comparar(s, f, nomes))
+    }
+
+    /// Faz o que falta para a figura ficar como o arquivo manda, sem gravar versão.
+    pub(super) fn cumprir(
+        &self,
+        s: &mut Sessao,
+        f: &Figura,
+        nomes: &Nomes,
+    ) -> Result<Cumprida, String> {
+        self.com(false, |a| a.cumprir(s, f, nomes))
+    }
+
+    fn com<R>(&self, simular: bool, faz: impl FnOnce(&Atendente) -> R) -> R {
         let exame = Exame {
             config: &self.config,
             perfil: &self.perfil,
@@ -82,8 +193,11 @@ impl Partida {
             medidor: &exame,
             antes: &|| self.lista(),
             simular,
+            imagem: false,
+            ensaio: false,
+            finais: Map::new(),
         };
-        a.atender(s, pedido)
+        faz(&a)
     }
 
     /// Grava a versão e, se o pedido já a mediu, guarda a conta. Diz onde ficou.
@@ -112,7 +226,7 @@ impl Partida {
 }
 
 const USO: &str = "pedir NOME VERBO [\"ÁREA\"] [campo=valor]... [--simular] [--rotulo R] \
-                   [--autorizar fora,dinheiro]\n     \
+                   [--imagem ARQ.png] [--sem-sombra] [--autorizar fora,dinheiro]\n     \
                    mixer pedir NOME '{\"pedido\": \"engrossar\", \"em\": \"indicador direito\", \
                    \"ate\": 1.6}' | PEDIDO.json\n     mixer ref VERBO   mostra os campos de cada um";
 
@@ -177,7 +291,7 @@ fn valor(t: &str) -> Result<Value, String> {
 }
 
 /// "não fiz" e o que dá para fazer.
-fn recusado(r: &Recusa, ficou: &str) -> String {
+pub(super) fn recusado(r: &Recusa, ficou: &str) -> String {
     const CABEM: usize = 5;
     let mut l = vec![format!("não fiz: {}", curto(&r.motivo, 400))];
     if !r.saidas.is_empty() {
@@ -194,7 +308,7 @@ fn recusado(r: &Recusa, ficou: &str) -> String {
 }
 
 /// Até 8 linhas: o que valeu, o que mudou, a montagem e o que sobrou.
-fn contado(a: &Atendido, alvo: &str) -> Vec<String> {
+pub(super) fn contado(a: &Atendido, alvo: &str) -> Vec<String> {
     const PASSOS: usize = 2;
     let mut l = Vec::new();
     if !a.valores.is_empty() {
@@ -242,7 +356,7 @@ fn contado(a: &Atendido, alvo: &str) -> Vec<String> {
 }
 
 /// Onde dá para cortar.
-fn cortes(a: &Atendido, alvo: &str) -> String {
+pub(super) fn cortes(a: &Atendido, alvo: &str) -> String {
     let Some(p) = a.cortes.first() else {
         return "não achei corte que valha a pena: nenhuma parte do mapa tem cor, material ou \
                 balanço que peça outra peça, com uma borda que dê para cortar. Para cortar assim \
@@ -283,7 +397,11 @@ pub fn na_sessao(s: &mut Sessao, palavras: &[&str]) -> Result<String, String> {
 }
 
 pub fn pedir(args: &[&str]) -> Result<String, Falha> {
-    let o = Opcoes::ler(args, &["rotulo", "autorizar"], &["simular"])?;
+    let o = Opcoes::ler(
+        args,
+        &["rotulo", "autorizar", "imagem"],
+        &["simular", "sem-sombra"],
+    )?;
     let [alvo, palavras @ ..] = &o.livres[..] else {
         return uso(USO);
     };
@@ -297,7 +415,7 @@ pub fn pedir(args: &[&str]) -> Result<String, Falha> {
     s.autorizado = p.autorizado;
     let pedido = ler(palavras, |n| s.registro.verbo(n))?;
     let simular = o.tem("simular");
-    let a = p.atender(&mut s, &pedido, simular)?;
+    let mut a = p.atender_como(&mut s, &pedido, &o)?;
     if let Some(r) = &a.recusa {
         return Err(Falha::Nao(recusado(r, &versao)));
     }
@@ -312,7 +430,18 @@ pub fn pedir(args: &[&str]) -> Result<String, Falha> {
     } else {
         p.gravar(&mut s, o.valor("rotulo"), a.medida.as_ref())?
     });
+    if !a.passos.is_empty() {
+        l.extend(imagem(a.cenas.take(), &o)?);
+    }
     Ok(l.join("\n"))
+}
+
+/// O antes e depois de um pedido feito, se `--imagem` veio.
+pub(super) fn imagem(cenas: Option<[Cena; 2]>, o: &Opcoes) -> Result<Option<String>, String> {
+    let (Some(c), Some(destino)) = (cenas, o.valor("imagem")) else {
+        return Ok(None);
+    };
+    lado::antes_e_depois(c, Path::new(destino), o.tem("sem-sombra")).map(Some)
 }
 
 /// O pedido `consertar` com os códigos soltos e, se vier, `com=NOME`.

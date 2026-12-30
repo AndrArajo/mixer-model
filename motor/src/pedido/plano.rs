@@ -164,7 +164,7 @@ impl Plano {
 }
 
 /// Uma lista de operações ou uma operação só também são um plano.
-fn inteiro(v: &Value) -> Value {
+pub(super) fn inteiro(v: &Value) -> Value {
     match v {
         Value::Array(_) => json!({ "operacoes": v }),
         Value::Object(o) if o.contains_key("op") => json!({ "operacoes": [v] }),
@@ -177,7 +177,7 @@ fn texto(nome: &str, v: &Value) -> Result<String, String> {
     t.ok_or_else(|| format!("{nome} precisa ser um texto"))
 }
 
-fn aceites(v: &Value) -> Result<BTreeMap<String, String>, String> {
+pub(super) fn aceites(v: &Value) -> Result<BTreeMap<String, String>, String> {
     let certo = |(k, m): (&String, &Value)| {
         let motivo = m.as_str().filter(|m| !m.trim().is_empty())?;
         (k == "parede").then(|| (k.clone(), motivo.to_owned()))

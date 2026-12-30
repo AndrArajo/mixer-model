@@ -12,7 +12,8 @@ use crate::{
     operacoes::{com_modificadores, copias},
     plano::Plano,
     plugin::{Autorizacao, Meio, Tipo},
-    trabalho::{Evento, Fim, Passo, Rascunho, Tentativa, Trabalho},
+    regiao::Forma,
+    trabalho::{Evento, Fim, Nova, Passo, Rascunho, Tentativa, Trabalho},
     zona::{MARGEM, Zona},
 };
 use glam::DAffine3;
@@ -78,6 +79,10 @@ pub struct Sessao {
     pub registro: Registro,
     /// O que o dono da figura deixa os plug-ins fazerem. Nunca vem de dentro de um plano.
     pub autorizado: Autorizacao,
+    /// A figura já mudou nesta mesma linha: superfície diferente vira aviso, e não recusa.
+    pub(super) seguindo: bool,
+    /// Ainda há plano B: na recusa, não vale procurar um valor menor.
+    pub(super) com_plano_b: bool,
     cena: Cena,
     /// Guardar cada passo no disco, para recuperar se o programa cair.
     salvar_sempre: bool,
@@ -94,6 +99,7 @@ struct Contexto<'a> {
     pasta: &'a Path,
     lugar: String,
     autorizado: Autorizacao,
+    seguindo: bool,
 }
 
 impl Contexto<'_> {
@@ -148,7 +154,9 @@ impl Contexto<'_> {
                 .flatten()
                 .cloned()
                 .collect();
-            let achada = if r.medidas.is_empty() {
+            // Trazer a forma de volta serve justamente para a área que mudou demais.
+            let mudar_pode = self.seguindo || op == "copiar_superficie";
+            let achada = if r.medidas.is_empty() && !mudar_pode {
                 self.guia.achar(&zona, &espera, &posta)
             } else {
                 self.guia.seguir(&zona, &espera, &posta)
@@ -156,16 +164,23 @@ impl Contexto<'_> {
             let achada = achada.map_err(|e| format!("{op}: {e}"))?;
             chamada.contrato.exigir(&atual, &alvo, &achada.zona)?;
             r.avisos.extend(achada.avisos);
-            // Quem deu o nome da área já disse onde agir. Números na zona só limitam.
-            let dita = matches!(zona, Zona::Nome(_) | Zona::Area(_));
+            // Quem deu o nome da área, ou escolheu vértice por vértice, já disse onde agir.
+            // Números na zona só limitam.
+            let dita = matches!(
+                zona,
+                Zona::Nome(_) | Zona::Area(_) | Zona::Forma(Forma::Grupo { .. })
+            );
             let mut alcance = (achada.zona).achar(&posta, &self.guia.regioes, plano.margem)?;
             if dita {
                 alcance.dar_folga(chamada.folga());
             }
+            let modelo = chamada.modelo().map(|z| self.guia.faces(&z, &posta));
+            let modelo = modelo.transpose().map_err(|e| format!("{op}: {e}"))?;
+            let onde = alcance.onde(dita).com_modelo(modelo);
             let arranjo: Vec<_> = atual.objetos.iter().map(Objeto::sem_malha).collect();
             let feito = match chamada.de_fora() {
                 Some((p, v)) => p.mudar(&mut atual, &alvo, (&zona, &achada.zona), v, &meio),
-                None => chamada.aplicar_em(&mut atual, &alvo, &alcance.onde(dita)),
+                None => chamada.aplicar_em(&mut atual, &alvo, &onde),
             };
             if let Err(e) = feito {
                 r.motivos.push(format!("{op}: {e}"));
@@ -176,7 +191,8 @@ impl Contexto<'_> {
                 travas: &self.travas,
                 altera: &chamada.contrato.altera,
                 mudanca_max_mm: chamada.contrato.mudanca_max_mm,
-                parede_min_mm: parede,
+                // A forma de uma versão daqui já valeu antes: ela pode voltar como era.
+                parede_min_mm: parede.filter(|_| !da_propria_pasta(op, &p.parametros, self.pasta)),
             };
             let copias = copias_feitas(&chamada.copias(), &atual, &alvo)
                 .map_err(|e| format!("{op}: {e}"))?;
@@ -270,6 +286,12 @@ fn com_a_pilha_livre(cena: &Cena, alvo: &[usize], c: &Contrato) -> Result<(), St
     }
 }
 
+/// Se a forma volta de uma versão deste mesmo trabalho.
+fn da_propria_pasta(op: &str, parametros: &Value, pasta: &Path) -> bool {
+    let arquivo = parametros["arquivo"].as_str();
+    op == "copiar_superficie" && arquivo.is_some_and(|a| Path::new(a).parent() == Some(pasta))
+}
+
 /// Confere e anota em `r`. Devolve `nova` com as peças no lugar. Do antes vão as peças
 /// no lugar e o arranjo delas.
 /// As cópias que a operação fez agora e as que a pilha de cada peça faz.
@@ -309,7 +331,11 @@ fn julgar(
     let mut c = conferir_copias(posta, &nova, regras, copias);
     conferir_arranjo(arranjo, &guardada.objetos, regras.altera, &mut c);
     if c.passou() && c.mudanca.nenhuma() {
-        c.motivos.push("não mudou nada".into());
+        if op == "copiar_cor" && !r.medidas.is_empty() {
+            c.avisos.push("a cor já era a mesma".into());
+        } else {
+            c.motivos.push("não mudou nada".into());
+        }
     }
     r.motivos
         .extend(c.motivos.iter().map(|m| format!("{op}: {m}")));
@@ -335,6 +361,8 @@ impl Sessao {
             registro: Registro::de(&trabalho.config),
             trabalho,
             autorizado: Autorizacao::default(),
+            seguindo: false,
+            com_plano_b: false,
             cena: Cena::default(),
             salvar_sempre,
         };
@@ -352,8 +380,28 @@ impl Sessao {
         r.map_or(&[], |r| &r.passos[..r.feitos])
     }
 
+    /// Passa para outra versão. Com passo sem gravar, recusa: eles se perderiam calados.
+    pub fn ir(&mut self, versao: &str) -> Result<(), String> {
+        if !self.passos().is_empty() {
+            return Err(format!(
+                "há {} passo(s) sem gravar sobre a {}: use `gravar` ou `desfazer` antes",
+                self.passos().len(),
+                self.trabalho.estado.atual
+            ));
+        }
+        self.trabalho.apagar_rascunho()?;
+        self.trabalho.ir(versao)?;
+        self.carregar()
+    }
+
+    /// Esquece todos os passos sem gravar.
+    pub(super) fn largar(&mut self) -> Result<(), String> {
+        self.trabalho.apagar_rascunho()?;
+        self.carregar()
+    }
+
     /// Arquivo do ponto em que a sessão está.
-    fn arquivo(&self) -> String {
+    pub fn arquivo(&self) -> String {
         let atual = format!("{}.mixer", self.trabalho.estado.atual);
         self.passos().last().map_or(atual, |p| p.arquivo.clone())
     }
@@ -374,6 +422,7 @@ impl Sessao {
             pasta: &self.trabalho.pasta,
             lugar: self.lugar(),
             autorizado: self.autorizado,
+            seguindo: self.seguindo,
         })
     }
 
@@ -384,14 +433,14 @@ impl Sessao {
         let de_fora = self.de_fora(plano);
         let pedido = plano.guardado(&self.registro);
         let r = self.registrar(r, &plano.nome(), &pedido, de_fora, false)?;
-        self.aceitar(r, &plano.descricao, plano.config.as_ref())
+        self.aceitar(r, Some(plano))
     }
 
     /// O mesmo caminho para o que veio de fora: ninguém escapa da conferência.
     pub fn propor(&mut self, p: Proposta) -> Result<Resultado, String> {
         let r = self.contexto()?.propor(&self.cena, &p);
         let r = self.registrar(r, &p.nome, &p.pedido, Fora::de(p.plugin), false)?;
-        self.aceitar(r, "", None)
+        self.aceitar(r, None)
     }
 
     /// Anota um pedido de fora que não chegou a virar proposta. Devolve o erro.
@@ -454,7 +503,7 @@ impl Sessao {
 
     /// Fica com um ensaio que passou, como mais um passo.
     pub fn ficar(&mut self, r: Resultado, plano: &Plano) -> Result<Resultado, String> {
-        self.aceitar(r, &plano.descricao, plano.config.as_ref())
+        self.aceitar(r, Some(plano))
     }
 
     /// Anota a tentativa, tenha dado certo ou não.
@@ -496,12 +545,7 @@ impl Sessao {
         })
     }
 
-    fn aceitar(
-        &mut self,
-        mut r: Resultado,
-        descricao: &str,
-        config: Option<&Value>,
-    ) -> Result<Resultado, String> {
+    fn aceitar(&mut self, mut r: Resultado, plano: Option<&Plano>) -> Result<Resultado, String> {
         let Some(nova) = r.cena.take() else {
             return Ok(r);
         };
@@ -520,9 +564,10 @@ impl Sessao {
         rascunho.passos.push(Passo {
             arquivo,
             nome: r.nome.clone(),
-            descricao: descricao.into(),
+            descricao: plano.map_or_else(String::new, |p| p.descricao.clone()),
             tentativa: r.tentativa,
-            config: config.cloned(),
+            config: plano.and_then(|p| p.config.clone()),
+            forcada: plano.and_then(|p| p.aceitar.get("parede").cloned()),
         });
         rascunho.feitos = numero;
         self.trabalho.estado.rascunho = Some(rascunho);
@@ -573,19 +618,45 @@ impl Sessao {
             return Ok(());
         }
         let mut r = self.trabalho.estado.rascunho.clone().unwrap_or_default();
-        r.passos.truncate(marca);
+        let largados = r.passos.split_off(marca);
         r.feitos = marca;
         if marca == 0 {
             self.trabalho.apagar_rascunho()?;
         } else {
             self.trabalho.estado.rascunho = Some(r);
             self.trabalho.guardar_estado()?;
+            // O próximo passo usa o mesmo nome de arquivo.
+            for p in largados.iter().filter(|_| self.salvar_sempre) {
+                let a = self.trabalho.pasta.join(&p.arquivo);
+                std::fs::remove_file(&a).map_err(|e| format!("{}: {e}", a.display()))?;
+            }
         }
         if let Some(c) = cena {
             self.cena = c;
             return Ok(());
         }
         self.carregar()
+    }
+
+    /// Aplica um plano numa figura que não é a da sessão, com toda a conferência. Nada é anotado.
+    pub(super) fn provar(
+        trabalho: &Trabalho,
+        cena: &Cena,
+        plano: &Plano,
+    ) -> Result<Resultado, String> {
+        let registro = Registro::de(&trabalho.config);
+        Contexto {
+            registro: &registro,
+            guia: Guia::default(),
+            travas: BTreeMap::new(),
+            perfil: &trabalho.ficha.perfil,
+            config: &trabalho.config,
+            pasta: &trabalho.pasta,
+            lugar: String::new(),
+            autorizado: Autorizacao::default(),
+            seguindo: true,
+        }
+        .executar(cena, plano)
     }
 
     /// O que uma figura nova mudou fora de uma área, em palavras. `folga` é o quanto a
@@ -656,13 +727,17 @@ impl Sessao {
             config = config.com("pedido", c)?;
         }
         let rascunho: Option<Rascunho> = self.trabalho.estado.rascunho.take();
+        let forcada = juntar(|p| p.forcada.as_deref().unwrap_or_default());
         let v = self.trabalho.gravar_com(
             &config,
             &self.cena,
-            Some(&base),
-            rotulo.unwrap_or(&nomes),
-            &juntar(|p| &p.descricao),
-            passos.iter().map(|p| p.tentativa).collect(),
+            Nova {
+                base: Some(&base),
+                rotulo: rotulo.unwrap_or(&nomes),
+                descricao: &juntar(|p| &p.descricao),
+                tentativas: passos.iter().map(|p| p.tentativa).collect(),
+                forcada: Some(forcada).filter(|f| !f.is_empty()),
+            },
         );
         if v.is_err() {
             // O rascunho continua valendo se a versão não saiu.

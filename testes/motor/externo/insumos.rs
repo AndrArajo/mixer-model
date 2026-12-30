@@ -46,7 +46,7 @@ fn recorte(c: &Cena) -> (Malha, Encaixe) {
 }
 
 #[test]
-fn pacote_completo() {
+fn o_pacote_da_area_leva_tudo_o_que_se_pediu() {
     let p = Pasta::nova("pacote");
     let (z, r) = (topo(6.0), Regioes::new());
     let pasta = p.0.join("p");

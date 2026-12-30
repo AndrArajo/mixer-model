@@ -373,6 +373,8 @@ operacao! {
     ["oca", "ocar", "vazia por dentro", "casca", "economizar material", "resina"],
     altera [Dado::Forma, Dado::Triangulos], exige [Exigencia::MalhaFechada], ate 100.0;
 
+    const JA_DIZ_ONDE: bool = true;
+
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)
     }

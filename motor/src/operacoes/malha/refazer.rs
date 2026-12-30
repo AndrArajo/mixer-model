@@ -50,6 +50,8 @@ operacao! {
     ["remesh", "refazer malha", "voxel", "uma casca só", "fundir cascas"],
     altera [Dado::Forma, Dado::Triangulos], exige [], ate 5.0;
 
+    const JA_DIZ_ONDE: bool = true;
+
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)
     }

@@ -13,7 +13,7 @@ use crate::{
     contrato::{Dado, Operacao, Uso},
     defeitos::{Cascas, Papel},
     obra::Obra,
-    onde::Onde,
+    onde::{Onde, Volume},
     recorte::{self, na_caixa},
     solidos::{Conta, combinar},
     superficie::frestas,
@@ -22,7 +22,10 @@ use crate::{
 use glam::DVec3;
 use schemars::JsonSchema;
 use serde::Deserialize;
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::atomic::{AtomicBool, Ordering},
+};
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -81,6 +84,39 @@ fn so_estas(o: &Obra, quais: impl Fn(u32) -> bool) -> (Malha, (DVec3, DVec3)) {
     (m, caixa)
 }
 
+/// Até onde a área deixa ir: por fora é positivo, em mm, e por dentro é negativo.
+enum Limite<'a> {
+    Volume(Volume),
+    /// Quem está mais perto da pele da área do que do resto da peça.
+    Pele(Arvore<'a>, Arvore<'a>),
+}
+
+impl Limite<'_> {
+    fn fora(&self, p: DVec3) -> f64 {
+        let (dentro, resto) = match self {
+            Self::Volume(v) => return v.fora(p),
+            Self::Pele(dentro, resto) => (dentro, resto),
+        };
+        let longe = f64::from(f32::MAX);
+        let Some(a) = dentro.mais_perto(p, longe) else {
+            return longe;
+        };
+        let Some(b) = resto.mais_perto(p, longe) else {
+            return -longe;
+        };
+        let vao = a.ponto.distance(b.ponto);
+        if vao < 1e-6 {
+            // Na frente da beira as duas empatam, e quem decide é o próprio vão.
+            return -EMPATE;
+        }
+        // O dobro da distância até o meio do caminho entre as duas.
+        (a.distancia * a.distancia - b.distancia * b.distancia) / vao
+    }
+}
+
+/// Quanto o empate conta como dentro da área, em mm: um nada, só para ter lado.
+const EMPATE: f64 = 0.01;
+
 /// O que fazer com o volume perto do vão.
 struct Pedido<'a> {
     g: f64,
@@ -91,6 +127,10 @@ struct Pedido<'a> {
     /// A caixa que pega toda a área.
     caixa: (DVec3, DVec3),
     vale: &'a (dyn Fn(DVec3) -> bool + Sync),
+    /// A área do pedido: as duas paredes do vão são dela, e nada passa daqui.
+    limite: Option<&'a Limite<'a>>,
+    /// Achou vão com só uma das paredes na área.
+    um_lado: AtomicBool,
 }
 
 /// Com mais blocos do que isto, a conta passa de alguns segundos.
@@ -138,14 +178,29 @@ impl Pedido<'_> {
             let Some(n) = (p - q.ponto).try_normalize() else {
                 return false;
             };
-            a.raio(p, n, largo - q.distancia)
-                .is_some_and(|b| b.normal.dot(a.normal(q.face)) < -0.3)
+            let Some(b) = a.raio(p, n, largo - q.distancia) else {
+                return false;
+            };
+            if b.normal.dot(a.normal(q.face)) >= -0.3 {
+                return false;
+            }
+            let da_area = |p: DVec3| self.limite.is_none_or(|l| l.fora(p) <= 0.0);
+            let serve = da_area(q.ponto) && da_area(b.ponto);
+            if !serve {
+                self.um_lado.store(true, Ordering::Relaxed);
+            }
+            serve
         };
         let vao = campo.pontos(campo.passo * 0.1, self.g, |p| (self.vale)(p) && estreito(p));
         if vao.is_empty() {
             return Ok(None);
         }
-        let solido = Obra::de(&campo.enchimento(self.g, &vao).superficie(0.0));
+        let mut cheio = campo.enchimento(self.g, &vao);
+        if let Some(l) = self.limite {
+            // Quem já está mais de um quadradinho para fora não precisa da conta.
+            cheio = cheio.com(|p, d| if d < campo.passo { d.max(l.fora(p)) } else { d });
+        }
+        let solido = Obra::de(&cheio.superficie(0.0));
         if solido.t.is_empty() {
             return Ok(None);
         }
@@ -174,7 +229,8 @@ impl Pedido<'_> {
             );
         }
         if self.alisar > 0.0 {
-            alisar_juncao(&mut novo, o, &solido, self.alisar, 6);
+            let vale = |p: DVec3| self.limite.is_none_or(|l| l.fora(p) <= 0.0);
+            alisar_juncao(&mut novo, o, &solido, (self.alisar, 6), &vale);
         }
         Ok(Some(novo))
     }
@@ -204,7 +260,7 @@ operacao! {
         if self.zonas.is_empty() && onde.e_tudo() {
             return Err("diga onde está o vão: zonas, ou uma área".into());
         }
-        let mut mexeu = false;
+        let (mut mexeu, mut um_lado) = (false, false);
         for (i, area) in onde.pedacos(cena, alvo)? {
             let mut o = Obra::abrir(cena, i);
             let (pele, mut caixa) = so_estas(&o, |f| area.faces[f as usize]);
@@ -214,18 +270,25 @@ operacao! {
                     let (c, r) = (DVec3::from(b.centro), DVec3::splat(b.raio));
                     (s.0.min(c - r), s.1.max(c + r))
                 });
+            } else if let Some(v) = onde.volume() {
+                caixa = v.caixa();
             }
-            let pele = Arvore::nova(&pele);
+            let (resto, _) = so_estas(&o, |f| !area.faces[f as usize]);
+            let limite = match onde.volume() {
+                Some(v) => Limite::Volume(v),
+                None => Limite::Pele(Arvore::nova(&pele), Arvore::nova(&resto)),
+            };
             let vale = |p: DVec3| {
                 if self.zonas.is_empty() {
-                    pele.mais_perto(p, self.g_mm * 2.0).is_some()
+                    limite.fora(p) <= 0.0
                 } else {
                     self.zonas.iter().any(|z| z.tem(p))
                 }
             };
             let pedido = Pedido {
                 g: self.g_mm, passo: self.voxel_mm, tunel: self.tunel, alisar: self.alisar_mm,
-                caixa, vale: &vale,
+                caixa, vale: &vale, limite: self.zonas.is_empty().then_some(&limite),
+                um_lado: AtomicBool::new(false),
             };
             let nome = &cena.objetos[i].nome;
             for abrir in [false, true] {
@@ -242,12 +305,16 @@ operacao! {
                     mexeu = true;
                 }
             }
+            um_lado |= pedido.um_lado.into_inner();
             o.fechar(cena, i);
         }
         if !mexeu {
-            return Err(match self.modo {
-                Modo::Abrir => format!("nada com menos de {} mm de espessura aqui", self.g_mm * 2.0),
-                _ => format!("nenhum vão de até {} mm aqui: aumente g_mm", self.g_mm * 2.0),
+            let (g, um_so) = (self.g_mm * 2.0, "a área só pega um lado: ela precisa pegar os dois");
+            return Err(match (self.modo, um_lado) {
+                (Modo::Abrir, false) => format!("nada com menos de {g} mm de espessura aqui"),
+                (Modo::Abrir, true) => format!("da parede de até {g} mm daqui, {um_so}"),
+                (_, false) => format!("nenhum vão de até {g} mm aqui: aumente g_mm"),
+                (_, true) => format!("do vão de até {g} mm daqui, {um_so}. Para vão maior, aumente g_mm"),
             });
         }
         Ok(())
@@ -366,6 +433,7 @@ operacao! {
             let vale = |p: DVec3| pele.mais_perto(p, largo).is_some() && da_area(p);
             let pedido = Pedido {
                 g, passo: None, tunel: true, alisar: 0.0, caixa, vale: &vale,
+                limite: None, um_lado: AtomicBool::new(false),
             };
             match pedido.fazer(&o, false)? {
                 Some(n) => o = n,

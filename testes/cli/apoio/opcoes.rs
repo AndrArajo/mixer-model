@@ -1,3 +1,5 @@
+//! As opções da linha de comando: o que tem valor, o que não tem, e a errada, que é recusada.
+
 use crate::{
     opcoes::{Opcoes, numeros},
     testes::recusa,

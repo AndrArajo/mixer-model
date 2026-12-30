@@ -15,7 +15,7 @@ use areas::{area, regiao, selecionar};
 use fora::{insumos, plugin};
 use impressao::{entrega, imprimir, pecas};
 use olhar::{medir, ver};
-use pedidos::{fechar, pedir, problemas};
+use pedidos::{arquivo, fechar, linha, pedir, problemas, terminal};
 use saber::{diario, manual};
 use versoes::{biblioteca, combinado, julgar, sessao, trabalho};
 
@@ -75,6 +75,11 @@ const fn primeira(uso: &'static str) -> &'static str {
 pub const COMANDOS: &[Comando] = comandos! {
     "pedidos" {
         "pedir NOME VERBO \"ÁREA\" [campo=valor] [--simular]", "um pedido simples: consertar, separar, unir, engrossar, alisar, mover, encaixar ou preparar", |a, _| pedir::pedir(a);
+        "linha NOME 'em \"ÁREA\" onde parede < 0.8: engrossar ate=1.2'", "o pedido escrito numa linha: a área, a condição e uma ação ou várias; sem o pedido, abre o terminal", |a, _| match terminal::pedido(a) {
+            Some(p) => terminal::abrir(&p, io::stdin().lock(), io::stdout()).map(|()| String::new()).map_err(Falha::Erro),
+            None => linha::linha(a),
+        };
+        "figura NOME [--completo] [--novo] [--fazer]", "compara a figura com o figura.txt dela e, com --fazer, faz só o que falta, dentro dos limites", |a, _| arquivo::figura(a);
         "problemas NOME [P7]", "o que está errado, onde, por quê e o que resolve, com um código para cada", |a, _| problemas::problemas(a);
         "consertar NOME P1 P3 | seguros [com=PLUGIN] [--simular]", "conserta, mede de novo e repete até sobrar só o que você decide", |a, _| problemas::consertar(a);
     }

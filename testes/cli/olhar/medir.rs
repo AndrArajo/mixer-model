@@ -1,3 +1,5 @@
+//! `analisar`, `rugosidade`, `frestas`, `secao` e `degrau`: a resposta curta e a recusa.
+
 use crate::{
     medir::{analisar, medir_degrau, medir_frestas, medir_rugosidade, medir_secao, pre_analisar},
     regiao::regiao,

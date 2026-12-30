@@ -219,6 +219,8 @@ operacao! {
      "tubo", "pino"],
     altera [Dado::Pecas], exige [], ate 1000.0;
 
+    const JA_DIZ_ONDE: bool = true;
+
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)
     }

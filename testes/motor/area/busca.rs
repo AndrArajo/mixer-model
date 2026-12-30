@@ -123,7 +123,7 @@ fn parede_ponto_e_distancia() {
 }
 
 #[test]
-fn ajustes() {
+fn a_area_cresce_e_encolhe_ate_a_costura() {
     let b = boneco();
     let mao = b.quanto("mão direita");
     let maior = b.quanto("mão direita, crescer 2 mm");

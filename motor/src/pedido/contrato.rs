@@ -66,6 +66,9 @@ pub struct Contrato {
     pub exige: Vec<Exigencia>,
     /// Nenhum ponto pode andar mais do que isto.
     pub mudanca_max_mm: f64,
+    /// Dá para pedir sem dizer a área: os campos dela já dizem.
+    #[serde(default)]
+    pub ja_diz_onde: bool,
     /// Esquema JSON dos parâmetros, com os limites de cada um.
     pub parametros: Value,
 }
@@ -148,6 +151,8 @@ pub trait Operacao: DeserializeOwned + JsonSchema + 'static {
     const ALTERA: &'static [Dado];
     const EXIGE: &'static [Exigencia];
     const MUDANCA_MAX_MM: f64;
+    /// Os campos dela já dizem em que mexe: `apagar_peca objeto="base"` não precisa de área.
+    const JA_DIZ_ONDE: bool = false;
 
     /// Preenche com a configuração o que o pedido não disse.
     fn configurar(&mut self, _uso: &Uso) -> Result<(), String> {
@@ -156,6 +161,11 @@ pub trait Operacao: DeserializeOwned + JsonSchema + 'static {
 
     /// A área que os próprios parâmetros já dizem, se disserem.
     fn zona(&self) -> Option<Zona> {
+        None
+    }
+
+    /// Outra área que a operação só olha, e de onde tira a forma nova.
+    fn modelo(&self) -> Option<Zona> {
         None
     }
 
@@ -181,19 +191,31 @@ pub trait Operacao: DeserializeOwned + JsonSchema + 'static {
     fn aplicar_em(&self, cena: &mut Cena, alvo: &[usize], _onde: &Onde) -> Result<(), String> {
         self.aplicar(cena, alvo)
     }
+
+    /// A mesma operação com menos força, da mais forte à mais fraca: é por aqui que se acha
+    /// até onde dá. Cada uma traz só os campos que mudam.
+    fn menores(&self) -> Vec<Value> {
+        vec![]
+    }
 }
 
 /// Uma operação com os parâmetros já conferidos.
 trait Pronta {
     fn zona(&self) -> Option<Zona>;
+    fn modelo(&self) -> Option<Zona>;
     fn folga(&self) -> f64;
     fn copias(&self) -> Vec<DAffine3>;
     fn aplicar_em(&self, cena: &mut Cena, alvo: &[usize], onde: &Onde) -> Result<(), String>;
+    fn menores(&self) -> Vec<Value>;
 }
 
 impl<O: Operacao> Pronta for O {
     fn zona(&self) -> Option<Zona> {
         Operacao::zona(self)
+    }
+
+    fn modelo(&self) -> Option<Zona> {
+        Operacao::modelo(self)
     }
 
     fn folga(&self) -> f64 {
@@ -207,6 +229,21 @@ impl<O: Operacao> Pronta for O {
     fn aplicar_em(&self, cena: &mut Cena, alvo: &[usize], onde: &Onde) -> Result<(), String> {
         Operacao::aplicar_em(self, cena, alvo, onde)
     }
+
+    fn menores(&self) -> Vec<Value> {
+        Operacao::menores(self)
+    }
+}
+
+/// `v` a cada passo mais perto de `parado`, com duas casas.
+pub(crate) fn mais_perto_de(parado: f64, v: f64) -> Vec<f64> {
+    let l = [0.75, 0.5, 0.25].map(|parte| {
+        let v = parado + (v - parado) * parte;
+        (v * 100.0).round() / 100.0
+    });
+    let mut l: Vec<f64> = l.into_iter().filter(|x| *x != v && *x != parado).collect();
+    l.dedup();
+    l
 }
 
 type Montar = fn(&Value, &Uso) -> Result<Box<dyn Pronta>, String>;
@@ -247,6 +284,13 @@ impl Chamada<'_> {
         }
     }
 
+    pub fn modelo(&self) -> Option<Zona> {
+        match &self.feita {
+            Feita::Casa(o) => o.modelo(),
+            Feita::Fora(..) => None,
+        }
+    }
+
     /// O plug-in não diz por pedido: vale o que a ficha dele promete não passar.
     pub fn folga(&self) -> f64 {
         let maior = self.contrato.mudanca_max_mm;
@@ -259,6 +303,14 @@ impl Chamada<'_> {
     pub fn copias(&self) -> Vec<DAffine3> {
         match &self.feita {
             Feita::Casa(o) => o.copias(),
+            Feita::Fora(..) => vec![],
+        }
+    }
+
+    /// O mesmo pedido mais fraco. O plug-in não diz por onde afrouxar.
+    pub fn menores(&self) -> Vec<Value> {
+        match &self.feita {
+            Feita::Casa(o) => o.menores(),
             Feita::Fora(..) => vec![],
         }
     }
@@ -314,6 +366,7 @@ impl Registro {
             altera: O::ALTERA.into(),
             exige: O::EXIGE.into(),
             mudanca_max_mm: O::MUDANCA_MAX_MM,
+            ja_diz_onde: O::JA_DIZ_ONDE,
             parametros,
         };
         let montar: Montar = |v, uso| {

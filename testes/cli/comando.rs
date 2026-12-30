@@ -205,6 +205,37 @@ fn fio_completo_pela_linha_de_comando() {
     assert!(mixer(&["info", stl]).1.contains("44.0 × 44.0 × 44.0 mm"));
 }
 
+/// Item 8.32, com um terminal de verdade: Tab completa e a seta para cima repete.
+#[test]
+fn as_teclas_do_terminal_da_linha() {
+    use std::{io::Write, process::Stdio, thread::sleep, time::Duration};
+    let p = Pasta::nova("comando-teclas");
+    let (a, t) = (p.em("cubo.stl"), p.em("cubo"));
+    arquivos::gravar(&Cena::de("x", formas::cubo(20.0)), a.as_ref()).unwrap();
+    assert!(mixer(&["novo", &a, "--nome", &t]).0);
+    let comando = format!("{} linha {t}", env!("CARGO_BIN_EXE_mixer"));
+    let mut c = Command::new("script")
+        .args(["-qec", &comando, "/dev/null"])
+        .env("TERM", "xterm")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut e = c.stdin.take().unwrap();
+    // A última é Ctrl-C, que só limpa a linha, e depois Ctrl-D, que sai.
+    for teclas in ["em tu\t: mov\t z=1\r", "\x1b[A\r", "lixo\x03", "\x04"] {
+        sleep(Duration::from_secs(2));
+        e.write_all(teclas.as_bytes()).unwrap();
+        e.flush().unwrap();
+    }
+    let s = c.wait_with_output().unwrap();
+    let s = String::from_utf8_lossy(&s.stdout);
+    assert!(
+        s.contains("v00 + 2 passo(s) sem gravar") && s.contains("fica o rascunho"),
+        "{s}"
+    );
+}
+
 /// 0 passa, 1 não passa, 2 erro de uso ou de configuração, nos comandos novos.
 #[test]
 fn o_codigo_de_saida_dos_pedidos() {

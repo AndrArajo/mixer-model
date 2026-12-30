@@ -6,20 +6,22 @@ use super::{
     verbos::{Mesa, Montado, Par, Recusa, Simples},
 };
 use crate::{
-    Arvore,
+    Arvore, Malha,
     consertar::Quais,
-    corte::{Face, achar},
+    corte::{Face, achar, no_escrito},
     encaixe::Modo,
     obra::Obra,
     operacoes::destacar,
     pele::Faces,
     regiao::Forma,
+    terreno::Terreno,
     zona::Zona,
 };
 use glam::DVec3;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
+use std::collections::BTreeMap;
 
 /// Uma área em palavras, como "camisa - gola", o nome de uma região, "tudo", ou uma forma:
 /// `{"centro": [x,y,z], "raio": mm}`.
@@ -54,7 +56,7 @@ impl Em {
 }
 
 /// Um plano com uma operação só, na área e na peça pedidas.
-fn numa_area(em: &Em, peca: Option<&String>, mut op: Value) -> Result<Value, Recusa> {
+pub(super) fn numa_area(em: &Em, peca: Option<&String>, mut op: Value) -> Result<Value, Recusa> {
     let zona = em.zona()?;
     // Números na zona só limitam: quem diz onde agir, aí, é a região da operação.
     op["regiao"] = match &zona {
@@ -64,6 +66,8 @@ fn numa_area(em: &Em, peca: Option<&String>, mut op: Value) -> Result<Value, Rec
         Zona::Forma(Forma::Caixa { min, max }) => {
             json!({"tipo": "caixa", "min": min, "max": max, "borda": 0})
         }
+        // Quem escolheu vértice por vértice já disse onde agir.
+        Zona::Forma(Forma::Grupo { .. }) => Value::Null,
         Zona::Forma(_) => {
             return Err("diga a área em palavras, pelo nome, ou por centro e raio".into());
         }
@@ -79,7 +83,12 @@ fn numa_area(em: &Em, peca: Option<&String>, mut op: Value) -> Result<Value, Rec
 }
 
 /// Um valor que valeu: o pedido, ou o de quem configurou.
-fn valeu(l: &mut Vec<String>, campo: &str, pedido: Option<f64>, (v, de): (f64, &str)) -> f64 {
+pub(super) fn valeu(
+    l: &mut Vec<String>,
+    campo: &str,
+    pedido: Option<f64>,
+    (v, de): (f64, &str),
+) -> f64 {
     match pedido {
         Some(p) => {
             l.push(format!("{campo} {p} mm"));
@@ -104,13 +113,17 @@ macro_rules! simples {
         }
     };
 }
+pub(super) use simples;
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Consertar {
     /// Os códigos do comando `problemas`, como P1, P3, ou `seguros`: todos os que o motor
     /// resolve sem mudar o que se vê.
+    #[serde(default)]
     pub quais: Vec<String>,
+    /// No lugar dos códigos, uma condição sobre os problemas, como `parede < 0.8`.
+    pub onde: Option<String>,
 }
 
 simples! {
@@ -121,6 +134,7 @@ simples! {
 
     fn montar(&self, _m: &Mesa) -> Result<Montado, Recusa> {
         let quais = match &self.quais[..] {
+            // A condição já virou códigos antes de chegar aqui.
             [] => return Err("diga os códigos, como P1,P3, ou seguros".into()),
             [q] if q == "seguros" => Quais::Seguros,
             l => Quais::Codigos(l.to_vec()),
@@ -333,6 +347,113 @@ pub struct Separar {
     /// Grossura do pino. Sem dizer, a de `encaixes.json`.
     #[schemars(range(min = 0.8, max = 100.0), extend("unidade" = "mm"))]
     pub diametro: Option<f64>,
+    /// Um ponto por onde o corte reto passa, em x, y, z. Sem dizer, o meio da emenda.
+    pub ponto: Option<[f64; 3]>,
+    /// Para onde o corte reto olha, em x, y, z: `0,0,1` corta na horizontal. Sem dizer, a
+    /// inclinação da emenda.
+    pub direcao: Option<[f64; 3]>,
+}
+
+fn escrever(p: DVec3) -> String {
+    format!("{:.1},{:.1},{:.1}", p.x, p.y, p.z)
+}
+
+/// A inclinação do corte em palavras. A figura olha para -Y, e a direita dela fica no -X.
+fn inclinacao(n: DVec3) -> String {
+    let n = if n.z < 0.0 { -n } else { n };
+    let graus = n.z.clamp(-1.0, 1.0).acos().to_degrees();
+    if graus < 1.0 {
+        return "corte na horizontal".into();
+    }
+    if graus > 89.0 {
+        return "corte em pé".into();
+    }
+    let para = match (n.x.abs() > n.y.abs(), n.x > 0.0, n.y > 0.0) {
+        (true, true, _) => "a esquerda da figura",
+        (true, false, _) => "a direita da figura",
+        (false, _, true) => "trás",
+        (false, _, false) => "a frente",
+    };
+    format!("corte inclinado {graus:.0}° para {para}")
+}
+
+/// A área que ficou do outro lado do corte, e a que foi junto sem ser dela: mm² e o meio.
+fn trocadas(m: &Malha, area: &Faces, nova: &Obra) -> [Option<(f64, DVec3)>; 2] {
+    let mut l = [(0.0, DVec3::ZERO); 2];
+    for (f, dela) in area.iter().enumerate() {
+        let foi = !nova.mortas[f];
+        if foi == *dela {
+            continue;
+        }
+        let c = m.cantos(f).map(DVec3::from);
+        let meio = (c[0] + c[1] + c[2]) / 3.0;
+        // A face que o corte partiu não ficou de um lado só.
+        let mm2 = (c[1] - c[0]).cross(c[2] - c[0]).length() / 2.0;
+        let x = &mut l[usize::from(foi)];
+        *x = (x.0 + mm2, x.1 + meio * mm2);
+    }
+    l.map(|(mm2, soma)| (mm2 > 0.0).then(|| (mm2, soma / mm2)))
+}
+
+/// O corte levaria parte demais do que não é da área: diz de quem é e como incluir.
+fn levaria_junto(
+    m: &Mesa,
+    (i, malha): (usize, &Malha),
+    area: &Faces,
+    nova: &Obra,
+    (mm2, p, em): (f64, DVec3, &Em),
+) -> Recusa {
+    /// Quantas partes cabem na resposta.
+    const CABEM: usize = 4;
+    let mut quais: Vec<(String, f64, bool)> = Vec::new();
+    if let Some(mapa) = &m.guia.mapa {
+        let t = Terreno::novo(m.posta);
+        let rotulos = &mapa.achar(&t).rotulos[i];
+        let mut por: BTreeMap<u32, f64> = BTreeMap::new();
+        for f in (0..area.len()).filter(|&f| !area[f] && !nova.mortas[f]) {
+            let [a, b, c] = malha.cantos(f).map(DVec3::from);
+            *por.entry(rotulos[f]).or_default() += (b - a).cross(c - a).length() / 2.0;
+        }
+        let com_nome = |c: u32| mapa.nome_de(c).is_some();
+        quais = por
+            .into_iter()
+            .map(|(c, x)| (mapa.chamar(c), x, com_nome(c)))
+            .collect();
+        quais.sort_by(|a, b| b.1.total_cmp(&a.1));
+    }
+    let l: Vec<String> = (quais.iter().take(CABEM))
+        .map(|q| format!("{} ({:.0} mm²)", q.0, q.1))
+        .collect();
+    let de = if l.is_empty() {
+        String::new()
+    } else {
+        format!(": {}", l.join(", "))
+    };
+    let sem_nome = quais
+        .iter()
+        .take(CABEM)
+        .filter(|q| !q.2)
+        .map(|q| q.0.clone());
+    let sem_nome: Vec<String> = sem_nome.collect();
+    let mut saidas = vec!["corte=curvo, que segue a borda da área, sem pinos".into()];
+    if let Em::Palavras(d) = em
+        && !sem_nome.is_empty()
+    {
+        saidas.insert(
+            0,
+            format!(
+                "em \"{d} + {}\", se é tudo a mesma parte",
+                sem_nome.join(" + ")
+            ),
+        );
+    }
+    Recusa {
+        motivo: format!(
+            "{mm2:.0} mm² que não são da área iriam junto no corte reto, em {}{de}",
+            escrever(p)
+        ),
+        saidas,
+    }
 }
 
 fn dois() -> u32 {
@@ -438,6 +559,10 @@ simples! {
         let (i, area) = a_peca(m, &zona, self.peca.as_ref())?;
         let resto = m.cena.objetos[i].nome.clone();
         let curvo = self.corte == Some(Reto::Curvo);
+        let escrito = self.ponto.is_some() || self.direcao.is_some();
+        if curvo && escrito {
+            return Err("ponto e direcao são do corte reto: tire um dos dois ou corte=curvo".into());
+        }
         if curvo && self.encaixe == Some(Prende::Pinos) {
             return Err("pino precisa de face plana: use corte=plano, ou encaixe=nenhum".into());
         }
@@ -484,7 +609,13 @@ simples! {
                 "outra área, com a borda mais reta".into(),
             ],
         };
-        let c = achar(malha, &area).map_err(outra_saida)?;
+        let c = if escrito {
+            let c = no_escrito(malha, &area, self.ponto.map(DVec3::from), self.direcao.map(DVec3::from))?;
+            op["plano"] = json!({"ponto": c.ponto, "normal": c.normal});
+            c
+        } else {
+            achar(malha, &area).map_err(outra_saida)?
+        };
         // A conferência aceita mudança até 10 mm fora da área.
         let margem = c.desvio_mm + 1.0;
         if margem > 10.0 {
@@ -495,6 +626,34 @@ simples! {
         par.eixo = DVec3::from(c.normal);
         op["raio_mm"] = json!((c.raio_mm + 1.0).ceil().min(500.0));
         let feita = destacar(&Obra::de(malha), &area, &c, vao).map_err(outra_saida)?;
+        valores.push(format!("{}, em {}", inclinacao(par.eixo), escrever(c.ponto.into())));
+        let cada = [&feita.nova, &feita.resto].map(|o| {
+            let m = o.malha().medir();
+            let l = [0, 1, 2].map(|i| format!("{:.0}", m.maximo[i] - m.minimo[i]));
+            format!("{} mm e {:.1} cm³", l.join(" × "), m.volume / 1000.0)
+        });
+        valores.push(format!("a peça nova fica com {}; o resto, com {}", cada[0], cada[1]));
+        /// O serrilhado da borda sempre passa um pouco do corte.
+        const POUCO: f64 = 0.01;
+        /// Mais do que isto é outra parte da figura, e não a beira desta.
+        const JUNTO: f64 = 0.15;
+        let l = (0..area.len()).filter(|&f| area[f]).map(|f| {
+            let [a, b, c] = malha.cantos(f).map(DVec3::from);
+            (b - a).cross(c - a).length() / 2.0
+        });
+        let toda: f64 = l.sum();
+        let [fica, vai] = trocadas(malha, &area, &feita.nova);
+        if let Some((mm2, p)) = vai.filter(|x| x.0 > toda * JUNTO) {
+            return Err(levaria_junto(m, (i, malha), &area, &feita.nova, (mm2, p, em)));
+        }
+        for (x, diz) in [
+            (fica, "da área ficam do outro lado do corte"),
+            (vai, "que não são da área vão junto"),
+        ] {
+            if let Some((mm2, p)) = x.filter(|x| x.0 > toda * POUCO) {
+                valores.push(format!("{mm2:.0} mm² {diz}, em {}", escrever(p)));
+            }
+        }
         let figura = Arvore::nova(malha);
         let face = Face::nova(&figura, &feita.tampa, par.eixo);
         let aparece = match c.aparece {

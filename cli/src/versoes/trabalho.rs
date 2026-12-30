@@ -406,6 +406,9 @@ pub fn versoes(args: &[&str]) -> Result<String, String> {
                 let _ = write!(s, " (de {b})");
             }
             let _ = write!(s, " {}", curto(&v.rotulo, 60));
+            if let Some(m) = &v.forcada {
+                let _ = write!(s, " · forçada: {}", curto(m, 60));
+            }
             if let Some(m) = t.descarte(&v.versao) {
                 let _ = write!(s, " · descartada: {}", curto(m, 60));
             }

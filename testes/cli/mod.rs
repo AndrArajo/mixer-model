@@ -13,7 +13,7 @@ mod principal;
 mod saber;
 mod versoes;
 
-use comum::Pasta;
+use comum::{Pasta, diz};
 use motor::{Cena, Malha, Objeto, arquivos, formas};
 
 fn mover(mut m: Malha, d: [f32; 3]) -> Malha {
@@ -71,14 +71,6 @@ fn recusa<T, E: std::fmt::Display>(r: Result<T, E>, diz: &str) {
     match r.map_err(|e| e.to_string()) {
         Ok(_) => panic!("devia recusar com: {diz}"),
         Err(e) => assert!(e.contains(diz), "esperava \"{diz}\", veio \"{e}\""),
-    }
-}
-
-#[track_caller]
-fn diz(texto: &(impl std::fmt::Display + ?Sized), partes: &[&str]) {
-    let texto = texto.to_string();
-    for p in partes {
-        assert!(texto.contains(p), "falta \"{p}\" em:\n{texto}");
     }
 }
 

@@ -574,6 +574,8 @@ operacao! {
     ["remendar", "remendo", "consertar aqui", "estragado", "rombo"],
     altera [Dado::Forma, Dado::Triangulos], exige [], ate 20.0;
 
+    const JA_DIZ_ONDE: bool = true;
+
     fn zona(&self) -> Option<Zona> {
         zona_das(&[Bola { centro: self.centro, raio: self.raio_mm }], self.raio_mm * 0.5)
     }
@@ -741,6 +743,8 @@ operacao! {
     "desfaz dobras: alisa só as faces que se atravessam, até nenhuma se cruzar",
     ["interseção", "faces se cruzam", "dobra", "atravessa", "desdobrar"],
     altera [Dado::Forma], exige [], ate 10.0;
+
+    const JA_DIZ_ONDE: bool = true;
 
     fn zona(&self) -> Option<Zona> {
         zona_das(&[Bola { centro: self.centro, raio: self.raio_mm }], 1.0)

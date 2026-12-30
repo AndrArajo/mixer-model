@@ -229,7 +229,7 @@ fn o_manual_comeca_pelos_pedidos() {
     curta(&r);
     diz(
         &r,
-        &["pedidos: pedir, problemas, consertar · verbos: consertar, separar"],
+        &["pedidos: pedir, linha, figura, problemas, consertar · verbos: consertar, separar"],
     );
     diz(&mapa(&["encaixar"]).unwrap(), &["pedido encaixar: "]);
 }

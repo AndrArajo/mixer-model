@@ -721,11 +721,17 @@ impl Leitor<'_> {
         }
         for n in (1..=l.len()).rev() {
             let dita = ditas(n).join(" ");
+            // "direito" já virou "direita" no pedido: o nome guardado passa pela mesma troca.
+            let igual_ao_dito = |nome: &str| niveis(nome).iter().flatten().eq(&ditas(n));
             let peca = v.pecas.iter().find(|p| {
                 let p = limpo(p);
-                p == dita || p.rsplit('.').next() == Some(&dita)
+                let curto = p.rsplit('.').next().unwrap_or_default();
+                p == dita || curto == dita || igual_ao_dito(curto)
             });
-            let regiao = || v.regioes.iter().find(|r| limpo(r) == dita);
+            let regiao = || {
+                let l = &v.regioes;
+                l.iter().find(|r| limpo(r) == dita || igual_ao_dito(r))
+            };
             let no = peca.map(|p| No::Peca(p.clone()));
             if let Some(no) = no.or_else(|| regiao().map(|r| No::Regiao(r.clone()))) {
                 self.i = l[n - 1].1;
@@ -816,7 +822,8 @@ impl Leitor<'_> {
     fn nao_conheco(&self, dito: &str) -> String {
         let limpa = limpo(dito);
         let todos = self.v.nomes.iter().map(|n| n.0.as_str());
-        let todos = todos.chain(self.v.pecas.iter().map(String::as_str));
+        let guardadas = self.v.pecas.iter().chain(&self.v.regioes);
+        let todos = todos.chain(guardadas.map(String::as_str));
         let mut l: Vec<(usize, &str)> = todos
             .map(|n| {
                 let ultimo = limpo(n.rsplit(['>', '.']).next().unwrap_or(n));

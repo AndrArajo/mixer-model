@@ -12,13 +12,20 @@ use crate::{
 use motor::{
     Cena, Objeto,
     camadas::Config,
+    contrato::Uso,
+    cumprir::Cumprida,
     exame::Exame,
+    falta::{Item, com_as_medidas},
+    figura::Figura,
     guia::Guia,
+    linha::{Linha, Nomes, Pergunta},
     mapa::Mapa,
+    mostrar::Resposta,
     pedir::{Atendente, Atendido},
     plugin::Autorizacao,
     problemas::Lista,
     regiao::{Forma, Regiao, Regioes, gravar_regioes},
+    seguir::Seguida,
     sessao::Sessao,
     terreno::Terreno,
     trabalho::{Evento, MAPA, Trabalho, gravar_json},
@@ -51,7 +58,64 @@ impl Balcao {
         }
     }
 
+    /// O boneco de cubinhos, com os nomes dele.
+    pub fn do_boneco(nome: &str) -> Self {
+        let mapa = crate::boneco::boneco().mapa;
+        Self::com_mapa(Pasta::nova(nome), crate::boneco::cena(), &mapa)
+    }
+
+    /// Uma figura com nomes nas partes.
+    pub fn com_mapa(pasta: Pasta, cena: &Cena, mapa: &Mapa) -> Self {
+        let mut b = Self::com(pasta, cena, &Config::padrao(), &Regioes::new());
+        gravar_json(&b.s.trabalho.pasta.join(MAPA), mapa).unwrap();
+        b.guia = b.s.trabalho.guia().unwrap();
+        b
+    }
+
+    /// Responde a uma pergunta escrita.
+    pub fn mostrar(&mut self, linha: &str) -> Result<Resposta, String> {
+        let p = Pergunta::ler(linha)?;
+        let uso = Uso::novo(&self.config, "fdm")?;
+        let nomes = Nomes::novos(&uso, &self.s.trabalho.medidas()?);
+        self.balcao(false, |a, s| a.mostrar(s, &p, &nomes))
+    }
+
     fn atender(&mut self, pedido: Value, simular: bool) -> Result<Atendido, String> {
+        self.balcao(simular, |a, s| a.atender(s, &pedido))
+    }
+
+    /// Segue uma linha escrita.
+    pub fn seguir(&mut self, linha: &str) -> Result<Seguida, String> {
+        let l = Linha::ler(linha, &self.s.registro)?;
+        let uso = Uso::novo(&self.config, "fdm")?;
+        let nomes = Nomes::novos(&uso, &self.s.trabalho.medidas()?);
+        self.balcao(false, |a, s| a.seguir(s, &l, &nomes))
+    }
+
+    fn nomes(&self) -> Nomes {
+        let uso = Uso::novo(&self.config, "fdm").unwrap();
+        Nomes::novos(&uso, &self.s.trabalho.medidas().unwrap())
+    }
+
+    /// Mede a figura com um arquivo dela escrito aqui.
+    pub fn comparar(&mut self, texto: &str) -> Result<Vec<Item>, String> {
+        let f = Figura::ler(texto)?;
+        let nomes = com_as_medidas(&f, &self.nomes())?;
+        self.balcao(true, |a, s| a.comparar(s, &f, &nomes))
+    }
+
+    /// Faz o que falta para a figura ficar como este arquivo manda.
+    pub fn cumprir(&mut self, texto: &str) -> Result<Cumprida, String> {
+        let f = Figura::ler(texto)?;
+        let nomes = com_as_medidas(&f, &self.nomes())?;
+        self.balcao(false, |a, s| a.cumprir(s, &f, &nomes))
+    }
+
+    fn balcao<R>(
+        &mut self,
+        simular: bool,
+        faz: impl FnOnce(&Atendente, &mut Sessao) -> Result<R, String>,
+    ) -> Result<R, String> {
         let pasta = self.s.trabalho.pasta.clone();
         let exame = Exame {
             config: &self.config,
@@ -71,8 +135,11 @@ impl Balcao {
             medidor: &exame,
             antes: &antes,
             simular,
+            imagem: false,
+            ensaio: false,
+            finais: serde_json::Map::new(),
         };
-        a.atender(&mut self.s, &pedido)
+        faz(&a, &mut self.s)
     }
 
     pub fn pedir(&mut self, pedido: Value) -> Result<Atendido, String> {
@@ -141,6 +208,41 @@ fn separa_a_cabeca_com_pinos_e_confere_a_montagem() {
     assert_eq!(t.pedido["pedido"]["em"], "cabeca");
 }
 
+/// O corte é reto: um canto que ficou fora da área vai junto e é avisado. Metade da cabeça, não.
+#[test]
+fn o_corte_leva_um_canto_que_nao_e_da_area_mas_nao_a_metade() {
+    let caixa = |min, max| Regiao::nova(Forma::Caixa { min, max });
+    let regioes = Regioes::from([
+        (
+            "cabeca".to_owned(),
+            caixa([-11.0, -11.0, 16.0], [11.0, 11.0, 37.0]),
+        ),
+        (
+            "canto".to_owned(),
+            caixa([5.0, 5.0, 30.0], [11.0, 11.0, 37.0]),
+        ),
+        (
+            "fatia".to_owned(),
+            caixa([0.0, -11.0, 16.0], [11.0, 11.0, 37.0]),
+        ),
+    ]);
+    let c = Cena::de("Figura", pescocudo());
+    let mut b = Balcao::com(Pasta::nova("pedir-junto"), &c, &Config::padrao(), &regioes);
+    let p = |em: &str| json!({"pedido": "separar", "em": em, "nome": "topo", "encaixe": "nenhum"});
+    let l = b.negado(p("cabeca - fatia"), "iriam junto no corte reto");
+    consta(&l, "corte=curvo");
+    let a = b.certo(p("cabeca - canto"));
+    consta(&a.valores, "que não são da área vão junto");
+    let s = b.s.cena();
+    let topo = s.objetos[s.peca("topo").unwrap()].malha.medir();
+    // A cabeça inteira e os 4 mm de pescoço, com o canto.
+    assert!(
+        (topo.volume - (6400.0 + 784.0)).abs() < 1.0,
+        "{}",
+        topo.volume
+    );
+}
+
 #[test]
 fn separar_diz_o_que_nao_da_e_o_que_da() {
     let mut b = pescocudo_aberto("pedir-separar-nao");
@@ -179,6 +281,26 @@ fn separar_diz_o_que_nao_da_e_o_que_da() {
     ));
     consta(&a.valores, "folga entre as faces 0.2 mm");
     assert!((a.conjunto.unwrap().vao_mm.unwrap() - 0.2).abs() < 0.01);
+}
+
+#[test]
+fn separa_pelo_plano_que_se_escreve() {
+    let mut b = pescocudo_aberto("pedir-separar-plano");
+    let p = |mais: Value| {
+        let mut v = json!({"pedido": "separar", "em": "cabeca", "encaixe": "nenhum"});
+        v.as_object_mut()
+            .unwrap()
+            .extend(mais.as_object().unwrap().clone());
+        v
+    };
+    b.negado(p(json!({"direcao": [0, 0, 0]})), "não pode ser 0,0,0");
+    b.negado(p(json!({"ponto": [0, 0, 90]})), "o corte não passa por ela");
+    let a = b.certo(p(json!({"direcao": [0.2, 0, 1], "folga": 0})));
+    consta(&a.valores, "inclinado");
+    let c = b.s.cena();
+    let v: Vec<f64> = c.malhas().map(|m| m.medir().volume).collect();
+    let total = pescocudo().medir().volume;
+    assert!((v.iter().sum::<f64>() - total).abs() < 0.5, "{v:?} {total}");
 }
 
 #[test]
@@ -427,6 +549,6 @@ fn a_beira_inclinada_do_corte_so_avisa() {
     );
     consta(
         &a.passos[0].avisos,
-        "Figura.topo: na beira do corte sobrou parede fina: ",
+        "Figura.topo: na beira do corte, ficou fino demais para imprimir: ",
     );
 }

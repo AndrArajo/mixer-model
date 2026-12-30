@@ -31,11 +31,42 @@ pub struct Pedaco {
     pub arestas: Vec<[u32; 2]>,
 }
 
+/// A área que é um pedaço do espaço, e não da superfície: uma bola ou uma caixa.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Volume {
+    Bola(DVec3, f64),
+    Caixa(DVec3, DVec3),
+}
+
+impl Volume {
+    /// Quantos mm o ponto está para fora. Negativo por dentro.
+    pub fn fora(&self, p: DVec3) -> f64 {
+        match *self {
+            Self::Bola(c, r) => p.distance(c) - r,
+            Self::Caixa(a, b) => {
+                let d = (a - p).max(p - b);
+                d.max(DVec3::ZERO).length() + d.max_element().min(0.0)
+            }
+        }
+    }
+
+    /// Os cantos da caixa que pega tudo.
+    pub fn caixa(&self) -> (DVec3, DVec3) {
+        match *self {
+            Self::Bola(c, r) => (c - DVec3::splat(r), c + DVec3::splat(r)),
+            Self::Caixa(a, b) => (a, b),
+        }
+    }
+}
+
 /// A área em que a operação age. Sem área, é a figura inteira.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Onde {
     pecas: Option<BTreeMap<String, Pedaco>>,
     dita: bool,
+    volume: Option<Volume>,
+    /// As faces, por peça da cena, de outra área que a operação só olha.
+    modelo: Option<Vec<Faces>>,
 }
 
 /// O peso de cada vértice e as medidas da área, em coordenadas da cena.
@@ -144,7 +175,28 @@ impl Onde {
         Self {
             pecas: Some(pecas),
             dita,
+            volume: None,
+            modelo: None,
         }
+    }
+
+    /// A mesma área, dizendo que pedaço do espaço ela é.
+    pub fn com_volume(self, volume: Option<Volume>) -> Self {
+        Self { volume, ..self }
+    }
+
+    /// O pedaço do espaço, quando a área veio como bola ou caixa.
+    pub fn volume(&self) -> Option<Volume> {
+        self.volume
+    }
+
+    /// A mesma área, com a outra que serve de modelo.
+    pub fn com_modelo(self, modelo: Option<Vec<Faces>>) -> Self {
+        Self { modelo, ..self }
+    }
+
+    pub fn modelo(&self) -> Option<&[Faces]> {
+        self.modelo.as_deref()
     }
 
     pub fn e_tudo(&self) -> bool {

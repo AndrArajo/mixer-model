@@ -277,15 +277,16 @@ pub fn campo(args: &[&str]) -> Result<String, String> {
     ))
 }
 
-const USO_CUPOM: &str = "cupom SAIDA.3mf [--folgas 0.2,0.3,0.4] [--em-pe] [--perfil P]
+const USO_CUPOM: &str = "cupom SAIDA.3mf [--tipo T] [--folgas 0.2,0.3,0.4] [--em-pe] [--perfil P]
      [--de ARQUIVO --peca P --centro X,Y,Z --eixo X,Y,Z --lado MM]
    ou, só um pedaço das peças entre duas alturas:  cupom SAIDA --de ARQUIVO --z Z0,Z1
    ou, depois de imprimir:  cupom serviu TIPO FOLGA [--perfil P]
+                            cupom nao-serviu TIPO FOLGA [--perfil P]
                             cupom aguenta DIAMETRO";
 
 pub fn cupom(args: &[&str]) -> Result<String, String> {
     let com = [
-        "folgas", "perfil", "de", "peca", "centro", "eixo", "lado", "z",
+        "folgas", "perfil", "de", "peca", "centro", "eixo", "lado", "z", "tipo",
     ];
     let o = Opcoes::ler(args, &com, &["em-pe"])?;
     let numero = |t: &str| {
@@ -294,6 +295,7 @@ pub fn cupom(args: &[&str]) -> Result<String, String> {
     };
     match o.livres[..] {
         ["serviu", tipo, folga] => serviu(tipo, numero(folga)?, o.valor("perfil")),
+        ["nao-serviu", tipo, folga] => nao_serviu(tipo, numero(folga)?, o.valor("perfil")),
         ["aguenta", d] => {
             let v = json!({"formato": 1, "pino": {"em_pe_diametro_min_mm": numero(d)?}});
             let onde = config::guardar("encaixes", &v)?;
@@ -308,16 +310,47 @@ pub fn cupom(args: &[&str]) -> Result<String, String> {
 }
 
 /// A folga que serviu no papel de quem imprimiu passa a valer para aquele perfil.
-fn serviu(tipo: &str, folga: f64, perfil: Option<&str>) -> Result<String, String> {
+pub fn serviu(tipo: &str, folga: f64, perfil: Option<&str>) -> Result<String, String> {
     let c = config::ativa()?;
     c.encaixes()?.tipo(tipo)?;
     let perfil = perfil.map_or_else(|| c.perfil_padrao(), str::to_owned);
-    c.perfil(&perfil)?;
-    let v = json!({"formato": 1, "perfis": {&perfil: {"folgas": {tipo: folga}}}});
+    let mut ruins = c.perfil(&perfil)?.nao_serviram;
+    let mut dela = json!({"folgas": {tipo: folga}});
+    // A que serviu agora sai da lista das que não serviam.
+    if let Some(l) = ruins.get_mut(tipo) {
+        l.retain(|f| (f - folga).abs() > 1e-6);
+        dela["nao_serviram"] = json!({ tipo: l });
+    }
+    let v = json!({"formato": 1, "perfis": {&perfil: dela}});
     let onde = config::guardar("perfis", &v)?;
     Ok(format!(
         "encaixe {tipo} com o perfil {perfil} passa a ter folga de {folga} mm por lado; \
          anotado em {onde}"
+    ))
+}
+
+/// A folga que não serviu fica anotada naquele perfil: o cupom seguinte avisa.
+pub fn nao_serviu(tipo: &str, folga: f64, perfil: Option<&str>) -> Result<String, String> {
+    let c = config::ativa()?;
+    c.encaixes()?.tipo(tipo)?;
+    let perfil = perfil.map_or_else(|| c.perfil_padrao(), str::to_owned);
+    let dele = c.perfil(&perfil)?;
+    let mut l = dele.nao_serviram.get(tipo).cloned().unwrap_or_default();
+    if !l.iter().any(|f| (f - folga).abs() < 1e-6) {
+        l.push(folga);
+        l.sort_by(f64::total_cmp);
+    }
+    let v = json!({"formato": 1, "perfis": {&perfil: {"nao_serviram": {tipo: l}}}});
+    let onde = config::guardar("perfis", &v)?;
+    let vale = c.encaixes()?.folga(tipo, &dele)?;
+    let aviso = if (vale - folga).abs() < 1e-6 {
+        ". Ela ainda é a que vale: diga qual serve com `serviu`"
+    } else {
+        ""
+    };
+    Ok(format!(
+        "encaixe {tipo} com o perfil {perfil}: {folga} mm por lado não serviu; anotado em \
+         {onde}{aviso}"
     ))
 }
 
@@ -352,8 +385,11 @@ fn novo_cupom(o: &Opcoes, saida: &str) -> Result<String, String> {
         }
         None => None,
     };
+    // Sem dizer a peça, o macho é o pino da configuração, e serve para medir qualquer folga.
     let da_peca = o.valor("de").map(arquivo_de).transpose()?;
     let u = uso_de(da_peca.as_deref().unwrap_or_default(), o.valor("perfil"))?;
+    let tipo = o.valor("tipo").unwrap_or(&u.encaixes.pino.tipo);
+    u.encaixes.tipo(tipo)?;
     let figura = da_peca.map(|a| Figura::abrir(&a, None)).transpose()?;
     let (feito, legenda) = if o.tem("em-pe") {
         (cupom::em_pe(&u)?, "Ø")
@@ -380,13 +416,21 @@ fn novo_cupom(o: &Opcoes, saida: &str) -> Result<String, String> {
     let depois = if o.tem("em-pe") {
         "o mais fino que não quebrar na mão: mixer cupom aguenta DIAMETRO"
     } else {
-        &format!(
-            "a que servir: mixer cupom serviu {} FOLGA",
-            u.encaixes.pino.tipo
-        )
+        &format!("a que servir: mixer cupom serviu {tipo} FOLGA")
+    };
+    let ruins = u.perfil.nao_serviram.get(tipo).cloned().unwrap_or_default();
+    let ruins = feito
+        .folgas
+        .iter()
+        .filter(|f| ruins.iter().any(|r| (*r - **f).abs() < 1e-6));
+    let ruins: Vec<String> = ruins.map(ToString::to_string).collect();
+    let ruins = match &ruins[..] {
+        _ if o.tem("em-pe") => String::new(),
+        [] => String::new(),
+        l => format!("\naviso: {} já não serviu neste perfil", l.join(", ")),
     };
     Ok(format!(
-        "{saida}: {}\ndepois de imprimir, {depois}",
+        "{saida}: {}\ndepois de imprimir, {depois}{ruins}",
         l.join(" · ")
     ))
 }

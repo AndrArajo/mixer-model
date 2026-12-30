@@ -1,3 +1,6 @@
+//! Abrir a figura de um arquivo ou de uma pasta de versão, só com o que está visível, e guardar a
+//! análise dela até a figura mudar.
+
 use crate::{
     figura::{Figura, analise_de, arquivo_de_regioes, nao_existe, pasta_da_analise},
     testes::{

@@ -178,7 +178,7 @@ fn casca_do_avesso_nao_se_confunde_com_vazio() {
 }
 
 #[test]
-fn espessura_conhecida() {
+fn a_espessura_medida_e_a_da_placa_e_a_da_bola() {
     for t in [0.5, 1.2, 3.0] {
         let m = chapa_fina(t);
         // As quinas da caixa têm normal torta; o meio da placa é que vale.

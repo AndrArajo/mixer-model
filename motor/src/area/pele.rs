@@ -7,7 +7,7 @@ use glam::DVec3;
 use std::{
     borrow::Cow,
     cmp::Reverse,
-    collections::{BinaryHeap, HashMap},
+    collections::{BTreeMap, BinaryHeap, HashMap},
 };
 
 /// Um sim ou não por triângulo.
@@ -119,6 +119,27 @@ impl<'a> Pele<'a> {
     /// Se a face encosta num furo.
     pub fn na_borda(&self, face: u32) -> bool {
         self.arestas(face).any(crate::Aresta::e_borda)
+    }
+
+    /// Quantos contornos abertos passam por estas faces: um furo conta uma vez, seja qual for o
+    /// tamanho dele.
+    pub fn contornos(&self, faces: impl Iterator<Item = u32>) -> usize {
+        fn raiz(de: &mut BTreeMap<u32, u32>, mut v: u32) -> u32 {
+            // Encurta o caminho enquanto anda: um furo grande tem milhares de pontos.
+            while let Some(&p) = de.get(&v).filter(|p| **p != v) {
+                let q = de.get(&p).copied().unwrap_or(p);
+                de.insert(v, q);
+                v = q;
+            }
+            de.insert(v, v);
+            v
+        }
+        let mut de = BTreeMap::new();
+        for a in faces.flat_map(|f| self.arestas(f)).filter(|a| a.e_borda()) {
+            let [p, q] = a.vertices.map(|v| raiz(&mut de, v));
+            de.insert(p.max(q), p.min(q));
+        }
+        de.iter().filter(|(v, p)| v == p).count()
     }
 
     /// Se três ou mais faces dividem uma aresta desta.

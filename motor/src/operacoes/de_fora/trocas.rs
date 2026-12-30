@@ -169,6 +169,8 @@ operacao! {
     ["base plana", "achatar base", "fundo plano", "não para em pé", "aderência"],
     altera [Dado::Forma, Dado::Triangulos], exige [], ate 20.0;
 
+    const JA_DIZ_ONDE: bool = true;
+
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)
     }
@@ -289,6 +291,8 @@ operacao! {
         Ok(())
     }
 
+    const JA_DIZ_ONDE: bool = true;
+
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)
     }
@@ -356,6 +360,8 @@ operacao! {
     "troca só o fundo da base por um pronto e solda o aro, sem tocar no resto",
     ["trocar tampa", "fundo", "logo", "npz"],
     altera [Dado::Forma, Dado::Triangulos], exige [], ate 20.0;
+
+    const JA_DIZ_ONDE: bool = true;
 
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)
@@ -446,6 +452,8 @@ operacao! {
     "troca a malha inteira de uma peça lisa por outra pronta, e traz as avulsas do arquivo",
     ["trocar peça", "peça nova", "pinos soltos", "npz"],
     altera [Dado::Pecas, Dado::Forma, Dado::Triangulos], exige [], ate 500.0;
+
+    const JA_DIZ_ONDE: bool = true;
 
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)

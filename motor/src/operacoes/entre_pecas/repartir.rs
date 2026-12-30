@@ -65,6 +65,8 @@ operacao! {
     ["separar peças", "dividir por cor", "dividir por material", "multicor", "peças"],
     altera [Dado::Pecas, Dado::Forma, Dado::Triangulos], exige [], ate 500.0;
 
+    const JA_DIZ_ONDE: bool = true;
+
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)
     }
@@ -152,6 +154,8 @@ operacao! {
     "faz outra peça do que está acima de uma altura; as duas se encostam no corte",
     ["separar por altura", "acima de", "base separada", "cortar na altura"],
     altera [Dado::Pecas, Dado::Forma, Dado::Triangulos], exige [], ate 500.0;
+
+    const JA_DIZ_ONDE: bool = true;
 
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)
@@ -277,6 +281,8 @@ operacao! {
     ["transferir", "passar para outra peça", "calço", "mudar de peça"],
     altera [Dado::Pecas, Dado::Forma, Dado::Triangulos], exige [], ate 500.0;
 
+    const JA_DIZ_ONDE: bool = true;
+
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)
     }
@@ -353,6 +359,8 @@ operacao! {
         self.perfil = Some(uso.perfil.clone());
         Ok(())
     }
+
+    const JA_DIZ_ONDE: bool = true;
 
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)

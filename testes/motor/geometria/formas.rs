@@ -80,7 +80,7 @@ fn perto(a: f64, b: f64, folga: f64) {
 }
 
 #[test]
-fn cubo() {
+fn o_cubo_e_fechado_e_tem_a_medida_pedida() {
     let m = formas::cubo(10.0);
     fechada(&m, 1, 2);
     let d = m.medir();
@@ -89,7 +89,7 @@ fn cubo() {
 }
 
 #[test]
-fn esfera() {
+fn a_esfera_e_fechada_e_tem_o_volume_certo() {
     let m = formas::esfera([0.0, 0.0, 10.0], 10.0, 4);
     fechada(&m, 1, 2);
     assert_eq!(m.triangulos.len(), 20 * 256);
@@ -116,7 +116,7 @@ fn duas_esferas_se_cruzam() {
 }
 
 #[test]
-fn chapa_fina() {
+fn a_chapa_fina_tem_a_espessura_pedida() {
     let m = formas::chapa_fina(0.3);
     fechada(&m, 1, 2);
     let d = m.medir();
@@ -132,7 +132,7 @@ fn malha_furada_tem_tres_furos() {
 }
 
 #[test]
-fn casca_solta() {
+fn a_casca_solta_e_uma_segunda_parte() {
     let m = formas::casca_solta();
     fechada(&m, 2, 4);
     let sobra = m.medir().volume - 8000.0;

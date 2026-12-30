@@ -5,7 +5,14 @@ set -eu
 . testes/scripts/fases.sh
 
 # As provas com as figuras reais são compiladas uma vez só: ver o perfil `prova` no Cargo.toml.
-real() { cargo test -q --profile prova -p motor --locked --offline "$@"; }
+real() {
+  saida=$(mktemp)
+  if cargo test -q --profile prova -p motor --locked --offline "$@" >"$saida" 2>&1; then
+    cat "$saida"; rm -f "$saida"
+  else
+    cat "$saida"; explicar "$saida"; rm -f "$saida"; return 1
+  fi
+}
 
 # Um teste por processo, dois de cada vez, com todos os núcleos em cada um. São figuras
 # grandes: quem não cabe com outro em 4 GB, ou mede tempo, roda sozinho no fim.

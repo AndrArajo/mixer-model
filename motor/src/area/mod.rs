@@ -3,6 +3,7 @@
 pub mod amostras;
 pub mod busca;
 pub mod cor;
+pub mod esquecida;
 pub mod frase;
 pub(crate) mod grupo;
 pub mod guia;

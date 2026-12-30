@@ -32,6 +32,8 @@ meshopt = "0.7"
 spade = "2.15"
 faer = { version = "0.24", default-features = false, features = ["std", "sparse-linalg"] }
 lib3mf = { version = "0.1", default-features = false }
+# Só no `cli`: a linha que se edita no terminal, com setas e Tab.
+rustyline = { version = "19", default-features = false }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [workspace.lints.rust]

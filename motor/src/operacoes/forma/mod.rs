@@ -1,5 +1,6 @@
 //! Muda o lugar dos vértices ou repete a peça, sem refazer a malha.
 
+pub(super) mod copiar;
 pub(super) mod deformar;
 pub(super) mod escalar;
 pub(super) mod espelhar;

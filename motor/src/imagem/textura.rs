@@ -4,7 +4,7 @@ use crate::{Cena, ponto_no_triangulo};
 use glam::DVec3;
 use image::{ImageReader, Limits};
 use rayon::prelude::*;
-use std::io::Cursor;
+use std::{io::Cursor, ops::RangeInclusive};
 
 /// Imagem aberta, com cópias cada vez menores para olhar de longe sem chiado.
 pub(crate) struct Textura(Vec<Nivel>);
@@ -88,7 +88,7 @@ impl Nivel {
 }
 
 /// Largura, altura e pontos em RGB.
-fn decodificar(dados: &[u8]) -> Result<(usize, usize, Vec<[u8; 3]>), String> {
+pub(super) fn decodificar(dados: &[u8]) -> Result<(usize, usize, Vec<[u8; 3]>), String> {
     let mut leitor = ImageReader::new(Cursor::new(dados))
         .with_guessed_format()
         .map_err(|e| e.to_string())?;
@@ -105,9 +105,89 @@ fn decodificar(dados: &[u8]) -> Result<(usize, usize, Vec<[u8; 3]>), String> {
     Ok((largura, altura, pontos))
 }
 
+/// A imagem dividida em quadrados, para pular de uma vez os que não interessam: um triângulo
+/// comprido na textura passa por milhões de pontos, e quase nenhum importa.
+pub(super) struct Quadros {
+    lado: [usize; 2],
+    marcado: Vec<bool>,
+}
+
+/// Um trecho de pontos dentro de um quadrado só: de onde até onde, e qual quadrado.
+type Trecho = (i64, i64, usize);
+
+impl Quadros {
+    const LADO: usize = 32;
+
+    pub fn novo(lado: [usize; 2]) -> Self {
+        let [l, a] = lado.map(|n| n.div_ceil(Self::LADO));
+        Self {
+            lado,
+            marcado: vec![false; l * a],
+        }
+    }
+
+    fn qual(&self, x: usize, y: usize) -> usize {
+        y * self.lado[0].div_ceil(Self::LADO) + x
+    }
+
+    pub fn marcar(&mut self, x: usize, y: usize) {
+        let i = self.qual(x / Self::LADO, y / Self::LADO);
+        self.marcado[i] = true;
+    }
+
+    /// Marca todos por onde o retângulo passa.
+    pub fn marcar_todos(&mut self, [x, y]: [RangeInclusive<i64>; 2]) {
+        for (_, _, j) in self.trechos(&y, 1) {
+            for (_, _, i) in self.trechos(&x, 0) {
+                let q = self.qual(i, j);
+                self.marcado[q] = true;
+            }
+        }
+    }
+
+    /// A faixa, que pode dar a volta na imagem, cortada nas beiras dos quadrados.
+    fn trechos(&self, faixa: &RangeInclusive<i64>, eixo: usize) -> Vec<Trecho> {
+        let n = self.lado[eixo];
+        let (mut de, ate) = (*faixa.start(), *faixa.end());
+        let mut l = Vec::new();
+        while de <= ate {
+            let aqui = de.rem_euclid(n as i64) as usize;
+            let q = aqui / Self::LADO;
+            let sobra = ((q + 1) * Self::LADO).min(n) - aqui;
+            let fim = ate.min(de + sobra as i64 - 1);
+            l.push((de, fim, q));
+            de = fim + 1;
+        }
+        l
+    }
+
+    /// Se algum ponto do retângulo, nos quadrados marcados, serve. `serve` recebe o ponto, que
+    /// pode estar fora da imagem, e o lugar dele nela.
+    pub fn algum(
+        &self,
+        [x, y]: [RangeInclusive<i64>; 2],
+        mut serve: impl FnMut([i64; 2], usize) -> bool,
+    ) -> bool {
+        let em = |c: i64, n: usize| c.rem_euclid(n as i64) as usize;
+        let (xs, ys) = (self.trechos(&x, 0), self.trechos(&y, 1));
+        for &(y0, y1, j) in &ys {
+            for &(x0, x1, _) in xs.iter().filter(|t| self.marcado[self.qual(t.2, j)]) {
+                for y in y0..=y1 {
+                    let linha = em(y, self.lado[1]) * self.lado[0];
+                    if (x0..=x1).any(|x| serve([x, y], linha + em(x, self.lado[0]))) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+}
+
 /// Onde uma imagem ficou diferente da outra.
 pub(crate) struct Retoque {
     lado: [usize; 2],
+    quadros: Quadros,
     /// Vazio quando as imagens têm tamanhos diferentes: vale como tudo mudado.
     mudou: Vec<bool>,
 }
@@ -117,14 +197,19 @@ impl Retoque {
         // Regravar a imagem mexe até 2 em 255, e isso não se vê.
         const NADA: u8 = 2;
         let (a, b) = (decodificar(antes)?, decodificar(depois)?);
-        let mudou = if (a.0, a.1) == (b.0, b.1) {
+        let mudou: Vec<bool> = if (a.0, a.1) == (b.0, b.1) {
             let outra = |(p, q): (&[u8; 3], &[u8; 3])| (0..3).any(|i| p[i].abs_diff(q[i]) > NADA);
             a.2.par_iter().zip(&b.2).map(outra).collect()
         } else {
             vec![]
         };
+        let mut quadros = Quadros::novo([b.0, b.1]);
+        for (i, _) in mudou.iter().enumerate().filter(|x| *x.1) {
+            quadros.marcar(i % b.0, i / b.0);
+        }
         Ok(Self {
             lado: [b.0, b.1],
+            quadros,
             mudou,
         })
     }
@@ -142,14 +227,10 @@ impl Retoque {
             let de = (min[i] - 1.0).floor() as i64;
             de..=(max[i] + 1.0).ceil().min(de as f64 + self.lado[i] as f64) as i64
         };
-        faixa(1).any(|y| {
-            faixa(0).any(|x| {
-                let em = |c: i64, n: usize| c.rem_euclid(n as i64) as usize;
-                let i = em(y, self.lado[1]) * self.lado[0] + em(x, self.lado[0]);
-                let p = DVec3::new(x as f64 + 0.5, y as f64 + 0.5, 0.0);
-                // A cor mistura os pontos vizinhos, por isso a folga de um.
-                self.mudou[i] && ponto_no_triangulo(p, t).distance(p) <= 1.0
-            })
+        self.quadros.algum([faixa(0), faixa(1)], |[x, y], i| {
+            let p = DVec3::new(x as f64 + 0.5, y as f64 + 0.5, 0.0);
+            // A cor mistura os pontos vizinhos, por isso a folga de um.
+            self.mudou[i] && ponto_no_triangulo(p, t).distance(p) <= 1.0
         })
     }
 }

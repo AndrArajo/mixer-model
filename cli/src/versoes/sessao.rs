@@ -3,11 +3,12 @@
 
 use crate::{
     figura::Figura,
+    linha,
+    olhar::lado,
     opcoes::Opcoes,
     pedir,
     plugin::autorizacao,
     trabalho::{abrir, alturas, avisar, curto, json_de, mudou, resposta, uso},
-    ver,
 };
 use motor::{Cena, plano::Plano, sessao::Sessao, trabalho::gravar_json};
 use serde_json::{Value, json};
@@ -37,10 +38,14 @@ fn trocar(plano: &Value, caminho: &str, novo: &str) -> Result<Value, String> {
 
 pub fn ensaiar(args: &[&str]) -> Result<String, String> {
     const CABEM: usize = 6;
-    let o = Opcoes::ler(args, &["variar", "mais", "imagem", "autorizar"], &[])?;
+    let o = Opcoes::ler(
+        args,
+        &["variar", "mais", "imagem", "autorizar"],
+        &["sem-sombra"],
+    )?;
     let &[alvo, plano] = &o.livres[..] else {
         return uso(
-            "ensaiar NOME PLANO.json [--variar op.campo=v1,v2]... [--mais P2.json,P3.json] [--imagem ARQ.png] [--autorizar fora,dinheiro]",
+            "ensaiar NOME PLANO.json [--variar op.campo=v1,v2]... [--mais P2.json,P3.json] [--imagem ARQ.png] [--sem-sombra] [--autorizar fora,dinheiro]",
         );
     };
     let mut opcoes = vec![(String::new(), json_de(plano)?)];
@@ -95,7 +100,11 @@ pub fn ensaiar(args: &[&str]) -> Result<String, String> {
         l.push(format!("{letra} {nome}: {fim}"));
     }
     if let Some(destino) = o.valor("imagem") {
-        ver::lado_a_lado(cenas, Path::new(destino))?;
+        let j = lado::Jeito {
+            sem_sombra: o.tem("sem-sombra"),
+            ajudar: false,
+        };
+        lado::lado_a_lado(cenas, Path::new(destino), j)?;
         l.push(format!("imagem {destino}"));
     }
     let atual = &s.trabalho.estado.atual;
@@ -108,6 +117,8 @@ pub fn ensaiar(args: &[&str]) -> Result<String, String> {
 
 const AJUDA_DA_SESSAO: &str = "\
 pedir VERBO \"ÁREA\" campo=valor [--simular]
+linha em \"ÁREA\" onde CONDIÇÃO: AÇÃO campo=valor; AÇÃO
+linha mostrar COLUNAS de LISTA onde CONDIÇÃO
 corrigir PLANO.json|JSON   aplica e confere     desfazer · refazer
 gravar [rótulo]            cria a versão        onde · info · sair";
 
@@ -155,6 +166,7 @@ pub fn sessao(args: &[&str], entrada: impl BufRead, mut saida: impl Write) -> Re
                 let l = pedir::palavras(resto);
                 pedir::na_sessao(&mut s, &l.iter().map(String::as_str).collect::<Vec<_>>())
             }
+            "linha" => linha::na_sessao(&mut s, resto),
             "desfazer" => s.desfazer(),
             "refazer" => s.refazer(),
             "gravar" => s.gravar(Some(resto).filter(|r| !r.is_empty())),
@@ -168,7 +180,7 @@ pub fn sessao(args: &[&str], entrada: impl BufRead, mut saida: impl Write) -> Re
     Ok(())
 }
 
-fn info(cena: &Cena) -> String {
+pub(crate) fn info(cena: &Cena) -> String {
     let f = Figura {
         arquivo: String::new(),
         cena: cena.clone().no_lugar(),

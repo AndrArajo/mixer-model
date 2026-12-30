@@ -1,10 +1,13 @@
 //! Os pedidos simples, o nível de cima: "engrossar o indicador até 1,6 mm". Cada um tem um
 //! esquema, como as operações, e vira um plano delas. O que faltar vem do perfil e é dito na
-//! resposta. Os do motor estão em `simples.rs`.
+//! resposta. Os do motor estão em `simples.rs`, `parecidos.rs` e `de_pecas.rs`.
 
 pub use super::simples::{
     Alisar, Consertar, Em, Encaixar, Engrossar, Mover, Prende, Preparo, Reto, Separar, Unir,
 };
+
+pub use super::de_pecas::{Deitar, Ligar, Passar};
+pub use super::parecidos::{Aumentar, Como, Igualar, IrPara};
 
 use super::contrato::Uso;
 use crate::{Cena, consertar::Quais, esquema, guia::Guia, plugin::Plugin};
@@ -12,6 +15,7 @@ use glam::DVec3;
 use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
+use std::path::PathBuf;
 
 /// O campo que escolhe outro jeito de fazer o pedido.
 pub const COM: &str = "com";
@@ -57,7 +61,7 @@ impl Verbo {
 
 /// `1,6`, `1.6mm` e `1.6 mm` são 1,6. Unidade diferente da do campo é recusada: ninguém
 /// adivinha se 2 cm era mesmo 2 cm.
-fn arrumar(campo: &str, t: &str, e: &Value) -> Result<Value, String> {
+pub(super) fn arrumar(campo: &str, t: &str, e: &Value) -> Result<Value, String> {
     let quer = |t: &str| match &e["type"] {
         Value::String(x) => x == t,
         Value::Array(l) => l.iter().any(|x| x == t),
@@ -128,6 +132,8 @@ pub struct Mesa<'a> {
     pub posta: &'a Cena,
     pub guia: &'a Guia,
     pub uso: &'a Uso,
+    /// O arquivo de uma versão do trabalho.
+    pub versao: &'a dyn Fn(&str) -> Result<PathBuf, String>,
 }
 
 /// As duas peças de um encaixe que o pedido fez, para conferir a montagem.
@@ -247,5 +253,12 @@ pub(super) fn da_casa() -> Vec<(Verbo, Preparar)> {
         verbo::<Mover>(),
         verbo::<Encaixar>(),
         verbo::<Preparo>(),
+        verbo::<Igualar>(),
+        verbo::<Aumentar>(),
+        verbo::<IrPara>(),
+        verbo::<Como>(),
+        verbo::<Passar>(),
+        verbo::<Ligar>(),
+        verbo::<Deitar>(),
     ]
 }

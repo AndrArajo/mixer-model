@@ -34,7 +34,8 @@ uso: mixer render ARQUIVO SAIDA.png [opções]
   --arame   --corte x|y|z=MM (some o lado maior; -x=MM some o menor)   --peca NOME,NOME
   --referencia IMAGEM [--referencia-altura MM] [--referencia-desvio X,Y]
   --mapas PASTA (profundidade, normal, máscara, área, curvatura e câmera)   --areas NOME,NOME
-  --lado PONTOS   --colunas N   --perfil NOME   --escala MM   --regioes ARQUIVO";
+  --lado PONTOS   --colunas N   --perfil NOME   --escala MM   --regioes ARQUIVO
+  --sem-sombra   (some a sombra de uma parte na outra)";
 
 pub fn render(args: &[&str]) -> Result<String, String> {
     let o = Opcoes::ler(
@@ -60,7 +61,7 @@ pub fn render(args: &[&str]) -> Result<String, String> {
             "escala",
             "regioes",
         ],
-        &["arame", "sem-grade"],
+        &["arame", "sem-grade", "sem-sombra"],
     )?;
     let (arquivo, saida) = match o.livres[..] {
         [a, s] => (a, Some(s)),
@@ -94,6 +95,7 @@ pub fn render(args: &[&str]) -> Result<String, String> {
             corte: o.valor("corte").map(corte).transpose()?,
             referencia: referencia(&o)?,
             grade: !o.tem("sem-grade"),
+            sem_sombra: o.tem("sem-sombra"),
         };
         let colunas = o.numero("colunas")?.unwrap_or(3);
         if colunas == 0 {
@@ -159,7 +161,7 @@ pub fn cameras(o: &Opcoes, f: &Figura) -> Result<Vec<Camera>, String> {
 }
 
 /// Todas as vistas saem do mesmo tamanho e na mesma escala.
-fn enquadrar(
+pub(super) fn enquadrar(
     l: &mut [Camera],
     cena: &Cena,
     close: Option<(DVec3, f64)>,
@@ -262,7 +264,7 @@ fn pintura(
     })
 }
 
-fn so_forma(m: Malha) -> Malha {
+pub(super) fn so_forma(m: Malha) -> Malha {
     Malha {
         posicoes: m.posicoes,
         triangulos: m.triangulos,
@@ -295,41 +297,6 @@ pub fn painel_de_problemas(
         ..Pedido::default()
     };
     painel(f, &l, &pedido, &legenda_de_problemas(perfil), 4, false)?.gravar(destino)
-}
-
-/// Uma linha por figura, todas com as mesmas câmeras, para comparar no olho.
-pub fn lado_a_lado(cenas: Vec<(String, Cena)>, destino: &Path) -> Result<(), String> {
-    const VISTAS: [&str; 3] = ["frente", "tq_esq", "costas"];
-    let mut cameras = Vec::new();
-    for v in VISTAS {
-        cameras.push(Camera::da_vista(v, DVec3::ZERO)?);
-    }
-    let postas = cenas.into_iter().map(|(n, c)| (n, c.no_lugar()));
-    let postas: Vec<(String, Cena)> = postas.collect();
-    // A câmera precisa caber todas: uma delas pode ser maior que a primeira.
-    let todas = postas.iter().flat_map(|c| c.1.malhas());
-    let todas: Vec<Malha> = todas.map(|m| so_forma(m.clone())).collect();
-    enquadrar(
-        &mut cameras,
-        &Cena::de("todas", juntar(&todas)),
-        None,
-        None,
-        500,
-    );
-    drop(todas);
-    let mut l = Vec::new();
-    for (nome, cena) in postas {
-        let pedido = Pedido::default();
-        let d = Desenhista::novo(&cena, &pedido)?;
-        for c in &cameras {
-            let mut t = d.desenhar(c, &pedido, "")?;
-            // Sem arquivo por trás, o comando `ponto` não teria o que abrir.
-            t.janelas.clear();
-            rotulo(&mut t, &format!("{nome} · {}", c.titulo()));
-            l.push(t);
-        }
-    }
-    juntar_imagens(&l, VISTAS.len())?.gravar(destino)
 }
 
 fn corte(texto: &str) -> Result<Corte, String> {
@@ -385,7 +352,7 @@ fn painel(
     Ok(com_legenda(t, legenda))
 }
 
-fn rotulo(t: &mut Tela, texto: &str) {
+pub(super) fn rotulo(t: &mut Tela, texto: &str) {
     let tamanho = if t.largura >= 500 { 2 } else { 1 };
     t.retangulo(
         0,

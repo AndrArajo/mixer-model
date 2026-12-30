@@ -2,9 +2,11 @@
 
 pub mod alisamento;
 pub(crate) mod arvore;
+pub mod boneco;
 pub mod campo;
 pub(crate) mod cena;
 pub mod cruzar;
+pub mod espelho;
 pub mod formas;
 pub(crate) mod grade;
 pub mod lascas;

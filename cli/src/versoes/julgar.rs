@@ -6,10 +6,10 @@ use crate::{
     diario::anotar_no_diario,
     figura::analise_com,
     medir::poucos,
+    olhar::lado,
     opcoes::Opcoes,
     saida::Falha,
     trabalho::{abrir, json_de, mudou, olhar, separar, uso, zona},
-    ver,
 };
 use motor::{
     Cena, arquivos,
@@ -86,7 +86,7 @@ pub fn comparar(args: &[&str]) -> Result<String, String> {
     let o = Opcoes::ler(
         args,
         &["zona", "regiao", "area", "imagem", "perfil"],
-        &["detalhe"],
+        &["detalhe", "sem-sombra"],
     )?;
     let perfil = o.valor("perfil");
     let (antes, depois, z, guia, perfil) = match o.livres[..] {
@@ -107,7 +107,9 @@ pub fn comparar(args: &[&str]) -> Result<String, String> {
             (figura(a)?, figura(b)?, zona(&o)?, guia, perfil)
         }
         _ => {
-            return uso("comparar NOME/vNN | A B [--zona JSON] [--imagem ARQ.png] [--detalhe]");
+            return uso(
+                "comparar NOME/vNN | A B [--zona JSON] [--imagem ARQ.png] [--sem-sombra] [--detalhe]",
+            );
         }
     };
     let c = contra(
@@ -120,7 +122,11 @@ pub fn comparar(args: &[&str]) -> Result<String, String> {
     let mut s = julgamento(&c);
     if let Some(destino) = o.valor("imagem") {
         let l = vec![("antes".into(), antes), ("depois".into(), depois)];
-        ver::lado_a_lado(l, Path::new(destino))?;
+        let j = lado::Jeito {
+            sem_sombra: o.tem("sem-sombra"),
+            ajudar: false,
+        };
+        lado::lado_a_lado(l, Path::new(destino), j)?;
         s = format!("{s}\nimagem {destino}");
     }
     if o.tem("detalhe") {

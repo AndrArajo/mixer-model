@@ -29,6 +29,8 @@ pub fn registrar(r: &mut Registro) {
     r.registrar::<super::mover::Transformar>();
     r.registrar::<super::espelhar::Espelhar>();
     r.registrar::<super::espelhar::EspelharRegiao>();
+    r.registrar::<super::copiar::CopiarSuperficie>();
+    r.registrar::<super::copiar::CopiarCor>();
     r.registrar::<super::pecas::Duplicar>();
     r.registrar::<super::pecas::Juntar>();
     r.registrar::<super::pecas::Separar>();

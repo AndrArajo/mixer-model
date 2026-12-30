@@ -3,7 +3,7 @@
 use crate::{
     Arvore, Cena, Malha,
     area::{
-        onde::{Onde, Pedaco},
+        onde::{Onde, Pedaco, Volume},
         pele::Pele,
     },
     grade::Grade,
@@ -162,6 +162,8 @@ pub struct Alcance {
     pecas: Option<BTreeMap<String, Pedaco>>,
     /// Quantos mm o próprio pedido leva a superfície da área para longe.
     folga: f64,
+    /// A bola ou a caixa do pedido, sem a margem.
+    volume: Option<Volume>,
 }
 
 impl Alcance {
@@ -187,6 +189,7 @@ impl Alcance {
             peca: None,
             pecas: None,
             folga: 0.0,
+            volume: None,
         }
     }
 
@@ -259,11 +262,17 @@ impl Alcance {
             };
             (o.nome.clone(), p)
         });
+        let volume = match &area.forma {
+            Forma::Esfera { centro, raio } => Some(Volume::Bola(DVec3::from(*centro), *raio)),
+            Forma::Caixa { min, max } => Some(Volume::Caixa(DVec3::from(*min), DVec3::from(*max))),
+            _ => None,
+        };
         Ok(Self {
             contorno,
             peca: area.peca.clone(),
             pecas: Some(pecas.collect()),
             folga: 0.0,
+            volume,
         })
     }
 
@@ -280,7 +289,7 @@ impl Alcance {
     pub fn onde(&self, dita: bool) -> Onde {
         match &self.pecas {
             None => Onde::tudo(),
-            Some(l) => Onde::nova(l.clone(), dita),
+            Some(l) => Onde::nova(l.clone(), dita).com_volume(self.volume),
         }
     }
 

@@ -374,3 +374,150 @@ fn o_remendo_comprido_e_o_torto_fecham() {
     let d = fazer(&furada, "preencher_buracos", &p).unwrap();
     assert_eq!(abertos(&d.objetos[0].malha), 0);
 }
+
+/// O consertador de furo comum, do começo ao fim.
+fn tampar(c: &Cena, p: serde_json::Value) -> Malha {
+    let mut d = fazer(c, "preencher_buracos", &p).unwrap();
+    d.objetos.remove(0).malha
+}
+
+/// O cubo de lado 10 em quadradinhos de 1,25 mm, sem as faces que `sai` escolhe.
+fn cubo_sem(sai: impl Fn(glam::DVec3) -> bool) -> Cena {
+    let c = fazer(&de(cubo()), "subdividir", &json!({"vezes": 3})).unwrap();
+    let l = faces(&c, sai);
+    fazer_em(&c, "apagar", &json!({}), &l).unwrap()
+}
+
+#[test]
+fn o_furo_plano_fecha_reto_e_do_tamanho_da_malha() {
+    let c = cubo_sem(|p| p.z > 9.99 && p.x.abs() < 2.5 && p.y.abs() < 2.5);
+    assert_eq!(abertos(&c.objetos[0].malha), 16);
+    for suavizar in [0, 1, 10] {
+        let m = tampar(
+            &c,
+            json!({"max_perimetro_mm": 20.1, "suavizar_iter": suavizar}),
+        );
+        assert_eq!((abertos(&m), ruins(&m)), (0, 0));
+        assert!((m.medir().volume - 1000.0).abs() < 1e-3);
+        assert!((m.medir().area - 600.0).abs() < 1e-3);
+        // Reta, a tampa só liga a borda; alisada, ganha pontos do tamanho dos de em volta.
+        let pontos = m.posicoes.len() - c.objetos[0].malha.posicoes.len();
+        assert_eq!(pontos > 0, suavizar > 0, "{suavizar}: {pontos}");
+    }
+    // O contorno tem 20 mm: com menos do que isso ele fica.
+    recusas(
+        &c,
+        &[(
+            "preencher_buracos",
+            json!({"max_perimetro_mm": 19.9}),
+            "não há furo com até 19.9 mm de contorno na área; maiores, há 1",
+        )],
+    );
+}
+
+#[test]
+fn so_fecha_o_furo_da_area() {
+    let c = cubo_sem(|p| p.z.abs() > 0.01 && p.z < 9.99 && p.x > 4.99 && p.y.abs() < 1.25);
+    let c = {
+        let l = faces(&c, |p| {
+            p.x < -4.99 && p.y.abs() < 1.25 && p.z > 2.5 && p.z < 5.0
+        });
+        fazer_em(&c, "apagar", &json!({}), &l).unwrap()
+    };
+    let todos = abertos(&c.objetos[0].malha);
+    let lado = vertices(&c, |p| p.x < 0.0);
+    let p = json!({"max_perimetro_mm": 100});
+    let d = fazer_em(&c, "preencher_buracos", &p, &lado).unwrap();
+    assert_eq!(abertos(&d.objetos[0].malha), todos - 8);
+    let meio = vertices(&c, |p| p.z > 9.0 && p.x.abs() < 2.0);
+    recusou(
+        fazer_em(&c, "preencher_buracos", &p, &meio),
+        "maiores, há 0",
+    );
+}
+
+#[test]
+fn a_tampa_segue_o_canto() {
+    // O canto do cubo sumiu: a borda não cabe num plano, e a tampa passa por dentro dele.
+    let perto = |p: glam::DVec3| p.distance(glam::DVec3::new(5.0, 5.0, 10.0)) < 3.0;
+    let c = cubo_sem(perto);
+    for suavizar in [0, 3] {
+        let p = json!({"max_perimetro_mm": 60, "suavizar_iter": suavizar});
+        let m = tampar(&c, p);
+        assert_eq!((abertos(&m), ruins(&m)), (0, 0));
+        let v = m.medir().volume;
+        assert!((960.0..1000.0).contains(&v), "{v}");
+    }
+}
+
+#[test]
+fn a_tampa_nao_repete_aresta_que_ja_existe() {
+    // Um tetraedro alto preso por fora na diagonal do furo: a tampa quadrada passaria
+    // pela mesma aresta, que ficaria com quatro faces.
+    let m = Malha {
+        posicoes: vec![
+            [0.0, 0.0, 0.0],
+            [4.0, 0.0, 0.0],
+            [4.0, 4.0, 0.0],
+            [0.0, 4.0, 0.0],
+            [2.0, 2.0, -4.0],
+            [2.0, 2.0, 5.0],
+            [2.0, 3.0, 6.0],
+        ],
+        triangulos: vec![
+            [1, 0, 4],
+            [2, 1, 4],
+            [3, 2, 4],
+            [0, 3, 4],
+            [0, 2, 5],
+            [2, 0, 6],
+            [0, 5, 6],
+            [5, 2, 6],
+        ],
+        ..Malha::default()
+    };
+    let outra = Malha {
+        triangulos: m
+            .triangulos
+            .iter()
+            .map(|t| t.map(|v| [1, 2, 3, 0, 4, 5, 6][v as usize]))
+            .collect(),
+        ..m.clone()
+    };
+    // Uma das duas diagonais é a que a tampa escolhe: nas duas ela sai limpa.
+    for m in [m, outra] {
+        let m = tampar(&de(m), json!({"max_perimetro_mm": 20, "suavizar_iter": 0}));
+        assert_eq!((abertos(&m), ruins(&m)), (0, 0));
+    }
+}
+
+#[test]
+fn a_borda_que_se_cruza_fecha_em_leque() {
+    // Uma faixa em pé que segue um oito, com um laço maior do que o outro: vista de cima,
+    // cada borda passa por cima dela mesma, e nenhuma tampa reta serve.
+    const N: u32 = 24;
+    let borda = |desce: f32| {
+        (0..N).map(move |k| {
+            let t = (k as f32 + 0.5) * std::f32::consts::TAU / N as f32;
+            let x = t.sin() * if t.sin() > 0.0 { 10.0 } else { 6.0 };
+            [x, 5.0 * (2.0 * t).sin(), 2.0 * t.cos() - desce]
+        })
+    };
+    let faixa = Malha {
+        posicoes: borda(0.0).chain(borda(1.0)).collect(),
+        triangulos: (0..N)
+            .flat_map(|a| {
+                let b = (a + 1) % N;
+                [[a, b, a + N], [b, b + N, a + N]]
+            })
+            .collect(),
+        ..Malha::default()
+    };
+    let c = de(faixa);
+    assert_eq!(abertos(&c.objetos[0].malha), 2 * N as usize);
+    let m = tampar(&c, json!({"max_perimetro_mm": 200, "suavizar_iter": 0}));
+    assert_eq!((abertos(&m), ruins(&m)), (0, 0));
+    // Um ponto novo no meio de cada borda, e um triângulo para cada lado dela.
+    assert_eq!(m.posicoes.len(), 2 * N as usize + 2);
+    assert_eq!(m.triangulos.len(), 4 * N as usize);
+}

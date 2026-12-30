@@ -3,6 +3,7 @@
 # percorrem. Reprova se o total ou algum arquivo ficar abaixo do mínimo.
 # Uso: ./dev cobertura (tabela e linhas que faltam) ou ./dev teste (só o total).
 set -eu
+. testes/scripts/fases.sh
 MINIMO=90
 saida=$(mktemp)
 
@@ -14,7 +15,7 @@ cargo llvm-cov test --offline --locked --workspace \
   --bins --test unidade --test comando --no-fail-fast \
   --ignore-filename-regex testes/ --show-missing-lines \
   --fail-under-lines "$MINIMO" --fail-under-file-lines "$MINIMO" >"$saida" 2>&1 \
-  || { cat "$saida"; echo "reprovado: teste com erro ou arquivo abaixo de $MINIMO% das linhas"; exit 1; }
+  || { cat "$saida"; explicar "$saida"; echo "reprovado: teste com erro ou arquivo abaixo de $MINIMO% das linhas"; exit 1; }
 
 if [ "${1:-}" = tabela ]; then
   awk '/^[^ ]+\.rs .*%/ {printf "%-32s %7s\n", $1, $10}' "$saida"

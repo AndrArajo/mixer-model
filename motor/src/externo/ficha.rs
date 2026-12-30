@@ -326,6 +326,7 @@ impl Plugin {
             altera: f.devolve.clone(),
             exige: f.exige.clone(),
             mudanca_max_mm: f.mudanca_max_mm,
+            ja_diz_onde: false,
             parametros: f.parametros.clone(),
         }
     }

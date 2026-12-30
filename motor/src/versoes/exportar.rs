@@ -7,7 +7,9 @@ use crate::{
     camada::{apoio_errado, deitar},
     camadas::Config,
     medida::sem_confirmar,
+    plano::Plano,
     plugin::{Autorizacao, Plugin},
+    sessao::Sessao,
     trabalho::{Evento, Trabalho},
 };
 use serde_json::json;
@@ -32,6 +34,8 @@ pub struct Entrega<'a> {
     pub cuidados: &'a [String],
     /// Cada peça por si, na mesa, mesmo que nenhuma tenha o lado dela guardado.
     pub separadas: bool,
+    /// Quantos triângulos cabem na entrega: passando, sai uma cópia mais leve.
+    pub ate: Option<usize>,
 }
 
 /// Grava a versão em `saida/` com a configuração do trabalho. Ver [`entregar`].
@@ -53,6 +57,7 @@ pub fn exportar(
         autorizado: Autorizacao::default(),
         cuidados: &[],
         separadas: false,
+        ate: None,
     };
     entregar(t, &e)
 }
@@ -94,6 +99,10 @@ pub fn entregar(t: &mut Trabalho, e: &Entrega) -> Result<Vec<PathBuf>, String> {
     if cena.objetos.is_empty() {
         return Err("nenhuma peça visível para exportar".into());
     }
+    let cena = match e.ate {
+        Some(ate) if cena.triangulos() > ate => leve(t, &cena, ate)?,
+        _ => cena,
+    };
     // O fatiador abre cada peça como um objeto: o limite é de cada uma.
     let grande = |o: &&crate::Objeto| o.malha.triangulos.len() > perfil.triangulos_max;
     if let Some(o) = cena.objetos.iter().find(grande) {
@@ -150,6 +159,23 @@ pub fn entregar(t: &mut Trabalho, e: &Entrega) -> Result<Vec<PathBuf>, String> {
         config,
     })?;
     Ok(feitos)
+}
+
+/// A mesma figura com menos triângulos. Passa pela conferência de qualquer pedido, e a versão
+/// não muda.
+fn leve(t: &Trabalho, cena: &Cena, ate: usize) -> Result<Cena, String> {
+    let plano = Plano::ler(&json!({
+        "zona": "tudo",
+        "operacoes": [{"op": "decimar", "razao": ate as f64 / cena.triangulos() as f64}],
+    }))?;
+    let r = Sessao::provar(t, cena, &plano)?;
+    let motivos = r.motivos.join("; ");
+    r.cena.ok_or_else(|| {
+        format!(
+            "{RECUSA}: a cópia de {ate} triângulos não passou na conferência: {motivos}. \
+             Peça mais triângulos"
+        )
+    })
 }
 
 fn um_arquivo(

@@ -390,95 +390,132 @@ Pedido do André. Só muda de lugar e divide: nada muda no que o motor faz. Come
 
 Uma linha diz onde e o quê: `em "braço direito": decimar 50%`. Serve para gente, para o Claude e para a tela. Por baixo é o mesmo plano em JSON: um vira o outro sem perda. Não é linguagem de programação: sem laço nem condição. Quem precisar disso usa um script que gera o plano.
 
-- [ ] 8.69 **Primeiro de todos.** Área em palavras numa figura que teve peças removidas responde "a superfície mudou demais desde que ganhou nome" (visto na arrumação das pastas, 29/12/2026). Reproduzir, virar teste que falha e corrigir: a linguagem depende disso.
-- [ ] 8.70 Teste próprio para o conserto de furo comum, hoje pouco testado (o trecho sozinho ficava com 87% das linhas).
-- [ ] 8.19 Mexer: `em ÁREA onde CONDIÇÃO: VERBO valores`, como `em partes onde parede < 0.8: engrossar ate=1.2`. Aceita vários verbos em ordem, e ou passa tudo ou nada muda.
-- [ ] 8.20 Perguntar: `mostrar nome, parede de partes onde parede < 1.2 até 5`. Responde só as colunas e linhas pedidas e nunca cria versão. Candidata para a resposta: tabela no formato TOON, com os nomes das colunas escritos uma vez só. Na lista de partes das duas figuras deu 30% menos tokens (conta aproximada) que o texto de hoje e 55% menos que o JSON enxuto. Só para o motor responder: para escrever pedido, continua JSON ou linha curta. Decide na 8.25.
-- [ ] 8.21 Travas: a área é obrigatória, e mexer na figura inteira só escrevendo `em tudo`. Área vazia é recusada; se a condição pegar mais do que o esperado, mostra o recibo e pergunta.
-- [ ] 8.22 Arquivo da figura, com quatro blocos. O motor compara, mostra o que falta e faz só isso; rodar de novo não muda nada. Regras obrigatórias em conflito viram pergunta (8.26). Escultura e sequência em que a ordem importa continuam como plano.
+**Voltar e refazer, aqui, usam as versões de hoje.** A etapa 19 traz o controle de versão como no Git e revê essas linhas (19.15 a 19.17). Por isso, a linha chama as funções de versão num lugar só, sem guardar regra própria de como voltar.
+
+- [x] 8.69 **Primeiro de todos.** Área em palavras numa figura que teve peças removidas responde "a superfície mudou demais desde que ganhou nome" (visto na arrumação das pastas, 29/12/2026). Reproduzir, virar teste que falha e corrigir: a linguagem depende disso.
+- [x] 8.70 Teste próprio para o conserto de furo comum, hoje pouco testado (o trecho sozinho ficava com 87% das linhas).
+- [x] 8.19 Mexer: `em ÁREA onde CONDIÇÃO: VERBO valores`, como `em partes onde parede < 0.8: engrossar ate=1.2`. Aceita vários verbos em ordem, e ou passa tudo ou nada muda.
+- [x] 8.20 Perguntar: `mostrar nome, parede de partes onde parede < 1.2 até 5`. Responde só as colunas e linhas pedidas e nunca cria versão. Candidata para a resposta: tabela no formato TOON, com os nomes das colunas escritos uma vez só. Na lista de partes das duas figuras deu 30% menos tokens (conta aproximada) que o texto de hoje e 55% menos que o JSON enxuto. Só para o motor responder: para escrever pedido, continua JSON ou linha curta. Decide na 8.25.
+- [x] 8.21 Travas: a área é obrigatória, e mexer na figura inteira só escrevendo `em tudo`. Área vazia é recusada; se a condição pegar mais do que o esperado, mostra o recibo e pergunta.
+- [x] 8.22 Arquivo da figura, com quatro blocos. O motor compara, mostra o que falta e faz só isso; rodar de novo não muda nada. Regras obrigatórias em conflito viram pergunta (8.26). Escultura e sequência em que a ordem importa continuam como plano.
   - `medidas`: valores com nome, origem e confirmação (3.11).
   - `regras`: como a figura precisa ficar, como `parede >= 1.2 em tudo`, `furos = 0` e `não mexer em "rosto"`.
   - `limites`: até onde o motor pode ir sozinho: quanto mover em mm, quanto volume e triângulo pode mudar, em que áreas, quantas tentativas e quanto tempo, o que pode ser aceito e o que precisa do seu sim. Bateu no limite, para, guarda o melhor até ali e diz o que faltou.
   - `entrega`: arquivos, impressora, bico, camada, tamanho e peças, e as conferências que precisam passar antes de exportar.
-- [ ] 8.23 Completar e corrigir: dada meia linha, dizer o que pode vir depois. Serve à tela e à mensagem de erro.
-- [ ] 8.24 Área já conferida ganha código curto (`A3`) naquela versão, para não ser descrita de novo. Se a versão mudou o lugar, o código não vale mais, e o motor avisa.
-- [ ] 8.25 Medir nas dez tarefas: JSON contra linha curta, contando erros, pedidos e tokens. A linha vira o padrão do Claude só se ganhar. Ponto de partida, nos 473 planos salvos: a mesma coisa em linha tem só 11% menos letras que o JSON sem espaços; tirar os espaços do JSON já dá 36%. O ganho grande tem de vir de menos pedidos, resposta menor e menos imagem.
-- [ ] 8.26 Regra obrigatória ou desejável: `parede >= 0.8 obrigatória, >= 1.2 desejável`. A obrigatória impede; a desejável o motor tenta e, se não der, diz onde e quanto faltou. Só vira pergunta o conflito entre duas obrigatórias.
-- [ ] 8.27 Regra entre duas partes: `folga entre "cabelo" e "óculos" >= 0.5`, e também encostar, alinhar e ser simétrico. Usa a zona livre (7.5) e a conferência de encaixe (7.4).
-- [ ] 8.28 O que se espera da área, na própria linha: `em "mão direita" (1 pedaço, até 40 mm): ...`. Se vier diferente, para antes de mexer. É o `espera` que o plano em JSON já tem.
-- [ ] 8.29 Busca com nome: `chamar "pontas finas" = partes onde parede < 0.8`. Guarda a pergunta, não a lista: refaz a conta em cada versão. Nome igual ao de uma parte é recusado, e busca que depende dela mesma também.
-- [ ] 8.30 Plano B na mesma linha: `engrossar ate=1.2 senão ate=1.0 senão perguntar`. Vale o primeiro que passar na conferência, e a resposta diz qual foi e por que os outros não.
-- [ ] 8.31 Modelo da casa: `usa padrao_bico_04`, guardado na pasta de configuração (7.26). A figura escreve só o que muda. O motor mostra o arquivo completo quando pedido, e a versão guarda o que valia na hora, para o modelo mudar depois sem alterar entrega antiga.
-- [ ] 8.32 Testar pela linha de comando, sem interface gráfica. `./dev mixer linha NOME 'em "capa": engrossar ate=1.2'` roda uma linha só; `./dev mixer linha NOME`, sem o pedido, abre um terminal que fica esperando a próxima, com o modelo já na memória. Nele, a tecla Tab completa (8.23), a seta para cima repete, pergunta do motor se responde com o número da opção, `simular` na frente não muda nada e `desfazer` volta. Mostra também o mesmo pedido em JSON quando pedido.
-- [ ] 8.33 Treino sem risco: `./dev mixer linha --treino` abre uma cópia descartável de uma figura de `casos` ou o boneco dos testes. No fim, grava num arquivo o que foi digitado, a resposta e o que não foi entendido, para corrigir a escrita com o uso de verdade.
+- [x] 8.23 Completar e corrigir: dada meia linha, dizer o que pode vir depois. Serve à tela e à mensagem de erro.
+- [x] 8.24 Área já conferida ganha código curto (`A3`) naquela versão, para não ser descrita de novo. Se a versão mudou o lugar, o código não vale mais, e o motor avisa.
+- [x] 8.25 Medir nas dez tarefas: JSON contra linha curta, contando erros, pedidos e tokens. A linha vira o padrão do Claude só se ganhar. Ponto de partida, nos 473 planos salvos: a mesma coisa em linha tem só 11% menos letras que o JSON sem espaços; tirar os espaços do JSON já dá 36%. O ganho grande tem de vir de menos pedidos, resposta menor e menos imagem.
+  - **Feito:** a linha ganhou, com a mesma figura, nenhum erro nos dois e 49% menos letras no pedido. Virou o padrão. Letras, e não tokens, que nada aqui conta. Números em `PONTO_DE_PARTIDA.md`.
+- [x] 8.26 Regra obrigatória ou desejável: `parede >= 0.8 obrigatória, >= 1.2 desejável`. A obrigatória impede; a desejável o motor tenta e, se não der, diz onde e quanto faltou. Só vira pergunta o conflito entre duas obrigatórias.
+- [x] 8.27 Regra entre duas partes: `folga entre "cabelo" e "óculos" >= 0.5`, e também encostar, alinhar e ser simétrico. Usa a zona livre (7.5) e a conferência de encaixe (7.4).
+- [x] 8.28 O que se espera da área, na própria linha: `em "mão direita" (1 pedaço, até 40 mm): ...`. Se vier diferente, para antes de mexer. É o `espera` que o plano em JSON já tem.
+- [x] 8.29 Busca com nome: `chamar "pontas finas" = partes onde parede < 0.8`. Guarda a pergunta, não a lista: refaz a conta em cada versão. Nome igual ao de uma parte é recusado, e busca que depende dela mesma também.
+- [x] 8.30 Plano B na mesma linha: `engrossar ate=1.2 senão ate=1.0 senão perguntar`. Vale o primeiro que passar na conferência, e a resposta diz qual foi e por que os outros não.
+- [x] 8.31 Modelo da casa: `usa padrao_bico_04`, guardado na pasta de configuração (7.26). A figura escreve só o que muda. O motor mostra o arquivo completo quando pedido, e a versão guarda o que valia na hora, para o modelo mudar depois sem alterar entrega antiga.
+- [x] 8.32 Testar pela linha de comando, sem interface gráfica. `./dev mixer linha NOME 'em "capa": engrossar ate=1.2'` roda uma linha só; `./dev mixer linha NOME`, sem o pedido, abre um terminal que fica esperando a próxima, com o modelo já na memória. Nele, a tecla Tab completa (8.23), a seta para cima repete, pergunta do motor se responde com o número da opção, `simular` na frente não muda nada e `desfazer` volta. Mostra também o mesmo pedido em JSON quando pedido.
+- [x] 8.33 Treino sem risco: `./dev mixer linha --treino` abre uma cópia descartável de uma figura de `casos` ou o boneco dos testes. No fim, grava num arquivo o que foi digitado, a resposta e o que não foi entendido, para corrigir a escrita com o uso de verdade.
 
-- [ ] 8.55 Tudo o que a parte 1 fez cabe na linha (pedido do André de 29/12/2026), sem precisar de outro comando nem de JSON:
+- [x] 8.55 Tudo o que a parte 1 fez cabe na linha (pedido do André de 29/12/2026), sem precisar de outro comando nem de JSON:
   - os oito pedidos da 8.2, com os mesmos campos, e os que vierem de plug-in: `em "cabeça": separar nome=Figura.cabeca folga=0.2`;
   - a lista de problemas e o conserto pelo código: `mostrar problemas até 5`, `consertar P1 P3`, `consertar seguros`;
   - simular, e a recusa com as opções, que se escolhem pelo número;
   - a ação com a imagem de antes e depois na mesma linha: `em "capa": engrossar ate=1.6 com imagem`. Hoje são dois comandos: `pedir` e depois `comparar NOME --imagem ARQ.png`. O `ensaiar --imagem` faz num só, mas não grava versão. Sem `com imagem`, a resposta continua só em números.
 
-- [ ] 8.56 Avaliar o que mais a linha pode ter (pedido do André de 29/12/2026), antes de fechar a escrita:
+- [x] 8.56 Avaliar o que mais a linha pode ter (pedido do André de 29/12/2026), antes de fechar a escrita:
   - olhar cada comando do `mixer`, os planos salvos em `trabalhos/` e o que o projeto de geometria faz por script, e ver o que ainda obriga a sair da linha;
   - para começar: conferir encaixe e montagem, travar área e zona livre, exportar, desfazer e trocar de versão, comparar versões, ver uma área em imagem, e ensaiar várias medidas para escolher uma;
   - para cada ideia: um exemplo escrito, quantos pedidos poupa, o que custa fazer e o risco;
   - levar a lista ao André com a recomendação. Só entra o que ele escolher; continuam de fora laço, função e regra de gosto.
 
-- [ ] 8.57 Operadores na condição e contas prontas (pedido do André de 29/12/2026):
+- [x] 8.57 Operadores na condição e contas prontas (pedido do André de 29/12/2026):
   - ligar condições com `e`, `ou`, `não` e parênteses: `em partes onde (parede < 0.8 ou furos > 0) e não em "rosto": consertar`. Ordem fixa: `não`, depois `e`, depois `ou`;
   - comparar com `<`, `<=`, `>`, `>=`, `=`, `!=`, `entre 0.8 e 1.2` e `é um de "mão", "pé"`. Unidade errada para a medida é recusada;
   - juntar os números da resposta: `contar`, `somar`, `menor`, `maior` e `média`, e também `por peça` e `em ordem de parede`: `mostrar contar, menor parede de partes por peça onde parede < 1.2`;
   - conta simples num valor, `+ - * /`: `engrossar ate=parede_min + 0.4`. O plano guarda o número pronto e a conta que o deu;
   - cuidado: na área, `e` já quer dizer juntar (`camisa e calça` são as duas), com `+`, `-`, `&` e parênteses. Na condição, `e` restringe. Os dois sentidos não se misturam na mesma parte da linha: o recibo diz em palavras o que foi entendido, e a frase que ficar com dois sentidos vira pergunta;
   - são contas prontas do motor. Função escrita por quem usa, laço e variável que muda continuam de fora.
+  - como ficou: `parede_min`, uma medida com nome, vem do arquivo da figura (8.22). Até lá a conta usa número ou a medida de outra área (8.58).
 
-- [ ] 8.58 Juntar e cruzar partes, e levar a medida de uma para a outra (pedido do André de 29/12/2026):
+- [x] 8.58 Juntar e cruzar partes, e levar a medida de uma para a outra (pedido do André de 29/12/2026):
   - `unir`, `cruzar` e `tirar` servem para área e para o resultado de uma busca: `(partes onde parede < 0.8) unir (partes onde furos > 0)`. É o que `+`, `&` e `-` já fazem nas áreas. A mesma parte não aparece duas vezes;
   - cruzar duas listas por uma relação, como o `join`: `mostrar a.nome, b.nome, folga de partes a com partes b onde a encosta em b`. As relações são prontas: encosta, perto até X mm, par da direita e da esquerda, mesma peça. Par sem o outro lado aparece como "sem par", e não some;
   - medir num lugar e aplicar no outro: `em "braço esquerdo": engrossar ate=parede de "braço direito"`. Vale também para altura, largura, diâmetro e posição. Quem escreve diz se é a menor, a média ou a típica; sem dizer, o motor usa a típica e avisa;
   - antes de mexer, o recibo mostra a medida lida, onde foi lida e o que vai mudar: `braço direito: 3,2 mm (típica); braço esquerdo: 2,6 → 3,2`. O plano guarda o número e de onde veio;
   - se o destino já passa da medida, `engrossar` não afina: o motor diz isso e pergunta. Área que falta, medida que não existe ali e regra que depende dela mesma são recusadas. Os limites da operação continuam valendo.
 
-- [ ] 8.59 Igualar e aumentar uma parte (pedido do André de 29/12/2026):
+- [x] 8.59 Igualar e aumentar uma parte (pedido do André de 29/12/2026):
   - `em "olho direito": igual a "olho esquerdo"`. Por baixo é o `espelhar_regiao`, que já existe e aceita espelho inclinado, mas hoje só pelo plano em JSON e com o plano do espelho escrito à mão. Falta achar o plano sozinho: o meio entre as duas partes, seguindo a cabeça quando ela está virada. Sem plano confiável, pergunta;
   - ele copia só a forma. Dizer se a cor e a textura também vão (`com cor`), e avisar quando não foram;
   - `em "mão direita": aumentar 10%` e `aumentar 0.5mm`, com o `escalar` e o `inflar` que já existem, a partir do ponto em que a parte se prende no resto, com a borda presa e a passagem suave;
   - virar também pedido da 8.2, com os mesmos limites em mm: `./dev mixer pedir NOME igualar "olho direito" de="olho esquerdo"` (`com=` já é o plug-in);
   - provar nos olhos e nas mãos da eudes47 e da sololeving, com imagem de antes e depois. Ainda não foi testado nos olhos, onde óculos e cabelo podem atrapalhar.
+  - **Feito:** olhos da sololeving; orelha, braço e sobrancelha da eudes47, que tem os olhos atrás dos óculos e as mãos no bolso. A mão da sololeving é recusada por parede fina e pede `aceitando parede`.
 
-- [ ] 8.60 Aumentar a área escolhida, quando falta um trecho (pedido do André de 29/12/2026). Já existe e vale na linha: `em "capa, crescer 3 mm": ...`, `crescer 3 mm até a costura` e `encolher 1 mm`. Falta:
+- [x] 8.60 Aumentar a área escolhida, quando falta um trecho (pedido do André de 29/12/2026). Já existe e vale na linha: `em "capa, crescer 3 mm": ...`, `crescer 3 mm até a costura` e `encolher 1 mm`. Falta:
   - o recibo dizer o que ficou logo ao lado e parece da mesma parte: `ficou de fora: 12 mm² na barra, com a mesma cor. Incluir?`, com a opção pronta para escolher pelo número;
   - guardar a área corrigida no nome, para não faltar de novo na próxima versão;
   - não confundir com aumentar a forma (8.59): `crescer` dentro das aspas muda o que está escolhido; `aumentar` depois dos dois-pontos muda a figura.
-- [ ] 8.61 Fazer mesmo com a recusa, em versão nova (pedido do André de 29/12/2026): `em "capa": engrossar ate=1.2 aceitando parede "é só enfeite"`.
+- [x] 8.61 Fazer mesmo com a recusa, em versão nova (pedido do André de 29/12/2026): `em "capa": engrossar ate=1.2 aceitando parede "é só enfeite"`.
   - quem pede diz qual aviso aceita e por quê. Hoje só o plano em JSON tem isso (`aceitar`), e só para a parede; o `pedir` não tem;
   - sai sempre em versão nova, marcada como forçada, com o motivo no diário e na lista de versões. A versão boa de antes continua lá, e `desfazer` volta. O `exportar` continua travado nela, e só sai com o `--forcar "motivo"` que já existe;
   - nunca dá para forçar: malha aberta ou quebrada, mexer fora da área pedida, área travada (essa tem o `aceitar-zona`) e valor fora do limite do campo;
   - plug-in e pedido automático não forçam: só gente, escrevendo.
 
-- [ ] 8.62 Ponto exato na linha, quando for necessário (pedido do André de 29/12/2026): `em ponto 10,5,30: mover z=0.5`.
+- [x] 8.62 Ponto exato na linha, quando for necessário (pedido do André de 29/12/2026): `em ponto 10,5,30: mover z=0.5`.
   - escolher vértice, aresta ou face por coordenada, número ou grupo guardado no `selecionar`, e usar as operações que já existem: `puxar`, `extrudar`, `chanfrar`, `ligar_vertices`, `dissolver` e as outras;
   - pôr um vértice numa posição escrita, sem arquivo `.npz`: `em vértice 1234: ir para 10,5,30`. Hoje só o `mover_vertices_npz` faz isso;
   - número de vértice só vale na versão em que foi lido: se os triângulos mudaram, recusa e pede a coordenada. Coordenada longe da superfície ou entre dois pontos vira pergunta;
   - a conferência é a mesma: malha, parede e área. Depois da edição, conferir que o mapa de partes e os nomes continuam certos, e avisar qual parte mudou.
 
-- [ ] 8.63 Imagem no próprio pedido (pedido do André de 29/12/2026): `./dev mixer pedir NOME separar ... --simular --imagem ARQ.png`, e o mesmo no `consertar` e na linha (`com imagem`, 8.55).
+- [x] 8.63 Imagem no próprio pedido (pedido do André de 29/12/2026): `./dev mixer pedir NOME separar ... --simular --imagem ARQ.png`, e o mesmo no `consertar` e na linha (`com imagem`, 8.55).
   - antes em cima e depois embaixo, com ou sem `--simular`. Simulando, nenhuma versão é criada. Sem `--imagem`, a resposta continua só em números;
   - quando o pedido separa peças, elas aparecem também afastadas, para ver o corte. É só na imagem: a posição guardada não muda. Com o vão de 0,3 mm da sololeving v156, o corte quase não se vê com as peças no lugar;
   - quando a mudança é pequena, incluir um close da área mexida;
   - se o pedido for recusado, dizer isso e não gravar um "depois" igual ao antes;
   - até lá, quem faz é o `ensaiar NOME PLANO.json --imagem ARQ.png`, que pede o plano em JSON e não mostra riscos nem montagem.
 
-- [ ] 8.64 Visão sem sombras (pedido do André de 29/12/2026): `--sem-sombra` no `render`, no `ensaiar`, no `comparar` e na imagem do pedido (8.63), em cinza e com textura. Some a sombra que uma parte joga na outra, mas a forma continua legível. Hoje o mais perto é o `render --modo textura`, só com a sombra fraca, e o `ensaiar` sai sempre em cinza com sombra.
-- [ ] 8.65 Corte inclinado, que acompanha o pescoço (pedido do André de 29/12/2026): `em "cabeça": separar`, sem escrever caixa.
+- [x] 8.64 Visão sem sombras (pedido do André de 29/12/2026): `--sem-sombra` no `render`, no `ensaiar`, no `comparar` e na imagem do pedido (8.63), em cinza e com textura. Some a sombra que uma parte joga na outra, mas a forma continua legível. Hoje o mais perto é o `render --modo textura`, só com a sombra fraca, e o `ensaiar` sai sempre em cinza com sombra.
+- [x] 8.65 Corte inclinado, que acompanha o pescoço (pedido do André de 29/12/2026): `em "cabeça": separar`, sem escrever caixa.
   - achar sozinho o plano que melhor passa pela emenda da parte, com qualquer inclinação, e mostrar o ângulo e o que fica de cada lado. Também aceitar o plano escrito, por ponto e direção;
   - avisar quando sobra pedaço da parte do outro lado do corte, com a área e o lugar;
   - caso de teste: eudes47, que é inclinada para trás. A caixa reta em Z = 74 é aceita, mas deixa uma aba da parte de trás da cabeça no corpo; pelo nome, `destacar` recusa ("a área se prende no resto em 2 lugares, que não ficam no mesmo plano"). Pronto quando a cabeça sai pelo nome, sem aba, com as duas peças fechadas.
 
+**As 20 ideias escolhidas (8.56, André, 29/12/2026).** O desenho da escrita, com exemplos, fica no `ESCRITA.md`. Os exemplos não são frases fixas: qualquer área, condição, ação e final combinam, também com verbo de plug-in, e os testes montam combinações sozinhos.
+- [x] 8.71 Vários passos, em áreas diferentes, numa versão só (campo novo `passos` no JSON).
+- [x] 8.72 Ensaiar vários valores: `{a | b | c}`, até 12, só com `simular` e no `cupom`. Com imagem, as opções lado a lado, e `escolher 2`.
+- [x] 8.73 `travar "rosto" porque "aprovado"` e zona livre na linha, junto com a espera (8.28).
+- [x] 8.74 `conferir encaixe de A com B`, `conferir montagem` e `conferir tudo`.
+- [x] 8.75 Aceite que continua valendo: `aceitar P3, P7 porque "..."`. Volta a perguntar se o problema aumentar, mudar de lugar ou for novo.
+- [x] 8.76 `passar para=PEÇA`: um pedaço muda de peça.
+  - **Feito:** provado com a adaga direita da sololeving. Na eudes47, o relógio é recusado, com razão, porque não encosta na cabeça.
+- [x] 8.77 `refazer passos de v02 até v05 sobre v01`. Para no passo que não couber e pergunta.
+- [x] 8.78 `consertar problemas onde ...`. Sem `simular` antes, mostra a lista e pergunta.
+- [x] 8.79 `ligar a=PEÇA diametro=0.8`: pedaço solto ligado ao corpo. Operação nova, por último.
+  - **Feito:** provado na eudes47, com a cabeça separada e presa de novo. Na sololeving só houve pedaço que não servia, e a recusa disse por quê.
+- [x] 8.80 `cupom rosca folga={0.15 | 0.20 | 0.25}`, e o que serviu ou não serviu na impressora, por perfil.
+  - **Feito:** anota em `mixer/perfis.json`. Ninguém imprimiu o cupom ainda.
+- [x] 8.81 Regra de distância no arquivo da figura.
+- [x] 8.82 `ver`, `comparar`, `ir para`, `desfazer`, `refazer`, `exportar` e `deitar ... na mesa` na linha.
+- [x] 8.83 `porque "motivo"` e `usando perfil=petg`.
+- [x] 8.84 `em "queixo": como em v120`: traz só um pedaço de outra versão.
+- [x] 8.85 `em clique 350,420 de "frente.png"`.
+- [x] 8.86 `onde nasceu P7`.
+- [x] 8.87 `exportar stl ate=800000 triângulos`: arquivo mais leve, conferido, sem criar versão.
+- [ ] 8.89 **Defeito aberto:** `em "mão direita": passar para=Figura.efeitos_proximos peca=Figura.personagem`, na sololeving, é recusado: o corte pela borda muda 3 pontos em -34.9,-6.9,62.4, a 12,9 mm da peça nova. Com `"mão direita + parte 174"`, o pedaço sem nome colado nela, passa, e a recusa sugere isso. Achar por que o corte chega lá, sem afrouxar a conferência.
+
 Fica para depois, sem refazer nada: perguntar entre versões, como `mostrar parede de "mão" em v03 até v07`, para achar onde um defeito nasceu. Fica de fora: laço, função, variável que muda e regra de gosto. Cada pedido tem um jeito só de ser escrito.
 
 **Medir a facilidade**
-- [ ] 8.13 Contar pedidos, tokens e erros por tarefa e comparar com o medido em 0.11.
+- [x] 8.13 Contar pedidos, tokens e erros por tarefa e comparar com o medido em 0.11.
+  - **Feito:** no `PONTO_DE_PARTIDA.md`: três correções antigas refeitas e dez tarefas contadas. Os tempos são de outra máquina, e os tokens não foram contados, só as letras.
+
+**Fechar a etapa: testes claros** (pedido do André de 29/12/2026)
+- [x] 8.88 Rever os testes, como último passo da etapa 8, depois das partes 4, 5 e 6:
+  - quem lê o nome do teste sabe o que ele confere, e o começo de cada arquivo diz de que parte do motor ele cuida;
+  - quando falha, a mensagem diz o que era esperado, o que veio e o que fazer: qual arquivo olhar e qual `./dev rapido NOME` repete só ele;
+  - teste repetido, ou que não protege nada, vira lista para o André decidir. Nenhum sai sem o ok dele, e a cobertura não cai;
+  - um guia curto em `testes/`: o que rodar em cada situação, quanto demora e o que fazer com cada tipo de falha.
+  - **Feito:** nenhum teste repetido foi achado, então não há lista para decidir. O guia é o `testes/LEIA.md`.
 
 **Pronto quando (parte 2):** todo plano de teste e todo pedido da parte 1 vai de JSON para linha e volta igual, um pedido sem área é recusado, e o arquivo da figura, rodado duas vezes, não muda nada na segunda. Duas regras obrigatórias em conflito viram pergunta, uma desejável que não deu aparece na resposta com lugar e medida, e uma área diferente da esperada para o pedido antes de mexer. Tudo isso na eudes47 e na sololeving. No fim, você testa: um roteiro de dez pedidos para digitar no terminal, e o que você achar ruim de escrever muda antes de a etapa fechar.
 
@@ -501,14 +538,20 @@ A figura continua em triângulos: rosto e cabelo esculpidos não têm fórmula. 
 - [ ] 8B.8 Trocar uma medida refaz a peça numa versão nova e diz o que mudou em mm. Dá para simular antes.
 - [ ] 8B.9 Folga por tipo de encaixe tirada do perfil (7.3). A contraparte e a zona livre (7.4 e 7.5) também podem ser fórmula.
 - [ ] 8B.10 Juntar com a figura: base, pino, furo e logo. Só o encontro vira triângulo, e a fórmula fica guardada para refazer com outra medida.
-- [ ] 8B.11 Esculpir ou alisar uma peça por fórmula a transforma em malha. O motor avisa e pergunta antes; a fórmula continua na versão anterior.
+- [ ] 8B.11 Esculpir ou alisar uma peça por fórmula a transforma em malha, menos a parte exata da peça mista (8B.15). O motor avisa e pergunta antes; a fórmula continua na versão anterior.
+- [ ] 8B.15 Peça mista: o encaixe continua em fórmula e só a casca de fora é esculpida (pedido do André de 29/12/2026).
+  - quem pede diz o que fica exato (furo, pino, rosca, face de apoio) e o que pode ser esculpido. Sem dizer, o motor propõe a partir dos encaixes e da zona livre da peça, e pergunta;
+  - a parte exata fica travada, com uma margem em mm em volta, que vem da configuração. Escultura que entra nela é recusada, com o lugar;
+  - a peça final junta as duas: a parte exata entra por último, por cima da casca, para a medida nunca sair do que a fórmula diz. A parede entre a escultura e o encaixe é conferida;
+  - trocar a medida do encaixe refaz só a parte exata e mantém a escultura. Se a parede ficar fina ou a emenda não fechar, recusa e mostra onde;
+  - se a mudança for na própria casca, como o diâmetro da base, o motor avisa que a escultura precisa ser refeita e não a estica sozinho.
 - [ ] 8B.12 Pelos comandos simples da etapa 8, com um pedido para criar e um para mudar a medida. Tudo aparece no `ref`, no `decidir` e no mapa.
 
 **Fora do motor**
 - [ ] 8B.13 Porta para plug-in: entregar a fórmula e as medidas em JSON, e aceitar fórmula de volta, não só malha. Aqui fica só um plug-in de exemplo para teste; o de verdade é o `mixer-cad-plugin` (etapa 17).
 - [ ] 8B.14 Segundo prompt para o projeto de geometria, como o da 7.23: peça nova pode nascer no motor; as antigas continuam no `build123d`.
 
-**Pronto quando:** três peças já entregues do projeto de geometria (uma com rosca, uma com contorno esticado e uma com texto), refeitas por fórmula, ficam a até 0,02 mm do STL de lá; trocar uma medida é um pedido só, e a peça nova passa na conferência; os pinos da sololeving v215, por fórmula, dão a mesma folga de hoje; a eudes47 ganha uma base por fórmula e troca de diâmetro sem mudar a figura; e os arquivos antigos abrem iguais.
+**Pronto quando:** três peças já entregues do projeto de geometria (uma com rosca, uma com contorno esticado e uma com texto), refeitas por fórmula, ficam a até 0,02 mm do STL de lá; trocar uma medida é um pedido só, e a peça nova passa na conferência; os pinos da sololeving v215, por fórmula, dão a mesma folga de hoje; a eudes47 ganha uma base por fórmula e troca de diâmetro sem mudar a figura; uma base com pinos, alisada só na lateral, mantém furos e pinos a até 0,01 mm da fórmula, antes e depois de trocar a folga; e os arquivos antigos abrem iguais.
 
 ## Etapa 8C: testes mais rápidos, de novo (M)
 
@@ -606,6 +649,8 @@ A 0.8.0 passou na conferência do projeto de geometria: 33 versões, 67 peças, 
 - [ ] 9.18 Roupa: `dobra_linhas`, `realcar_dobras`, `detalhes_roupa`.
 - [ ] 9.19 Copiar forma: comando `copiar-forma` e `aplicar_delta_vista`.
 - [ ] 9.20 Só se um plano antigo pedir: `aplainar_protuberancia`, já superada.
+
+- [ ] 9.29 Pincel em peça mista (8B.15): a trava da parte exata vale no traço, e o encaixe sai com a mesma medida de antes.
 
 **Pronto quando:** um traço em malha de 2 milhões de triângulos responde em até 50 ms, cada pincel tem teste próprio, e você aprova o antes e depois da dobra da eudes47 v08.
 
@@ -878,6 +923,42 @@ Só o André pode fazer a parte de imprimir, quando quiser. Nenhuma outra etapa 
 - [ ] 18.5 Cada diferença entre a previsão e a peça vira caso de teste, com foto só nesta máquina.
 
 **Pronto quando:** a folga que serviu na impressora está na configuração, a peça de prova monta com ela, e as previsões do motor que erraram foram corrigidas ou anotadas.
+
+## Etapa 19: controle de versão das figuras, como no Git (G)
+
+Pedido do André (29/12/2026). Hoje cada versão é um arquivo inteiro que não muda, e guarda de qual versão nasceu; dá para desfazer, descartar e comparar. Falta trabalhar em caminhos paralelos, juntar dois caminhos e não repetir no disco o que não mudou. Fica no fim, a pedido do André; até lá, a textura (etapa 11), a tela (13) e o uso no trabalho real (14) seguem com as versões de hoje, e esta etapa revê também o que eles usarem.
+
+É parecido com o Git no jeito de usar, mas é do motor: o Git compara linhas de texto e não sabe juntar duas malhas. Nada disso entra no Git do projeto: modelo de cliente continua só nesta máquina.
+
+**Caminhos**
+- [ ] 19.1 Caminho com nome, a partir de qualquer versão: criar, trocar, listar e apagar. O trabalho de hoje vira o caminho principal, e `v01`, `v02`... continuam valendo.
+- [ ] 19.2 Marca com nome numa versão, como `entregue ao cliente`: não anda sozinha, e a versão marcada não é apagada pela limpeza.
+- [ ] 19.3 Desenho dos caminhos em texto curto: de onde cada versão saiu, o que mudou e qual foi entregue.
+
+**Voltar**
+- [ ] 19.4 Três jeitos de voltar, com nomes que não se confundem: ir para outra versão, sem perder nada; desfazer o último passo; e tirar só um passo do meio, mantendo os seguintes. O último cria versão nova e, se um passo seguinte depender do que saiu, para e pergunta.
+- [ ] 19.5 Voltar só uma área: `em "queixo": como em v120` passa a aceitar também caminho e marca.
+- [ ] 19.6 Nada some sem querer: o que saiu do caminho ainda pode ser recuperado, até uma limpeza pedida por gente.
+
+**Comparar e juntar**
+- [ ] 19.7 Comparar dois caminhos: que áreas mudaram em cada um, quanto em mm, e os problemas que entraram e saíram. Imagem só quando pedida.
+- [ ] 19.8 Juntar dois caminhos refazendo os passos de um sobre o outro. Se mexeram em áreas diferentes, junta sozinho; se foi na mesma área, é conflito: mostra o lugar e pergunta qual vale. Nunca mistura duas superfícies por conta própria. O resultado passa pela conferência inteira, e ou junta tudo ou nada muda.
+- [ ] 19.9 Trazer um passo só de outro caminho.
+- [ ] 19.10 Achar em que versão um defeito nasceu, sem medir todas: divide ao meio a cada tentativa.
+
+**Guardar**
+- [ ] 19.11 Guardar uma vez só o que não mudou entre versões. Antes de escolher o jeito, medir nos trabalhos reais quanto se economiza e quanto custa abrir uma versão antiga. Cada versão abre sozinha, sem refazer passos, e tem soma de conferência.
+- [ ] 19.12 Limpeza só quando pedida: mostra antes o que sai e quanto libera, e não toca em versão marcada, travada ou entregue.
+- [ ] 19.13 Queda de energia no meio de gravar, juntar ou limpar não perde versão. Dois comandos ao mesmo tempo no mesmo trabalho: o segundo espera ou é recusado com clareza.
+- [ ] 19.14 Trabalho antigo abre como está. A passagem para o formato novo é pedida, confere tudo e guarda o antigo até o André liberar.
+
+**Voltar à linguagem declarativa (obrigatório nesta etapa)**
+O que a etapa 8, parte 2, fizer para voltar e refazer usa as versões de hoje. Quando chegar aqui, tem de ser revisto para usar o comportamento novo:
+- [ ] 19.15 Rever na linha: `ir para v03`, `desfazer`, `refazer`, `refazer passos de v02 até v05 sobre v01`, `em ÁREA: como em v120`, `comparar v01 com v03` e `onde nasceu P7`. Todos passam a aceitar caminho e marca, e a usar por baixo o que esta etapa fez, sem duas contas para a mesma coisa.
+- [ ] 19.16 Acrescentar à linha o que é novo: criar e trocar de caminho, marcar, juntar, trazer um passo e tirar um passo do meio. O mesmo vale para o terminal, o `--simular`, a ajuda e o completar.
+- [ ] 19.17 Rever os comandos `versoes`, `descartar`, `estado`, `comparar` e `diario`, o arquivo da figura (8.22) e o `aceitar` por versão. Linha e plano escritos antes continuam funcionando; se algum tiver de mudar, avisar o André antes.
+
+**Pronto quando:** na eudes47 e na sololeving, dois caminhos que mexeram em áreas diferentes são juntados e a malha passa na conferência; dois que mexeram na mesma área viram pergunta; um passo do meio é tirado sem perder os seguintes; as linhas de voltar da etapa 8 passam pelos mesmos testes de antes e pelos novos; os trabalhos antigos abrem iguais; e o espaço em disco antes e depois está medido.
 
 ## Como cada operação é feita
 

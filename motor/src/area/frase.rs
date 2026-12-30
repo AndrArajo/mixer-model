@@ -22,6 +22,9 @@ pub struct Pergunta {
     pub opcoes: Vec<Opcao>,
 }
 
+/// Como termina a pergunta de quem ficou em dúvida entre áreas.
+pub const REPITA: &str = "repita o pedido com uma delas, ou termine com \", opção N\"";
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Opcao {
     pub pedido: String,
@@ -64,7 +67,7 @@ impl fmt::Display for Parada {
         if p.opcoes.len() > CABEM {
             write!(f, "\n  e mais {}", p.opcoes.len() - CABEM)?;
         }
-        f.write_str("\nrepita o pedido com uma delas, ou termine com \", opção N\"")
+        write!(f, "\n{REPITA}")
     }
 }
 

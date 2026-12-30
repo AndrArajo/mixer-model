@@ -444,6 +444,14 @@ fn toda_operacao_tem_par_no_blender() {
         ),
         ("trazer", "só copia de outro arquivo"),
         (
+            "copiar_superficie",
+            "o Blender não tem: conferida pela forma do outro arquivo",
+        ),
+        (
+            "copiar_cor",
+            "o Blender não tem: o teste lê a cor da imagem ponto a ponto",
+        ),
+        (
             "engrossar",
             "o Blender engrossa tudo ou nada, e não só onde falta: a parede é medida depois",
         ),
