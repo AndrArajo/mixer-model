@@ -250,6 +250,7 @@ impl Mao<'_> {
         let nome = self.texto("nome");
         let l = Livre {
             de: zona(self.o)?.clone(),
+            formula: None,
             distancia_mm: self.numero("distancia")?.unwrap_or(0.0),
             pecas: self.lista("pecas"),
             motivo: self.porque().into(),

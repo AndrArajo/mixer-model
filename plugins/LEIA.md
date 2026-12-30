@@ -4,8 +4,8 @@ Um plug-in é um programa à parte, em qualquer linguagem. Ele só propõe: quem
 e aplica é o motor, com a mesma zona, trava e conferência das operações dele. Sem
 esta pasta, o motor funciona igual.
 
-Cada plug-in é uma pasta com `plugin.json` e o programa. Exemplos prontos: `inflar/` (muda a forma) e
-`tombar/` (dá nota).
+Cada plug-in é uma pasta com `plugin.json` e o programa. Exemplos prontos: `inflar/` (muda a forma),
+`tombar/` (dá nota) e `chanfrar/` (devolve fórmula).
 
 ## Ficha (`plugin.json`)
 
@@ -14,7 +14,7 @@ Cada plug-in é uma pasta com `plugin.json` e o programa. Exemplos prontos: `inf
 | `nome`, `versao`, `licenca`, `descricao` | o nome é o da pasta |
 | `tipo` | `operacao` (muda forma ou cor), `alvo` (diz para onde chegar), `medida` (dá nota), `arquivo` (lê ou grava um formato), `pedido`, `detector` ou `validador` (veja "Acrescentar ao motor") |
 | `comando` | programa e argumentos; a pasta do pedido vai no fim |
-| `recebe` | `recorte`, `textura`, `vistas`, `mapas`, `fisica` |
+| `recebe` | `recorte`, `textura`, `vistas`, `mapas`, `fisica`, `formula` |
 | `devolve` | `forma`, `triangulos`, `cor`; vazio nos tipos que não são `operacao` |
 | `usa_gpu`, `custa_dinheiro`, `manda_para_fora` | `true` ou `false`, sem padrão |
 | `tempo_limite_s`, `mudanca_max_mm` | passou, é encerrado ou recusado |
@@ -77,9 +77,18 @@ o programa faltar, travar ou responder errado, o motor para e diz a saída: nunc
 2. O programa roda dentro da pasta do plug-in, em processo separado, sem as variáveis
    da máquina, e recebe o caminho da pasta do pedido.
 3. Ele deixa lá os arquivos e um `resposta.json` com o campo do tipo dele:
-   `malha` ou `imagem`, `alvo`, `nota` (com `unidade` e `texto`), `arquivo`, `plano` ou
+   `malha`, `formula` ou `imagem`, `alvo`, `nota` (com `unidade` e `texto`), `arquivo`, `plano` ou
    `problemas`.
    Se não deu, `{"erro": "por quê"}`.
+
+Quem pede `formula` recebe `formula.json`, e a área precisa ser de uma peça por fórmula:
+
+- `formula` é a fórmula inteira (`medidas`, `passos`, `erro_mm`); `valores`, quanto cada medida vale
+  em mm; `folgas`, as do perfil; `casca_esculpida`, se só o encaixe ainda é fórmula.
+- Para mudar a peça, grave a fórmula inteira num arquivo e responda `{"formula": "nova.json"}`. O
+  motor gera a peça, confere e diz em mm o que mudou. O lugar da peça e o que nela é exato não
+  mudam. Fórmula que mexe numa casca já esculpida é recusada.
+- Peça nova por fórmula sai do tipo `pedido`, com a operação `peca_formula` no plano.
 
 Quem pede `fisica` recebe também o corpo da figura, e não precisa de zona se só pedir isso:
 

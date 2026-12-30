@@ -1,0 +1,31 @@
+{
+  "nome": "chanfrar",
+  "versao": "1.0.0",
+  "licenca": "MIT",
+  "descricao": "põe um chanfro com medida própria na borda de cima de uma parte de peça por fórmula",
+  "tipo": "operacao",
+  "comando": ["python3", "chanfrar.py"],
+  "recebe": ["formula"],
+  "devolve": ["forma", "triangulos"],
+  "usa_gpu": false,
+  "custa_dinheiro": false,
+  "manda_para_fora": false,
+  "tempo_limite_s": 60,
+  "mudanca_max_mm": 20.0,
+  "parametros": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["mm"],
+    "properties": {
+      "mm": {
+        "type": "number", "minimum": 0.1, "maximum": 10,
+        "description": "Quanto o chanfro come da borda."
+      },
+      "parte": {
+        "type": "string",
+        "description": "O nome da parte. Sem isto, a primeira."
+      }
+    }
+  },
+  "exemplo": {"mm": 1}
+}

@@ -9,5 +9,6 @@ pub mod figura;
 pub mod linha;
 pub(crate) mod parecidos;
 pub mod plano;
+pub(crate) mod por_formula;
 pub(crate) mod simples;
 pub mod verbos;

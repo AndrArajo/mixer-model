@@ -84,7 +84,9 @@ fn conferir(f: &Figura, p: &Partida, s: &Sessao) -> Result<Vec<String>, String> 
                 }
             }
             "medidas" => {
-                let m = sem_confirmar(&s.trabalho.medidas()?);
+                let medidas = s.trabalho.medidas()?;
+                let mut m = sem_confirmar(&medidas);
+                m.extend(s.cena().medidas_sem_confirmar(&medidas));
                 if !m.is_empty() {
                     l.push(format!("medida de encaixe sem confirmar: {}", m.join(", ")));
                 }

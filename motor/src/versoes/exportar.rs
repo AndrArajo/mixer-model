@@ -95,7 +95,16 @@ pub fn entregar(t: &mut Trabalho, e: &Entrega) -> Result<Vec<PathBuf>, String> {
         ));
     }
     let perfil = e.config.perfil(&t.ficha.perfil)?;
-    let cena = t.cena(versao)?.no_lugar();
+    let cena = t.cena(versao)?;
+    let faltam = cena.medidas_sem_confirmar(&t.medidas()?);
+    if !faltam.is_empty() {
+        return Err(format!(
+            "{RECUSA}: medida de encaixe sem confirmação na fórmula: {}. \
+             Meça e confirme com `trocar peca=PEÇA confirmar=MEDIDA`",
+            faltam.join("; ")
+        ));
+    }
+    let cena = cena.no_lugar();
     if cena.objetos.is_empty() {
         return Err("nenhuma peça visível para exportar".into());
     }

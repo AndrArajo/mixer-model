@@ -294,6 +294,16 @@ fn zona_livre_vale_para_toda_operacao() {
         "invadiu a zona livre chapeu",
     );
     livre(&[&t, "chapeu", "--tirar"]).unwrap();
+    // Etapa 8B: a mesma zona, por fórmula, sem dizer lugar nenhum.
+    let forma = r#"{"medidas": {"d": 40}, "passos": [{"nome": "chapéu", "posicao": [0, 0, 20.5],
+        "forma": {"tipo": "cilindro", "diametro": "d", "altura": 20}}]}"#;
+    livre(&[&t, "chapeu", "--formula", forma]).unwrap();
+    recusa(
+        corrigir(&[&t, "--op", op, "--zona", "tudo"]),
+        "invadiu a zona livre chapeu",
+    );
+    recusa(livre(&[&t, "x", "--formula", "{"]), "");
+    livre(&[&t, "chapeu", "--tirar"]).unwrap();
     diz(&crescer(&t, 1.2), &["v01"]);
     recusa(livre(&[&t, "x"]), "diga o lugar");
     recusa(
@@ -302,6 +312,29 @@ fn zona_livre_vale_para_toda_operacao() {
     );
     recusa(livre(&[&t, "x", "--zona", "\"tudo\""]), "diga distancia_mm");
     recusa(livre(&[]), "uso: mixer livre");
+}
+
+/// Etapa 8B: o encaixe pode ser conferido contra uma peça por fórmula, guardada em arquivo.
+#[test]
+fn a_contraparte_pode_ser_formula() {
+    separar(&[]).unwrap();
+    let p = Pasta::nova("pecas-contraparte");
+    let formula: motor::formula::Formula = serde_json::from_value(serde_json::json!({
+        "medidas": {"pino": 6, "furo": "pino + 2 * 0.3"},
+        "passos": [
+            {"nome": "bloco", "forma": {"tipo": "caixa", "lados": [20, 20, 10]}},
+            {"nome": "furo", "faz": "tirar", "posicao": [0, 0, 4],
+             "forma": {"tipo": "furo", "diametro": "furo", "altura": 7}}]
+    }))
+    .unwrap();
+    let uso = motor::contrato::Uso::padrao().unwrap();
+    let mut f = formula;
+    f.abastecer(&uso).unwrap();
+    let mut c = encaixe(0.0);
+    c.objetos[0].malha = f.gerar().unwrap().malha;
+    c.objetos[0].formula = Some(Box::new(f));
+    let r = conferir_pecas(&[&gravar(&p, "par.mixer", &c), "--tipo", "pino"]).unwrap();
+    diz(&r, &["0.30"]);
 }
 
 /// Item 8.44: quem lê o JSON também fica sabendo que não havia peças perto.

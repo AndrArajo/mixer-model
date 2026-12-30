@@ -7,6 +7,7 @@ use crate::{
     camadas::{Config, parecido},
     encaixe::Encaixes,
     esquema,
+    medida::Medidas,
     onde::Onde,
     perfil::Perfil,
     plugin::{Plugin, Tipo, listar},
@@ -126,6 +127,8 @@ impl Contrato {
 pub struct Uso {
     pub perfil: Perfil,
     pub encaixes: Encaixes,
+    /// As medidas anotadas no trabalho. Fora de um trabalho, nenhuma.
+    pub medidas: Medidas,
 }
 
 impl Uso {
@@ -133,6 +136,7 @@ impl Uso {
         Ok(Self {
             perfil: config.perfil(perfil)?,
             encaixes: config.encaixes()?,
+            medidas: Medidas::new(),
         })
     }
 

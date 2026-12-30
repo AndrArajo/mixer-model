@@ -8,6 +8,7 @@ mod arquivos;
 mod comum;
 mod configuracao;
 mod externo;
+mod formula;
 mod geometria;
 mod imagem;
 mod medir;

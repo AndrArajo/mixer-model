@@ -501,7 +501,8 @@ const TIRAR: &str = "Ela fura com uma bola ou caixa. Para tirar a área inteira:
                      apagar_peca objeto=\"solta\"";
 
 fn conferir(s: &Sessao, l: &Linha) -> Result<(), String> {
-    let uso = Uso::novo(&s.trabalho.config, &s.trabalho.ficha.perfil)?;
+    let mut uso = Uso::novo(&s.trabalho.config, &s.trabalho.ficha.perfil)?;
+    uso.medidas = s.trabalho.medidas()?;
     for p in l.passos.iter().flat_map(Passo::tentativas) {
         if p.operacao {
             let mut campos = p.campos.clone();
@@ -574,7 +575,8 @@ fn mais_fracas(s: &mut Sessao, plano: &Value) -> Result<Vec<String>, String> {
     for k in ["op", "objeto", "zona", "espera"] {
         campos.as_object_mut().map(|o| o.remove(k));
     }
-    let uso = Uso::novo(&s.trabalho.config, &s.trabalho.ficha.perfil)?;
+    let mut uso = Uso::novo(&s.trabalho.config, &s.trabalho.ficha.perfil)?;
+    uso.medidas = s.trabalho.medidas()?;
     let menores = s.registro.chamar_com(nome, &campos, &uso)?.menores();
     let mut planos = Vec::new();
     for troca in menores {

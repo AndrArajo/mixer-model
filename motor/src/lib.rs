@@ -10,6 +10,7 @@ mod area;
 pub mod arquivos;
 mod configuracao;
 mod externo;
+pub mod formula;
 mod geometria;
 mod imagem;
 mod medir;

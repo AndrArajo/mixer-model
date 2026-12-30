@@ -18,7 +18,7 @@ use malha::{
     alisar, arrumar, corte, desencostar, furos, normais, refazer, sobras, subdividir_liso,
     superficie,
 };
-use solido::{criar, parede, solidos, vao, volume};
+use solido::{criar, parede, por_formula, solidos, vao, volume};
 
 pub(crate) use apoio::na_reta;
 pub use apoio::{Direcao, Ima, Orientacao, Plano, Ponto};

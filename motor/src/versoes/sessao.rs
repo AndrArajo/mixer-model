@@ -7,8 +7,10 @@ use crate::{
     conferencia::{Conferencia, Copias, Regras, Trava, conferir_arranjo, conferir_copias},
     contrato::{Chamada, Contrato, Dado, Registro, Uso},
     esforco::Cargas,
+    formula::guarda::{Guarda, cuida},
     guia::Guia,
     livre::invadiu,
+    medida::Medidas,
     operacoes::{com_modificadores, copias},
     plano::Plano,
     plugin::{Autorizacao, Meio, Tipo},
@@ -95,6 +97,8 @@ struct Contexto<'a> {
     travas: BTreeMap<String, Trava>,
     perfil: &'a str,
     config: &'a Config,
+    /// As medidas anotadas no trabalho, para as peças por fórmula.
+    medidas: Medidas,
     /// Para o que roda fora do motor.
     pasta: &'a Path,
     lugar: String,
@@ -116,7 +120,8 @@ impl Contexto<'_> {
             tentativa: 0,
         };
         let config = plano.configurar(self.config)?;
-        let uso = Uso::novo(&config, plano.perfil.as_deref().unwrap_or(self.perfil))?;
+        let mut uso = Uso::novo(&config, plano.perfil.as_deref().unwrap_or(self.perfil))?;
+        uso.medidas.clone_from(&self.medidas);
         let aceita = plano.aceitar.contains_key("parede");
         let parede = (!aceita).then_some(uso.perfil.parede_min_mm);
         // Conferir todos os pedidos antes de começar: um erro no fim não gasta o começo.
@@ -177,11 +182,38 @@ impl Contexto<'_> {
             let modelo = chamada.modelo().map(|z| self.guia.faces(&z, &posta));
             let modelo = modelo.transpose().map_err(|e| format!("{op}: {e}"))?;
             let onde = alcance.onde(dita).com_modelo(modelo);
+            // Na peça mista a operação age na casca; o encaixe exato volta por cima depois.
             let arranjo: Vec<_> = atual.objetos.iter().map(Objeto::sem_malha).collect();
+            let mut guarda = Guarda::nova(&atual);
+            let mut altera = chamada.contrato.altera.clone();
+            let onde = if !cuida(op) && guarda.abrir(&mut atual, &alvo) {
+                let aberta = atual.toda_no_lugar();
+                // O encontro com a parte exata ganha outros triângulos.
+                altera.push(Dado::Triangulos);
+                let mut na_casca =
+                    (achada.zona).achar(&aberta, &self.guia.regioes, plano.margem)?;
+                if dita {
+                    na_casca.dar_folga(chamada.folga());
+                }
+                let modelo = chamada.modelo().map(|z| self.guia.faces(&z, &aberta));
+                let modelo = modelo.transpose().map_err(|e| format!("{op}: {e}"))?;
+                na_casca.onde(dita).com_modelo(modelo)
+            } else {
+                onde
+            };
             let feito = match chamada.de_fora() {
                 Some((p, v)) => p.mudar(&mut atual, &alvo, (&zona, &achada.zona), v, &meio),
                 None => chamada.aplicar_em(&mut atual, &alvo, &onde),
             };
+            let feito = feito.and_then(|()| {
+                let avisos = if cuida(op) {
+                    guarda.contar(&atual)
+                } else {
+                    guarda.fechar(&mut atual)?
+                };
+                r.avisos.extend(avisos);
+                Ok(())
+            });
             if let Err(e) = feito {
                 r.motivos.push(format!("{op}: {e}"));
                 break;
@@ -189,7 +221,7 @@ impl Contexto<'_> {
             let regras = Regras {
                 zona: &alcance,
                 travas: &self.travas,
-                altera: &chamada.contrato.altera,
+                altera: &altera,
                 mudanca_max_mm: chamada.contrato.mudanca_max_mm,
                 // A forma de uma versão daqui já valeu antes: ela pode voltar como era.
                 parede_min_mm: parede.filter(|_| !da_propria_pasta(op, &p.parametros, self.pasta)),
@@ -251,12 +283,20 @@ impl Contexto<'_> {
             parede_min_mm: Some(self.config.perfil(self.perfil)?.parede_min_mm),
         };
         let arranjo: Vec<_> = cena.objetos.iter().map(Objeto::sem_malha).collect();
-        let copias = copias_feitas(&[], &p.cena, &[])?;
+        let mut chega = p.cena.clone();
+        match Guarda::nova(cena).fechar(&mut chega) {
+            Ok(l) => r.avisos.extend(l),
+            Err(e) => {
+                r.motivos.push(format!("{}: {e}", p.nome));
+                return Ok(r);
+            }
+        }
+        let copias = copias_feitas(&[], &chega, &[])?;
         let nova = julgar(
             &mut r,
             &p.nome,
             (&posta, &arranjo),
-            (&p.cena, &copias),
+            (&chega, &copias),
             &regras,
         );
         if r.motivos.is_empty() {
@@ -265,7 +305,7 @@ impl Contexto<'_> {
                 .extend(l.into_iter().map(|m| format!("{}: {m}", p.nome)));
         }
         if r.motivos.is_empty() {
-            r.cena = Some(p.cena.clone());
+            r.cena = Some(chega);
         }
         r.segundos = inicio.elapsed().as_secs_f64();
         Ok(r)
@@ -419,6 +459,7 @@ impl Sessao {
             travas: self.trabalho.travas()?,
             perfil: &self.trabalho.ficha.perfil,
             config: &self.trabalho.config,
+            medidas: self.trabalho.medidas()?,
             pasta: &self.trabalho.pasta,
             lugar: self.lugar(),
             autorizado: self.autorizado,
@@ -651,6 +692,7 @@ impl Sessao {
             travas: BTreeMap::new(),
             perfil: &trabalho.ficha.perfil,
             config: &trabalho.config,
+            medidas: trabalho.medidas()?,
             pasta: &trabalho.pasta,
             lugar: String::new(),
             autorizado: Autorizacao::default(),

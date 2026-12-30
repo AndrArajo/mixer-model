@@ -45,6 +45,11 @@ pub fn registrar(r: &mut Registro) {
     r.registrar::<super::pecas::Esconder>();
     r.registrar::<super::pecas::TravarPeca>();
     r.registrar::<super::criar::Criar>();
+    r.registrar::<super::por_formula::PecaFormula>();
+    r.registrar::<super::por_formula::JuntarFormula>();
+    r.registrar::<super::por_formula::TrocarMedida>();
+    r.registrar::<super::por_formula::EsculpirCasca>();
+    r.registrar::<super::por_formula::VirarMalha>();
     r.registrar::<super::volume::Extrudar>();
     r.registrar::<super::volume::InserirFace>();
     r.registrar::<super::volume::Chanfrar>();

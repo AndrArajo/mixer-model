@@ -455,7 +455,7 @@ fn a_ficha_diz_o_que_o_jeito_e() {
     escrever(&p, "a", "detector", "true", json!({"recebe": []}));
     let r = Registro::de(&Config::padrao().com_plugins(&p.0.join("plugins")));
     assert_eq!(r.ofertas(Tipo::Detector).count(), 1);
-    assert_eq!(r.verbos().len(), 15, "sem pedido de fora, só os da casa");
+    assert_eq!(r.verbos().len(), 19, "sem pedido de fora, só os da casa");
 }
 
 /// O `plugin testar` roda também o pedido, o detector e o validador.

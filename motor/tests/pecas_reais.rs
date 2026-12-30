@@ -303,6 +303,7 @@ fn nada_invade_a_zona_livre_dos_oculos() {
     let mut o = Oficina::nova("livre", &c, None);
     let l = Livre {
         de: Zona::ler(&json!({"centro": vago.to_array(), "raio": raio})).unwrap(),
+        formula: None,
         distancia_mm: 0.5,
         pecas: vec![],
         motivo: "os óculos entram depois".into(),

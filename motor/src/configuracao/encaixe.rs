@@ -15,6 +15,32 @@ pub struct Encaixes {
     pub pino: Pinos,
     pub conferir: Conferir,
     pub cupom: Cupom,
+    #[serde(default)]
+    pub casca: Casca,
+}
+
+/// A casca da peça mista: a parte que se esculpe em volta do encaixe exato.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Casca {
+    /// Quanto em volta da parte exata a escultura não pode mexer.
+    #[schemars(range(min = 0.0, max = 20.0))]
+    pub margem_mm: f64,
+    /// Tamanho dos triângulos que ela ganha, para o pincel ter o que mexer.
+    #[schemars(range(min = 0.1, max = 20.0))]
+    pub aresta_mm: f64,
+}
+
+/// O valor de fábrica, para a configuração escrita antes de haver casca.
+impl Default for Casca {
+    fn default() -> Self {
+        let v: serde_json::Value =
+            serde_json::from_str(include_str!("../../padroes/encaixes.json")).unwrap_or_default();
+        serde_json::from_value(v["casca"].clone()).unwrap_or(Self {
+            margem_mm: 1.0,
+            aresta_mm: 1.0,
+        })
+    }
 }
 
 /// Um jeito de duas peças se encaixarem. A folga é sempre por lado.

@@ -302,6 +302,24 @@ fn do_perfil() -> Vec<(&'static str, Value, Olhar)> {
 /// Os que não mudam conta nenhuma: o texto, o que é do projeto e o que vai inteiro para o 3MF.
 const SO_GUARDA: [&str; 3] = ["descricao", "extra", "fatiador"];
 
+/// Uma peça por fórmula com a casca liberada para esculpir.
+fn esculpida(c: &Config) -> Cena {
+    let mut cena = Cena::default();
+    let r = Registro::default();
+    let passos = json!([
+        {"nome": "corpo", "forma": {"tipo": "caixa", "lados": [20, 20, 10]}},
+        {"nome": "furo", "faz": "tirar", "forma": {"tipo": "furo", "diametro": 4, "altura": 10}}]);
+    for (op, p) in [
+        ("peca_formula", json!({"nome": "base", "passos": passos})),
+        ("esculpir_casca", json!({"peca": "base", "exato": ["furo"]})),
+    ] {
+        let alvo: Vec<usize> = (0..cena.objetos.len()).collect();
+        let feita = r.chamar_com(op, &p, &uso(c)).unwrap();
+        feita.aplicar(&mut cena, &alvo).unwrap();
+    }
+    cena
+}
+
 fn dos_encaixes() -> Vec<(&'static str, Value, Olhar)> {
     let tipo = |f: f64, t: &'static str| Box::new(move |c: &Config| par(c, f, t)) as Olhar;
     let com_o_tipo = |t: &'static str| {
@@ -394,6 +412,19 @@ fn dos_encaixes() -> Vec<(&'static str, Value, Olhar)> {
         ),
         ("conferir.casca_mm", json!(0.5), Box::new(casca)),
         ("conferir.caminho_passo_mm", json!(2), Box::new(montagem)),
+        (
+            "casca.margem_mm",
+            json!(2.5),
+            Box::new(|c| {
+                let f = esculpida(c).objetos.remove(0).formula;
+                format!("{:?}", f.unwrap().margem_mm)
+            }),
+        ),
+        (
+            "casca.aresta_mm",
+            json!(3),
+            Box::new(|c| esculpida(c).triangulos().to_string()),
+        ),
         ("cupom.folgas_mm", json!([0.1, 0.2]), Box::new(cupom)),
         ("cupom.margem_mm", json!(6), Box::new(cupom)),
         ("cupom.altura_mm", json!(9), Box::new(cupom)),

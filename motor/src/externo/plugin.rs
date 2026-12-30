@@ -8,11 +8,14 @@
 use crate::{
     Arvore, Cena, Objeto, arquivos,
     camadas::Config,
+    contrato::Uso,
     esforco::{Cargas, Pior, empacotar_fisica, pintar_valores},
     formas::esfera,
+    formula::Formula,
     guia::Guia,
     insumos::{Escolha, Insumo, Pacote, empacotar},
     mapas::diferenca,
+    medida::Medidas,
     perfil::Perfil,
     plano::Plano,
     regiao::Forma,
@@ -53,6 +56,8 @@ const CANCELAR: &str = "cancelar";
 pub(super) struct Resposta {
     erro: Option<String>,
     malha: Option<String>,
+    /// Arquivo com a fórmula nova da peça, no lugar da malha.
+    formula: Option<String>,
     imagem: Option<String>,
     alvo: Option<String>,
     arquivo: Option<String>,
@@ -299,6 +304,35 @@ impl Plugin {
         let (pasta, r, pacote) = self.chamar(cena, p, m)?;
         let pacote = pacote.ok_or("a proposta ficou sem o recorte")?;
         let mut cena = cena.clone();
+        if r.formula.is_some() {
+            if r.malha.is_some() || r.imagem.is_some() {
+                let nome = self.nome();
+                return Err(format!(
+                    "{nome}: devolva a fórmula ou a malha, uma das duas"
+                ));
+            }
+            let a = self.arquivo(&pasta, r.formula.as_ref(), "fórmula")?;
+            let texto = fs::read_to_string(&a).map_err(|e| e.to_string())?;
+            let nova = Formula::escrita(&texto).map_err(|e| format!("{}: {e}", self.nome()))?;
+            let i = cena.peca(&pacote.encaixe.peca)?;
+            let uso = Uso {
+                perfil: m.perfil.clone(),
+                encaixes: m.config.encaixes()?,
+                medidas: Medidas::new(),
+            };
+            let o = &mut cena.objetos[i];
+            // Onde a peça está e o que nela é exato quem diz é o motor.
+            let velha = o.formula.as_ref();
+            let velha = velha.ok_or_else(|| format!("{} não é uma peça por fórmula", o.nome))?;
+            let nova = Formula {
+                lugar: velha.lugar,
+                exatos: velha.exatos.clone(),
+                margem_mm: velha.margem_mm,
+                ..nova
+            };
+            o.com_formula(nova, &uso, &mut cena.materiais)?;
+            return Ok(cena);
+        }
         if r.malha.is_some() || r.imagem.is_none() {
             let a = self.arquivo(&pasta, r.malha.as_ref(), "malha")?;
             let volta = arquivos::ler(&a, None)?.cena;
@@ -381,6 +415,16 @@ impl Plugin {
             None => Ok(v),
         }
     }
+}
+
+/// A peça em que se testa o plug-in de fórmula: 20 mm de diâmetro e de altura.
+fn cilindro() -> Result<Cena, String> {
+    let f = r#"{"medidas": {"diametro": 20, "altura": 20}, "passos": [{"nome": "corpo",
+        "forma": {"tipo": "cilindro", "diametro": "diametro", "altura": "altura"}}]}"#;
+    let f = Formula::escrita(f)?;
+    let mut c = Cena::de("Figura", f.gerar()?.malha);
+    c.objetos[0].formula = Some(Box::new(f));
+    Ok(c)
 }
 
 /// Um pedido a um plug-in sobre a figura de uma sessão.
@@ -638,14 +682,25 @@ impl Plugin {
             criterio: Default::default(),
             criado_em: String::new(),
         };
-        let mut s = Sessao::abrir(Trabalho::criar(&pasta.join("teste"), ficha, &bola)?)?;
+        // Quem trabalha com fórmula ganha um cilindro por fórmula, no lugar da bola.
+        let por_formula = self.ficha.recebe.contains(&Insumo::Formula);
+        let amostra = if por_formula {
+            cilindro()?
+        } else {
+            bola.clone()
+        };
+        let mut s = Sessao::abrir(Trabalho::criar(&pasta.join("teste"), ficha, &amostra)?)?;
         let topo = Forma::Esfera {
             centro: [0.0, 0.0, 20.0],
             raio: 5.0,
         };
         let c = Chamado {
             plugin: self,
-            zona: Zona::Forma(topo),
+            zona: if por_formula {
+                Zona::Tudo
+            } else {
+                Zona::Forma(topo)
+            },
             parametros: self.ficha.exemplo.clone(),
             autorizado: a,
             cargas: Cargas::default(),

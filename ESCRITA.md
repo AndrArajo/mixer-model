@@ -192,6 +192,27 @@ nomear "capa" = "capa + parte 12"              corrige o nome para as próximas 
 - **`com imagem`** mostra antes e depois, com um close quando a mudança é pequena, e em cores quando a cor muda. `sem sombra` tira a sombra.
 - **Ordens:** `ver`, `comparar v01 com v03`, `conferir tudo`, `aceitar`, `travar`, `zona livre`, `cupom`, `serviu`, `onde nasceu`, `chamar`, `exportar`, `ir para v03`. No terminal, `ajuda ordens` mostra um exemplo de cada.
 
+### Peça por fórmula (etapa 8B)
+
+```
+construir peca=base forma=cilindro diametro=60 altura=4
+construir peca=base parte=pinos forma=cilindro diametro=5 altura=4 x=20 z=4 vezes=3
+construir peca=base parte=furo forma=furo diametro="pinos_diametro + 2 * folga(pino)" altura=4
+construir peca=Figura parte=base forma=cilindro diametro=60 altura=4 z=-3
+trocar peca=base medida=diametro valor=70                      `simular` antes mostra em mm o que muda
+trocar medidas={"diametro": 70, "altura": 5}
+esculpir peca=base exato=pinos,furo,apoio                      o resto se alisa; `exato=nada` larga a fórmula
+em "olho direito": contornar marca=sulco comprimento=8 altura=4 largura=0.8 profundidade=0.4
+em "olho direito": contornar marca=relevo comprimento=8 altura=4 largura=0.8 profundidade=0.4 espelhar="olho esquerdo"
+trocar medida=contorno_largura valor=1
+```
+
+- **Formas:** caixa, cilindro, furo, cone, esfera, anel, rosca (`rosca=M10x1`) e texto. Contorno, tubo e peça de vários passos vão em `passos=[...]`, com as medidas em `medidas={...}`.
+- **Medida:** cada número ganha nome. A parte põe o dela na frente, como `pinos_diametro`. No lugar do número cabe uma conta com `+ - * /`, outra medida e `folga(TIPO)`.
+- **Peça que já existe:** com `parte=`, a figura ou a peça recebe só aquela parte. Trocar a medida refaz a partir da figura sem ela: não sobra marca.
+- **Esculpir:** alisar ou mover pontos de uma peça por fórmula é recusado até alguém dizer o que fica exato.
+- **`contornar`:** `marca` é `sulco`, `relevo` ou `pintura`. Curva própria vai em `curva={...}`, e linha que não fecha leva `aberta`. Não cabe na área ou a pele dobra demais: recusa e diz onde.
+
 ### Arquivo da figura (parte 5)
 
 `figura.txt` fica na pasta do trabalho e diz como a figura precisa ficar, e não o que fazer. O motor mede, mostra o que falta e faz só isso. Rodar de novo não muda nada.

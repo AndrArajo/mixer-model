@@ -15,7 +15,7 @@ use motor::{
 };
 use serde_json::{Value, json};
 
-const CASA: [&str; 15] = [
+const CASA: [&str; 19] = [
     "consertar",
     "separar",
     "unir",
@@ -31,6 +31,10 @@ const CASA: [&str; 15] = [
     "passar",
     "ligar",
     "deitar",
+    "construir",
+    "trocar",
+    "esculpir",
+    "contornar",
 ];
 
 #[test]

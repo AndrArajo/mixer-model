@@ -45,7 +45,7 @@ fn insumos_monta_o_pacote() {
     recusa(insumos(&[&t]), "diga a área");
     recusa(
         insumos(&[&t, "--zona", TOPO, "--partes", "alma"]),
-        "recorte, textura, vistas, mapas e fisica",
+        "recorte, textura, vistas, mapas, fisica e formula",
     );
     recusa(
         insumos(&[&t, "--zona", TOPO, "--lado", "9"]),

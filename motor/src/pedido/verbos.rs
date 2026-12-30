@@ -1,6 +1,7 @@
 //! Os pedidos simples, o nível de cima: "engrossar o indicador até 1,6 mm". Cada um tem um
 //! esquema, como as operações, e vira um plano delas. O que faltar vem do perfil e é dito na
-//! resposta. Os do motor estão em `simples.rs`, `parecidos.rs` e `de_pecas.rs`.
+//! resposta. Os do motor estão em `simples.rs`, `parecidos.rs`,
+//! `de_pecas.rs` e `por_formula.rs`.
 
 pub use super::simples::{
     Alisar, Consertar, Em, Encaixar, Engrossar, Mover, Prende, Preparo, Reto, Separar, Unir,
@@ -8,6 +9,7 @@ pub use super::simples::{
 
 pub use super::de_pecas::{Deitar, Ligar, Passar};
 pub use super::parecidos::{Aumentar, Como, Igualar, IrPara};
+pub use super::por_formula::{Construir, Contornar, Esculpir, Trocar};
 
 use super::contrato::Uso;
 use crate::{Cena, consertar::Quais, esquema, guia::Guia, plugin::Plugin};
@@ -260,5 +262,9 @@ pub(super) fn da_casa() -> Vec<(Verbo, Preparar)> {
         verbo::<Passar>(),
         verbo::<Ligar>(),
         verbo::<Deitar>(),
+        verbo::<Construir>(),
+        verbo::<Trocar>(),
+        verbo::<Esculpir>(),
+        verbo::<Contornar>(),
     ]
 }

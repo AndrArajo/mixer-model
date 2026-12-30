@@ -1,6 +1,6 @@
 //! A cena: as peças, com lugar, pai, materiais e imagens.
 
-use crate::{Malha, operacoes::com_modificadores};
+use crate::{Malha, formula::Formula, operacoes::com_modificadores};
 use glam::{DAffine3, DQuat, DVec3};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -45,6 +45,13 @@ pub struct Objeto {
     /// Feita de partes soltas de propósito, como um jogo de pinos.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub soltas: bool,
+    /// Peça por fórmula: a malha é o que ela deu, e se refaz quando uma medida muda.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub formula: Option<Box<Formula>>,
+    /// Peça mista, ou figura com parte por fórmula: a malha de antes dos passos exatos. O
+    /// arquivo guarda como mais um objeto.
+    #[serde(skip)]
+    pub casca: Option<Box<Objeto>>,
 }
 
 /// O lado da peça que fica na mesa da impressora, nas medidas da própria peça.
@@ -119,6 +126,8 @@ impl Objeto {
             modificadores: vec![],
             mesa: None,
             soltas: false,
+            formula: None,
+            casca: None,
         }
     }
 
@@ -131,6 +140,8 @@ impl Objeto {
             grupo: self.grupo.clone(),
             arestas_vivas: self.arestas_vivas.clone(),
             modificadores: self.modificadores.clone(),
+            formula: self.formula.clone(),
+            casca: None,
             ..*self
         }
     }
@@ -233,6 +244,17 @@ impl Cena {
             let limite = self.materiais.len();
             if o.malha.material.iter().any(|&m| usize::from(m) >= limite) {
                 return erro("usa material que não existe");
+            }
+            if let Some(c) = &o.casca {
+                c.malha
+                    .verificar()
+                    .map_err(|m| format!("{}, casca: {m}", o.nome))?;
+                if o.formula.is_none() {
+                    return erro("tem casca, e falta a fórmula");
+                }
+                if c.malha.material.iter().any(|&m| usize::from(m) >= limite) {
+                    return erro("a casca usa material que não existe");
+                }
             }
             // Subir mais vezes do que há objetos só acontece em círculo.
             let (mut pai, mut passos) = (o.pai, 0);
@@ -412,7 +434,8 @@ impl Cena {
     /// Tira os materiais e as imagens que nenhuma peça usa.
     pub fn so_o_usado(&mut self) {
         let mut usados = vec![false; self.materiais.len()];
-        for o in &self.objetos {
+        let cascas = self.objetos.iter().filter_map(|o| o.casca.as_deref());
+        for o in self.objetos.iter().chain(cascas) {
             o.malha
                 .material
                 .iter()
@@ -427,11 +450,12 @@ impl Cena {
             l.collect()
         };
         let para = novo(&usados);
+        let trocar = |m: &mut u16| *m = para[usize::from(*m)] as u16;
         for o in &mut self.objetos {
-            o.malha
-                .material
-                .iter_mut()
-                .for_each(|m| *m = para[usize::from(*m)] as u16);
+            o.malha.material.iter_mut().for_each(trocar);
+            if let Some(c) = &mut o.casca {
+                c.malha.material.iter_mut().for_each(trocar);
+            }
         }
         let mut l = usados.iter();
         self.materiais.retain(|_| *l.next().unwrap_or(&true));

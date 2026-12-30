@@ -149,6 +149,12 @@ impl Conta {
         if f.e_palavra(0) {
             let p = f.escrito(0);
             f.i += 1;
+            // `folga(deslizante)` é um nome só: a folga daquele encaixe.
+            if limpo(p) == "folga" && f.e_sinal(0, "(") && f.e_palavra(1) && f.e_sinal(2, ")") {
+                let nome = format!("folga({})", f.escrito(1));
+                f.i += 3;
+                return Ok(Self::Nome(nome));
+            }
             // `0.4mm` é 0.4: conta de impressão é sempre em mm.
             let n = p.strip_suffix("mm").and_then(|n| n.parse::<f64>().ok());
             if n.is_none() && p.contains(['-', '/']) {
@@ -236,6 +242,7 @@ impl fmt::Display for Conta {
                 let so = Fila::nova(n).is_ok_and(|q| {
                     matches!(q.letra(0), Some(x) if x.tipo == Tipo::Palavra && x.ate == n.len())
                 });
+                let so = so || n.starts_with("folga(");
                 let so = so && matches!(Self::ler(n), Ok(Self::Nome(m)) if m == *n);
                 if so {
                     f.write_str(n)

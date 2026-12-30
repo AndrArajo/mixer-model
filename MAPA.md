@@ -103,6 +103,21 @@ A porta para programas de fora, que recebem insumos e só propõem.
 - `insumos.rs`: Insumos: a área escolhida num pacote que qualquer programa consegue usar, e o encaixe para trazer o resultado de volta ao lugar.
 - `plugin.rs`: Plug-ins: programas à parte, em qualquer linguagem.
 
+## `motor/src/formula`
+
+A peça por fórmula: formas, medidas com nome e contas, que só viram triângulos na hora de juntar, conferir ou exportar.
+
+- `contas.rs`: As medidas da fórmula: cada nome vira um número, e o que não dá certo é recusado aqui, com o nome e o motivo.
+- `contorno.rs`: Contorno plano feito de linhas e arcos, com furos, e a troca dos arcos por lados retos com o erro sempre para o lado da folga.
+- `formas.rs`: Cada forma da fórmula vira um sólido fechado de triângulos, com conta em `f64`.
+- `gerar.rs`: Da fórmula aos triângulos: cada passo vai para o lugar dele e entra na conta, em `f64`.
+- `guarda.rs`: O que acontece com a peça por fórmula quando uma operação de malha passa por ela: levada de lugar, a fórmula vai junto; esculpida, só na casca da peça mista.
+- `letras.rs`: As letras de um arquivo de fonte viram contornos, guardados na própria fórmula: a peça se refaz igual em outra máquina, sem o arquivo.
+- `mista.rs`: A peça mista: a casca é malha, e se esculpe; os passos exatos entram por último, por cima dela.
+- `mudar.rs`: Trocar medida, levar a peça de um lugar para outro e dizer em mm o que mudou.
+- `na_pele.rs`: O contorno deitado na pele curva da figura: sulco, relevo ou só pintura.
+- `rosca.rs`: A rosca: uma barra com o perfil básico de 60 graus.
+
 ## `motor/src/geometria`
 
 A figura em triângulos e as contas de espaço que o resto usa.
@@ -207,6 +222,7 @@ As operações do motor, cada uma com o seu contrato.
 - `solido/criar.rs`: Peça nova a partir de uma forma pronta. Operações: `criar`.
 - `solido/mod.rs`: Cria, soma e tira volume: formas prontas, sólidos, parede e vão.
 - `solido/parede.rs`: A espessura da peça: engrossar só onde ela é fina e deixar oco com parede certa. Operações: `engrossar`, `casca`.
+- `solido/por_formula.rs`: Peça por fórmula: criar, juntar com a figura, trocar medida, esculpir só a casca e virar malha. Operações: `peca_formula`, `juntar_formula`, `trocar_medida`, `esculpir_casca`, `virar_malha`.
 - `solido/solidos.rs`: As operações de sólido: somar e tirar formas, juntar e descontar peças inteiras, cortar a figura em duas com pino de encaixe e fundir um sólido calculado fora. Operações: `adicionar_forma`, `remover_forma`, `booleana`, `dividir`, `fechar_npz`.
 - `solido/vao.rs`: Fechar vão estreito e tirar o que é fino demais, pelo volume, e abrir uma fresta. Operações: `fechar_sdf`, `fresta`.
 - `solido/volume.rs`: Criar volume a partir da superfície: extrudar, inserir, chanfrar, dar espessura, ligar bordas, preencher e envoltória. Operações: `extrudar`, `inserir_face`, `chanfrar`, `dar_espessura`, `ligar_bordas`, `preencher`, `envoltoria`.
@@ -238,6 +254,7 @@ O pedido, do JSON à conferência do que mudou.
 - `linha/variar.rs`: Vários valores numa linha só: `simular em "capa": engrossar ate={1.2 | 1.6}` vira uma linha para cada valor.
 - `parecidos.rs`: Pedidos que olham para outra área ou outra versão: igualar ao outro lado, trazer como estava numa versão, levar para um ponto exato e aumentar só um pouco.
 - `plano.rs`: O plano: um pedido em JSON, no mesmo formato do projeto antigo.
+- `por_formula.rs`: Os pedidos da peça por fórmula: construir, trocar uma medida, esculpir só a casca e contornar uma área da figura.
 - `simples.rs`: Os oito pedidos simples do motor: consertar, separar, unir, engrossar, alisar, mover, encaixar e preparar.
 - `verbos.rs`: Os pedidos simples, o nível de cima: "engrossar o indicador até 1,6 mm".
 
@@ -289,6 +306,7 @@ O trabalho de uma figura: sessão, versões, critério, medidas e entrega.
 - `testes/motor/arquivos`: caso, formatos
 - `testes/motor/configuracao`: camadas, presos
 - `testes/motor/externo`: esforco, examinador, ficha, insumos, plugin
+- `testes/motor/formula`: contas, contorno, fora, formas, gerar, letras, na_pele, pedidos, recusas, rosca, usar
 - `testes/motor/geometria`: biblioteca_externa, cruzar, espelho, formas, malha, obra, pintura, poligono, recorte
 - `testes/motor/imagem`: etiquetas, vistas
 - `testes/motor/medir`: camada, defeitos, fisica, impressao, medidas, primeira, regras
@@ -301,6 +319,6 @@ O trabalho de uma figura: sessão, versões, critério, medidas e entrega.
 - `testes/motor/operacoes/solido`: criar, parede, solidos, vao, volume
 - `testes/motor/pedido`: completar, conferencia, contrato, de_pecas, figura, linha, opcao, ordem, parecidos, pergunta, plano, verbos
 - `testes/motor/versoes`: consertar, cuidados, entrega, escolher, figura, imprimir, lembrados, mostrar, pedir, problemas, seguir, sessao, trabalho
-- `testes/plugins`: teste_inflar, teste_tombar
+- `testes/plugins`: teste_chanfrar, teste_inflar, teste_tombar
 - `testes/scripts`: cobertura, empacotar, entregas, fases, mapa, rapido, teste_mapa, tudo, um_por_processo
-- `motor/tests`: casos_reais, edicao_real, fio_real, linha_real, lista_de_areas, medidas_reais, pecas_reais, pedidos_reais, solidos_reais
+- `motor/tests`: casos_reais, edicao_real, fio_real, formula_real, linha_real, lista_de_areas, medidas_reais, pecas_reais, pedidos_reais, solidos_reais

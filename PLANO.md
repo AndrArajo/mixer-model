@@ -524,34 +524,44 @@ Fica para depois, sem refazer nada: perguntar entre versões, como `mostrar pare
 A figura continua em triângulos: rosto e cabelo esculpidos não têm fórmula. Já base, pino, encaixe, logo e peça técnica passam a ser guardados como fórmula: formas, medidas com nome e contas. Hoje a medida se perde assim que a forma é criada, e o cilindro sai com 32 lados, o que dá 0,14 mm de erro num de 60 mm, contra uma folga deslizante de 0,20.
 
 **Guardar**
-- [ ] 8B.1 Dois tipos de peça na cena: malha ou fórmula. A fórmula é uma árvore de formas, posições, uniões, subtrações e intersecções, com conta em `f64`, salva no `.mixer` e em cada versão. Arquivo antigo abre igual.
-- [ ] 8B.2 Medida com nome e conta simples, como `furo = tubo + 2 * folga(deslizante)`. Usa a origem e a confirmação da 3.11. Recusar conta em círculo, nome que não existe e medida impossível.
-- [ ] 8B.3 Triângulos só quando precisa, com erro máximo em mm (0,01 de padrão) e lados calculados pelo raio. O erro cai sempre para o lado da folga: o furo nunca sai menor nem o eixo maior que o pedido. Mesma saída com qualquer número de núcleos.
+- [x] 8B.1 Dois tipos de peça na cena: malha ou fórmula. A fórmula é uma árvore de formas, posições, uniões, subtrações e intersecções, com conta em `f64`, salva no `.mixer` e em cada versão. Arquivo antigo abre igual.
+- [x] 8B.2 Medida com nome e conta simples, como `furo = tubo + 2 * folga(deslizante)`. Usa a origem e a confirmação da 3.11. Recusar conta em círculo, nome que não existe e medida impossível.
+- [x] 8B.3 Triângulos só quando precisa, com erro máximo em mm (0,01 de padrão) e lados calculados pelo raio. O erro cai sempre para o lado da folga: o furo nunca sai menor nem o eixo maior que o pedido. Mesma saída com qualquer número de núcleos.
 
 **Formas**
-- [ ] 8B.4 As prontas da etapa 5, agora por fórmula: caixa, cilindro, cone, esfera, anel, tubo e texto.
-- [ ] 8B.5 Contorno com linhas, arcos e furos: esticar, com ou sem inclinação, girar em torno de um eixo e ligar dois contornos.
-- [ ] 8B.6 Rosca interna e externa: diâmetro, passo, comprimento, mão e folga. Tabela das roscas comuns, com a norma de onde veio cada valor.
-- [ ] 8B.7 Canto arredondado e chanfro como medida da forma: caixa, cilindro, furo e contorno. Aresta qualquer, depois de unir, fica para o plug-in.
+- [x] 8B.4 As prontas da etapa 5, agora por fórmula: caixa, cilindro, cone, esfera, anel, tubo e texto.
+- [x] 8B.5 Contorno com linhas, arcos e furos: esticar, com ou sem inclinação, girar em torno de um eixo e ligar dois contornos.
+- [x] 8B.6 Rosca interna e externa: diâmetro, passo, comprimento, mão e folga. Tabela das roscas comuns, com a norma de onde veio cada valor.
+- [x] 8B.7 Canto arredondado e chanfro como medida da forma: caixa, cilindro, furo e contorno. Aresta qualquer, depois de unir, fica para o plug-in.
 
 **Mudar e usar**
-- [ ] 8B.8 Trocar uma medida refaz a peça numa versão nova e diz o que mudou em mm. Dá para simular antes.
-- [ ] 8B.9 Folga por tipo de encaixe tirada do perfil (7.3). A contraparte e a zona livre (7.4 e 7.5) também podem ser fórmula.
-- [ ] 8B.10 Juntar com a figura: base, pino, furo e logo. Só o encontro vira triângulo, e a fórmula fica guardada para refazer com outra medida.
-- [ ] 8B.11 Esculpir ou alisar uma peça por fórmula a transforma em malha, menos a parte exata da peça mista (8B.15). O motor avisa e pergunta antes; a fórmula continua na versão anterior.
-- [ ] 8B.15 Peça mista: o encaixe continua em fórmula e só a casca de fora é esculpida (pedido do André de 29/12/2026).
+- [x] 8B.8 Trocar uma medida refaz a peça numa versão nova e diz o que mudou em mm. Dá para simular antes.
+- [x] 8B.9 Folga por tipo de encaixe tirada do perfil (7.3). A contraparte e a zona livre (7.4 e 7.5) também podem ser fórmula.
+- [x] 8B.10 Juntar com a figura: base, pino, furo e logo. Só o encontro vira triângulo, e a fórmula fica guardada para refazer com outra medida.
+- [x] 8B.11 Esculpir ou alisar uma peça por fórmula a transforma em malha, menos a parte exata da peça mista (8B.15). O motor avisa e pergunta antes; a fórmula continua na versão anterior.
+- [x] 8B.15 Peça mista: o encaixe continua em fórmula e só a casca de fora é esculpida (pedido do André de 29/12/2026).
   - quem pede diz o que fica exato (furo, pino, rosca, face de apoio) e o que pode ser esculpido. Sem dizer, o motor propõe a partir dos encaixes e da zona livre da peça, e pergunta;
   - a parte exata fica travada, com uma margem em mm em volta, que vem da configuração. Escultura que entra nela é recusada, com o lugar;
   - a peça final junta as duas: a parte exata entra por último, por cima da casca, para a medida nunca sair do que a fórmula diz. A parede entre a escultura e o encaixe é conferida;
   - trocar a medida do encaixe refaz só a parte exata e mantém a escultura. Se a parede ficar fina ou a emenda não fechar, recusa e mostra onde;
   - se a mudança for na própria casca, como o diâmetro da base, o motor avisa que a escultura precisa ser refeita e não a estica sozinho.
-- [ ] 8B.12 Pelos comandos simples da etapa 8, com um pedido para criar e um para mudar a medida. Tudo aparece no `ref`, no `decidir` e no mapa.
+- [x] 8B.16 Contorno por fórmula em cima da figura (pedido do André de 30/12/2026), como o do olho:
+  - o contorno da 8B.5, feito de linhas e arcos com medida com nome, deitado sobre a pele curva: a linha acompanha a superfície, e a profundidade é a mesma em toda a volta;
+  - três resultados: sulco, relevo ou só pintura, com largura e profundidade em mm. Limites e parede conferidos como nas outras operações;
+  - preso a uma área com nome, com posição e giro, como `em "olho direito"`. O outro lado usa as mesmas medidas, espelhado. Área que não cabe no contorno ou que dobra demais é recusada, com o lugar;
+  - trocar uma medida refaz a partir da figura sem o contorno, sem acumular marca. Se a figura mudou por baixo depois, o motor aplica de novo na forma atual ou recusa e diz por quê;
+  - fica por fórmula só a linha: o volume da pálpebra e do globo é escultura (etapa 9).
+- [x] 8B.12 Pelos comandos simples da etapa 8, com um pedido para criar e um para mudar a medida. Tudo aparece no `ref`, no `decidir` e no mapa.
 
 **Fora do motor**
-- [ ] 8B.13 Porta para plug-in: entregar a fórmula e as medidas em JSON, e aceitar fórmula de volta, não só malha. Aqui fica só um plug-in de exemplo para teste; o de verdade é o `mixer-cad-plugin` (etapa 17).
-- [ ] 8B.14 Segundo prompt para o projeto de geometria, como o da 7.23: peça nova pode nascer no motor; as antigas continuam no `build123d`.
+- [x] 8B.13 Porta para plug-in: entregar a fórmula e as medidas em JSON, e aceitar fórmula de volta, não só malha. Aqui fica só um plug-in de exemplo para teste; o de verdade é o `mixer-cad-plugin` (etapa 17).
+- [x] 8B.14 Segundo prompt para o projeto de geometria, como o da 7.23: peça nova pode nascer no motor; as antigas continuam no `build123d`.
 
-**Pronto quando:** três peças já entregues do projeto de geometria (uma com rosca, uma com contorno esticado e uma com texto), refeitas por fórmula, ficam a até 0,02 mm do STL de lá; trocar uma medida é um pedido só, e a peça nova passa na conferência; os pinos da sololeving v215, por fórmula, dão a mesma folga de hoje; a eudes47 ganha uma base por fórmula e troca de diâmetro sem mudar a figura; uma base com pinos, alisada só na lateral, mantém furos e pinos a até 0,01 mm da fórmula, antes e depois de trocar a folga; e os arquivos antigos abrem iguais.
+**Ficou em aberto:**
+- [ ] 8B.17 Seguir o `PROMPT_GEOMETRIA_FORMULA.md` numa cópia do projeto de geometria: só dá depois de publicar uma versão com a 8B.
+- [ ] 8B.18 Aresta fina que já existia e só mudou de lugar não devia recusar a troca de medida (cupom M10, `altura` de 10 para 12). Hoje dá para aceitar com o motivo.
+
+**Pronto quando:** três peças já entregues do projeto de geometria (uma com rosca, uma com contorno esticado e uma com texto), refeitas por fórmula, ficam a até 0,02 mm do STL de lá; trocar uma medida é um pedido só, e a peça nova passa na conferência; os pinos da sololeving v215, por fórmula, dão a mesma folga de hoje; a eudes47 ganha uma base por fórmula e troca de diâmetro sem mudar a figura; uma base com pinos, alisada só na lateral, mantém furos e pinos a até 0,01 mm da fórmula, antes e depois de trocar a folga; o contorno do olho direito da sololeving e o de uma sobrancelha da eudes47 (os olhos dela ficam atrás dos óculos) saem por fórmula com a profundidade a até 0,02 mm do pedido em toda a volta, e trocar a largura não deixa marca da anterior; e os arquivos antigos abrem iguais.
 
 ## Etapa 8C: testes mais rápidos, de novo (M)
 

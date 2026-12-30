@@ -514,6 +514,23 @@ fn toda_operacao_tem_par_no_blender() {
             "destacar",
             "corta só na emenda de uma área: conferida pelo volume das duas peças",
         ),
+        (
+            "peca_formula",
+            "o Blender não guarda fórmula: cada forma é comparada com a conta dela, em mm",
+        ),
+        (
+            "juntar_formula",
+            "mesma conta de unir_forma e subtrair_forma, já comparadas; o contorno é medido até a pele",
+        ),
+        (
+            "trocar_medida",
+            "refaz pela fórmula: comparada com a peça feita direto com a medida nova",
+        ),
+        (
+            "esculpir_casca",
+            "só diz o que fica exato: o encaixe é medido depois da escultura",
+        ),
+        ("virar_malha", "só larga a fórmula"),
     ];
     let r = Registro::default();
     let faltam: Vec<&str> = r

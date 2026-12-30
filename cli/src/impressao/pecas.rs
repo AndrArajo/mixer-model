@@ -18,8 +18,10 @@ use motor::{
     cupom::{self, De},
     encaixe::Mede,
     entre::{Entre, Espera, conferir, vizinhas},
+    formula::Formula,
     livre::Livre,
     trabalho::gravar_json,
+    zona::Zona,
 };
 use serde_json::json;
 use std::path::Path;
@@ -436,7 +438,15 @@ fn novo_cupom(o: &Opcoes, saida: &str) -> Result<String, String> {
 }
 
 pub fn livre(args: &[&str]) -> Result<String, String> {
-    let com = ["zona", "regiao", "area", "distancia", "pecas", "motivo"];
+    let com = [
+        "zona",
+        "regiao",
+        "area",
+        "distancia",
+        "pecas",
+        "motivo",
+        "formula",
+    ];
     let o = Opcoes::ler(args, &com, &["tirar"])?;
     match o.livres[..] {
         [nome] => {
@@ -456,8 +466,22 @@ pub fn livre(args: &[&str]) -> Result<String, String> {
         }
         [nome, qual] => {
             let t = abrir(nome)?;
+            let formula = o.valor("formula").map(|f| -> Result<_, String> {
+                let mut f = Formula::escrita(f)?;
+                let mut uso = Uso::novo(&t.config, &t.ficha.perfil)?;
+                uso.medidas = t.medidas()?;
+                f.abastecer(&uso)?;
+                f.ler_letras()?;
+                Ok(Box::new(f))
+            });
+            let formula = formula.transpose()?;
+            let de = match zona(&o)? {
+                None if formula.is_some() => Zona::Tudo,
+                z => z.ok_or("diga o lugar com --zona, --regiao, --area ou --formula")?,
+            };
             let l = Livre {
-                de: zona(&o)?.ok_or("diga o lugar com --zona, --regiao ou --area")?,
+                de,
+                formula,
                 distancia_mm: o.numero("distancia")?.unwrap_or(0.0),
                 pecas: o.valor("pecas").map_or(vec![], |p| {
                     p.split(',').map(|p| p.trim().to_owned()).collect()
@@ -465,7 +489,7 @@ pub fn livre(args: &[&str]) -> Result<String, String> {
                 motivo: o.valor("motivo").unwrap_or_default().into(),
             };
             // Área que não existe se descobre agora, e não na primeira operação.
-            if !matches!(l.de, motor::zona::Zona::Forma(_)) {
+            if l.formula.is_none() && !matches!(l.de, Zona::Forma(_)) {
                 let cena = t.cena(&t.estado.atual)?.toda_no_lugar();
                 t.guia()?.seguir(&l.de, &[], &cena)?;
             }
@@ -473,7 +497,7 @@ pub fn livre(args: &[&str]) -> Result<String, String> {
             Ok(format!("{qual} é zona livre: nenhuma operação entra nela"))
         }
         _ => uso(
-            "livre NOME [ZONA --zona JSON | --regiao R | --area \"PEDIDO\" [--distancia MM] \
+            "livre NOME [ZONA --zona JSON | --regiao R | --area \"PEDIDO\" | --formula JSON [--distancia MM] \
              [--pecas A,B] [--motivo T]]   ou   livre NOME ZONA --tirar",
         ),
     }

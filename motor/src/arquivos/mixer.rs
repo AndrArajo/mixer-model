@@ -7,6 +7,9 @@
 //! Cabeçalho e blocos são `zstd` com soma de conferência: arquivo estragado
 //! é recusado, não lido errado.
 //!
+//! A versão 3 é a que tem peça por fórmula: a casca de uma peça mista vai como mais um
+//! objeto, no fim da lista. Programa antigo recusa o arquivo, em vez de perder a fórmula.
+//!
 //! Na versão 2 do formato o arquivo guarda só o que mudou em relação a outro
 //! `.mixer` da mesma pasta. Bloco igual ao da base não ocupa nada; bloco parecido
 //! é compactado contra o da base.
@@ -25,6 +28,9 @@ use zstd::zstd_safe::CParameter;
 const ASSINATURA: &[u8; 8] = b"MIXER\r\n\x1a";
 const VERSAO: u32 = 1;
 const VERSAO_COM_BASE: u32 = 2;
+const VERSAO_COM_FORMULA: u32 = 3;
+/// O fim do nome do objeto que guarda a casca de outro.
+const CASCA: &str = "\u{1}casca";
 /// Versões ligadas em fila mais do que isto só acontecem em arquivo estragado.
 const MAIOR_FILA: u32 = 64;
 const LISTAS: usize = 7;
@@ -72,9 +78,34 @@ pub fn digital(partes: impl IntoIterator<Item = impl AsRef<[u8]>>) -> String {
     format!("{h:016x}")
 }
 
+/// Os objetos como vão para o arquivo: os da cena e, depois deles, as cascas.
+fn guardados(cena: &Cena) -> Vec<(String, &Objeto)> {
+    let l = cena.objetos.iter().map(|o| (o.nome.clone(), o));
+    let cascas = cena.objetos.iter().filter_map(|o| {
+        let c = o.casca.as_deref()?;
+        Some((format!("{}{CASCA}", o.nome), c))
+    });
+    l.chain(cascas).collect()
+}
+
+/// Devolve cada casca à peça dela.
+fn recolher(cena: &mut Cena) -> Result<(), String> {
+    let e_casca = |o: &Objeto| o.nome.ends_with(CASCA);
+    while cena.objetos.last().is_some_and(e_casca) {
+        let Some(mut c) = cena.objetos.pop() else {
+            break;
+        };
+        let dona = c.nome.trim_end_matches(CASCA).to_owned();
+        let dona = cena.objetos.iter_mut().find(|o| o.nome == dona);
+        c.nome = "casca".into();
+        dona.ok_or("há uma casca sem a peça dela")?.casca = Some(Box::new(c));
+    }
+    Ok(())
+}
+
 fn crus(cena: &Cena) -> Vec<&[u8]> {
     let mut crus: Vec<&[u8]> = Vec::new();
-    for Objeto { malha: m, .. } in &cena.objetos {
+    for (_, Objeto { malha: m, .. }) in guardados(cena) {
         crus.extend([
             cast_slice(&m.posicoes),
             cast_slice(&m.triangulos),
@@ -102,12 +133,17 @@ pub fn gravar_sobre(
     let erro = |e: String| io::Error::other(e);
     let fila = cabecalho(dados).map_err(erro)?.0.base.map_or(0, |b| b.fila) + 1;
     // Peça e imagem são casadas pelo nome.
-    let peca = |n: &str| cena_base.objetos.iter().position(|o| o.nome == n);
+    let da_base = guardados(cena_base);
+    let peca = |n: &str| {
+        let acha = |n: &str| da_base.iter().position(|o| o.0 == n);
+        // Casca nova costuma ser a peça como ela era.
+        acha(n).or_else(|| acha(n.strip_suffix(CASCA)?))
+    };
     let imagem = |n: &str| cena_base.imagens.iter().position(|i| i.nome == n);
-    let depois_das_pecas = cena_base.objetos.len() * LISTAS;
+    let depois_das_pecas = da_base.len() * LISTAS;
     let mut blocos: Vec<Option<usize>> = Vec::new();
-    for o in &cena.objetos {
-        let i = peca(&o.nome);
+    for (nome, _) in guardados(cena) {
+        let i = peca(&nome);
         blocos.extend((0..LISTAS).map(|l| i.map(|i| i * LISTAS + l)));
     }
     let imagens = cena.imagens.iter().map(|i| imagem(&i.nome));
@@ -136,17 +172,23 @@ fn escrever(cena: &Cena, base: Option<(Base, Vec<&[u8]>)>, w: &mut impl Write) -
             _ => compactar(b),
         })
         .collect::<Result<_, _>>()?;
-    let versao = if base.is_some() {
+    let guardados = guardados(cena);
+    let versao = if cena.objetos.iter().any(|o| o.formula.is_some()) {
+        VERSAO_COM_FORMULA
+    } else if base.is_some() {
         VERSAO_COM_BASE
     } else {
         VERSAO
     };
     let cabecalho = compactar(&serde_json::to_vec(&Cabecalho {
-        objetos: cena.objetos.iter().map(Objeto::sem_malha).collect(),
-        regioes: cena
-            .objetos
-            .iter()
-            .map(|o| o.malha.regioes.clone())
+        objetos: (guardados.iter())
+            .map(|(nome, o)| Objeto {
+                nome: nome.clone(),
+                ..o.sem_malha()
+            })
+            .collect(),
+        regioes: (guardados.iter())
+            .map(|o| o.1.malha.regioes.clone())
             .collect(),
         materiais: cena.materiais.clone(),
         imagens: cena
@@ -179,9 +221,9 @@ fn cabecalho(dados: &[u8]) -> Result<(Cabecalho, &[u8]), String> {
         .ok_or("não é um arquivo .mixer")?;
     let (versao, resto) = resto.split_first_chunk().ok_or_else(cortado)?;
     let versao = u32::from_le_bytes(*versao);
-    if !(VERSAO..=VERSAO_COM_BASE).contains(&versao) {
+    if !(VERSAO..=VERSAO_COM_FORMULA).contains(&versao) {
         return Err(format!(
-            "versão {versao} do formato; este programa lê a {VERSAO} e a {VERSAO_COM_BASE}"
+            "versão {versao} do formato; este programa lê da {VERSAO} à {VERSAO_COM_FORMULA}"
         ));
     }
     let (tamanho, resto) = resto.split_first_chunk().ok_or_else(cortado)?;
@@ -279,6 +321,7 @@ fn ler_ate(dados: &[u8], pasta: &Path, faltam: u32) -> Result<Cena, String> {
     for i in &mut cena.imagens {
         i.dados = bloco();
     }
+    recolher(&mut cena)?;
     Ok(cena)
 }
 

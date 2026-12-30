@@ -1,7 +1,9 @@
 //! Zona livre: um espaço em que nada entra, ou uma distância que nada passa, como "o cabelo
 //! fica a 0,5 mm do óculos". Vale para toda operação.
 
-use crate::{Arvore, Cena, Malha, guia::Guia, obra::Obra, regiao::Forma, zona::Zona};
+use crate::{
+    Arvore, Cena, Malha, formula::Formula, guia::Guia, obra::Obra, regiao::Forma, zona::Zona,
+};
 use glam::DVec3;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -11,7 +13,11 @@ use serde::{Deserialize, Serialize};
 #[serde(deny_unknown_fields)]
 pub struct Livre {
     /// Uma área da figura, ou uma forma no espaço.
+    #[serde(default = "tudo")]
     pub de: Zona,
+    /// No lugar da área: o espaço dito por fórmula, nas medidas da cena.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub formula: Option<Box<Formula>>,
     /// Quanto nada chega perto da área. Numa forma, 0 é só o que está dentro dela.
     #[serde(default)]
     pub distancia_mm: f64,
@@ -22,6 +28,10 @@ pub struct Livre {
     pub motivo: String,
 }
 
+fn tudo() -> Zona {
+    Zona::Tudo
+}
+
 /// Diferença menor do que isto é arredondamento, em mm.
 const NADA: f64 = 0.005;
 
@@ -29,6 +39,12 @@ impl Livre {
     pub fn verificar(&self) -> Result<(), String> {
         if !(0.0..=100.0).contains(&self.distancia_mm) {
             return Err("distancia_mm precisa ser de 0 a 100".into());
+        }
+        if let Some(f) = &self.formula {
+            if self.de != Zona::Tudo {
+                return Err("diga a área ou a fórmula, uma das duas".into());
+            }
+            return f.gerar().map(|_| ());
         }
         if self.distancia_mm == 0.0
             && !matches!(
@@ -103,9 +119,20 @@ pub fn invadiu(
         if mudaram.is_empty() {
             continue;
         }
+        let forma = l.formula.as_ref().map(|f| f.gerar()).transpose();
+        let forma = forma.map_err(|e| format!("zona livre {nome}: {e}"))?;
         let pior = match &l.de {
+            _ if let Some(g) = &forma => {
+                let (arvore, c) = (Arvore::nova(&g.malha), g.malha.medir());
+                let caixa = [c.minimo, c.maximo].map(DVec3::from);
+                no_espaco(
+                    &|p| na_forma(&arvore, caixa, l.distancia_mm, p),
+                    antes,
+                    &mudaram,
+                )
+            }
             Zona::Forma(f @ (Forma::Caixa { .. } | Forma::Esfera { .. })) => {
-                no_espaco(f, l.distancia_mm, antes, &mudaram)
+                no_espaco(&|p| na_simples(f, l.distancia_mm, p), antes, &mudaram)
             }
             _ => perto_da_area(l, [antes, depois], &mudaram, guia)
                 .map_err(|e| format!("zona livre {nome}: {e}"))?,
@@ -132,9 +159,23 @@ fn maior(l: impl Iterator<Item = (usize, DVec3, f64)>) -> Pior {
     l.filter(|x| x.2 > NADA).max_by(|a, b| a.2.total_cmp(&b.2))
 }
 
-/// Quanto cada ponto novo entra na forma, fora o que a peça já ocupava dela.
-fn no_espaco(f: &Forma, folga: f64, antes: &Cena, mudaram: &[(usize, Vec<DVec3>)]) -> Pior {
-    let dentro = |p: DVec3| match f {
+/// Quanto o ponto entra na forma por fórmula, com a folga em volta.
+fn na_forma(forma: &Arvore, [min, max]: [DVec3; 2], folga: f64, p: DVec3) -> f64 {
+    if p.distance(p.clamp(min, max)) > folga {
+        return f64::NEG_INFINITY;
+    }
+    let longe = folga + min.distance(max);
+    let d = forma.mais_perto(p, longe).map_or(longe, |x| x.distancia);
+    if forma.dentro(p) {
+        folga + d
+    } else {
+        folga - d
+    }
+}
+
+/// O mesmo para a caixa e a esfera.
+fn na_simples(f: &Forma, folga: f64, p: DVec3) -> f64 {
+    match f {
         Forma::Caixa { min, max } => {
             let (a, b) = (DVec3::from(*min), DVec3::from(*max));
             let d = (a - p).max(p - b);
@@ -142,7 +183,15 @@ fn no_espaco(f: &Forma, folga: f64, antes: &Cena, mudaram: &[(usize, Vec<DVec3>)
         }
         Forma::Esfera { centro, raio } => raio + folga - p.distance(DVec3::from(*centro)),
         _ => f64::NEG_INFINITY,
-    };
+    }
+}
+
+/// Quanto cada ponto novo entra no espaço, fora o que a peça já ocupava dele.
+fn no_espaco(
+    dentro: &(dyn Fn(DVec3) -> f64 + Sync),
+    antes: &Cena,
+    mudaram: &[(usize, Vec<DVec3>)],
+) -> Pior {
     let era: Vec<Arvore> = antes
         .objetos
         .iter()

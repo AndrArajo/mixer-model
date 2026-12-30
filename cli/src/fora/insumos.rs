@@ -22,7 +22,7 @@ pub fn insumos(args: &[&str]) -> Result<String, String> {
     )?;
     let &[alvo] = &o.livres[..] else {
         return uso(
-            "insumos NOME[/vNN] --regiao R | --zona JSON | --area \"PEDIDO\" [--saida PASTA] [--vistas frente,topo] [--lado PONTOS] [--partes recorte,textura,vistas,mapas,fisica] [--fixa ÁREA] [--forca \"ÁREA=X,Y,Z\"] [--queda \"ÁREA=MM\"]",
+            "insumos NOME[/vNN] --regiao R | --zona JSON | --area \"PEDIDO\" [--saida PASTA] [--vistas frente,topo] [--lado PONTOS] [--partes recorte,textura,vistas,mapas,fisica,formula] [--fixa ÁREA] [--forca \"ÁREA=X,Y,Z\"] [--queda \"ÁREA=MM\"]",
         );
     };
     let partes: Vec<Insumo> = match o.valor("partes") {
@@ -31,7 +31,7 @@ pub fn insumos(args: &[&str]) -> Result<String, String> {
             .split(',')
             .map(|p| serde_json::from_value(json!(p)))
             .collect::<Result<_, _>>()
-            .map_err(|_| "--partes: recorte, textura, vistas, mapas e fisica")?,
+            .map_err(|_| "--partes: recorte, textura, vistas, mapas, fisica e formula")?,
     };
     let cargas = cargas(&o)?;
     let fisica = partes.contains(&Insumo::Fisica);

@@ -6,6 +6,7 @@ use crate::{
     conferencia::PARADO,
     defeitos::Cascas,
     desenho::{Desenhista, Pedido, Pintura},
+    formula::Valores,
     grade::Grade,
     impressao::Espessura,
     mapas::gravar_mapas,
@@ -29,6 +30,8 @@ pub enum Insumo {
     Mapas,
     /// O corpo de cada peça, para conta de queda e de esforço. Vale para a figura toda.
     Fisica,
+    /// A fórmula da peça, com as medidas e quanto cada uma vale.
+    Formula,
 }
 
 /// As partes que olham para a área escolhida.
@@ -391,6 +394,10 @@ pub fn empacotar(cena: &Cena, e: &Escolha, pasta: &Path) -> Result<Pacote, Strin
             }
         }
     }
+    if e.partes.contains(&Insumo::Formula) {
+        gravar_json(&pasta.join("formula.json"), &formula_da(cena, original)?)?;
+        arquivos_feitos.push("formula.json".into());
+    }
     let t = s.tamanho;
     let resumo = json!({
         "unidade": "mm, Z para cima, figura olhando para -Y",
@@ -408,6 +415,22 @@ pub fn empacotar(cena: &Cena, e: &Escolha, pasta: &Path) -> Result<Pacote, Strin
         resumo,
         imagem,
     })
+}
+
+/// A fórmula de uma peça e o que cada medida dela vale agora, em mm.
+fn formula_da(cena: &Cena, i: usize) -> Result<Value, String> {
+    let o = &cena.objetos[i];
+    let f = o.formula.as_ref();
+    let f = f.ok_or_else(|| format!("{} é malha: não tem fórmula para entregar", o.nome))?;
+    let v = Valores::novos(f)?;
+    Ok(json!({
+        "peca": o.nome,
+        "formula": f,
+        "valores": v.medidas,
+        "folgas": v.folgas(),
+        "casca_esculpida": o.casca.is_some(),
+        "volta": "devolva a fórmula inteira mudada, no campo `formula` da resposta",
+    }))
 }
 
 /// Parede e tamanho de aresta dentro da área.

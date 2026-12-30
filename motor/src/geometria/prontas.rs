@@ -189,6 +189,17 @@ pub fn tubo_na_linha(
     lados: u32,
     volta: bool,
 ) -> Result<Malha, String> {
+    let (p, t) = linha_em_tubo(pontos, raio, lados, volta)?;
+    Ok(malha(&p, t))
+}
+
+/// Como [`tubo_na_linha`], com os pontos na conta inteira.
+pub(crate) fn linha_em_tubo(
+    pontos: &[DVec3],
+    raio: f64,
+    lados: u32,
+    volta: bool,
+) -> Result<(Vec<DVec3>, Vec<[u32; 3]>), String> {
     let mut l = sem_repetir(pontos);
     if volta && l.len() > 1 && l[0].distance(l[l.len() - 1]) <= 1e-6 {
         l.pop();
@@ -249,7 +260,7 @@ pub fn tubo_na_linha(
         t.extend((1..lados as usize - 1).map(|i| [a[0], a[i + 1], a[i]]));
         t.extend((1..lados as usize - 1).map(|i| [b[0], b[i], b[i + 1]]));
     }
-    Ok(malha(&p, t))
+    Ok((p, t))
 }
 
 /// As quinas que ligam os meios dos lados do desenho das letras, no sentido anti-horário.
@@ -279,9 +290,9 @@ fn contorno(cheio: &dyn Fn(i32, i32) -> bool, largura: i32, altura: i32) -> Vec<
     l.map(|l| l.into_iter().map(ponto).collect()).collect()
 }
 
-/// Letras em relevo, deitadas: `altura` é a da letra e `espessura` a do relevo. A letra
-/// é a do próprio motor, cortada em chanfros.
-pub fn texto(letras: &str, altura: f64, espessura: f64) -> Result<Malha, String> {
+/// Os contornos das letras do próprio motor, cortadas em chanfros. Os de fora são
+/// anti-horários.
+fn lacos_do_texto(letras: &str, altura: f64) -> Result<Vec<Vec<DVec3>>, String> {
     use font8x8::UnicodeFonts;
     let mut desenhos = Vec::new();
     for c in letras.chars() {
@@ -302,13 +313,10 @@ pub fn texto(letras: &str, altura: f64, espessura: f64) -> Result<Malha, String>
     }
     let mm = altura / 8.0;
     let meio = f64::from(largura) / 2.0;
-    let mut o = Obra::default();
-    let mut fora = Vec::new();
-    let mut furos: Vec<Vec<DVec3>> = Vec::new();
-    for l in l {
+    let l = l.into_iter().map(|l| {
         // Cada quina vira um chanfro: o ponto fica no meio de cada lado do pixel.
         let n = l.len();
-        let p: Vec<DVec3> = (0..n)
+        (0..n)
             .map(|i| {
                 let (a, b) = (l[i], l[(i + 1) % n]);
                 let c = |k: usize| f64::from(a[k] + b[k]) / 2.0;
@@ -318,7 +326,25 @@ pub fn texto(letras: &str, altura: f64, espessura: f64) -> Result<Malha, String>
                     0.0,
                 )
             })
-            .collect();
+            .collect()
+    });
+    Ok(l.collect())
+}
+
+/// Como [`lacos_do_texto`], só com X e Y.
+pub(crate) fn contornos_do_texto(letras: &str, altura: f64) -> Result<Vec<Vec<[f64; 2]>>, String> {
+    let l = lacos_do_texto(letras, altura)?.into_iter();
+    Ok(l.map(|l| l.iter().map(|p| [p.x, p.y]).collect()).collect())
+}
+
+/// Letras em relevo, deitadas: `altura` é a da letra e `espessura` a do relevo. A letra
+/// é a do próprio motor, cortada em chanfros.
+pub fn texto(letras: &str, altura: f64, espessura: f64) -> Result<Malha, String> {
+    let l = lacos_do_texto(letras, altura)?;
+    let mut o = Obra::default();
+    let mut fora = Vec::new();
+    let mut furos: Vec<Vec<DVec3>> = Vec::new();
+    for p in l {
         if crate::poligono::normal_do_laco(&p).z > 0.0 {
             fora.push(p);
         } else {

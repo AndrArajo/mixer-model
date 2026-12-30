@@ -389,6 +389,12 @@ pub fn conferir_arranjo(antes: &[Objeto], depois: &[Objeto], altera: &[Dado], c:
             } else {
                 o.arestas_vivas.clone()
             },
+            // Quem mexe na forma leva a fórmula junto; quem só declara outra coisa, não.
+            formula: if altera.contains(&Dado::Arranjo) {
+                o.formula.clone()
+            } else {
+                None
+            },
             ..o.sem_malha()
         };
         if solta(a) == solta(o) && pai(antes, a) == pai(depois, o) {
