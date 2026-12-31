@@ -2,8 +2,9 @@
 
 #[cfg(test)]
 use crate::config::config_de;
+use crate::config::trabalho_de;
 use motor::{
-    Cena,
+    Cena, Mesa,
     analise::{self, Detalhe, Relatorio},
     arquivos,
     camadas::Config,
@@ -12,6 +13,7 @@ use motor::{
     mapa::Mapa,
     plugin::Autorizacao,
     regiao::{Regiao, Regioes, Selecao, ler_regioes},
+    trabalho::gravar_json,
 };
 use std::{
     fs::{self, File},
@@ -222,8 +224,89 @@ pub fn analise_autorizada(
     config: &Config,
     autorizado: Autorizacao,
 ) -> Result<Analise, String> {
+    analise_no_lado(arquivo, perfil, config, autorizado, &Avulsa::default())
+}
+
+/// O que muda na análise de um arquivo que não é de trabalho nenhum.
+#[derive(Default)]
+pub struct Avulsa<'a> {
+    /// O lado que vai para a mesa. A figura não guarda: vale só nesta conta.
+    pub lado: Option<Mesa>,
+    /// Onde gravar só o relatório. Com ele, nada é escrito ao lado da figura.
+    pub saida: Option<&'a Path>,
+}
+
+/// `--lado X,Y,Z`: para onde olha a face que vai para a mesa.
+pub fn lado_de(arquivo: &str, lado: Option<[f64; 3]>) -> Result<Option<Mesa>, String> {
+    let Some([x, y, z]) = lado else {
+        return Ok(None);
+    };
+    if trabalho_de(arquivo).is_some() {
+        return Err(format!(
+            "{arquivo} é de um trabalho: o lado dele se guarda com a operação mesa, em corrigir"
+        ));
+    }
+    let n = (x * x + y * y + z * z).sqrt();
+    if n < 1e-9 {
+        return Err("--lado: a direção é nula".into());
+    }
+    Ok(Some(Mesa {
+        normal: [x / n, y / n, z / n],
+    }))
+}
+
+/// A figura do arquivo com o lado escolhido para a mesa em todas as peças.
+pub fn abrir_no_lado(arquivo: &str, lado: Option<Mesa>) -> Result<Figura, String> {
+    let mut f = Figura::abrir(arquivo, None)?;
+    if lado.is_some() {
+        f.cena.objetos.iter_mut().for_each(|o| o.mesa = lado);
+    }
+    Ok(f)
+}
+
+/// A análise de uma figura já aberta, sem guardar nada. Só os plug-ins, se houver, trabalham em
+/// `pasta`.
+pub fn examinar(
+    f: &Figura,
+    perfil: &str,
+    config: &Config,
+    autorizado: Autorizacao,
+    pasta: &Path,
+) -> Result<(Relatorio, Vec<Detalhe>), String> {
+    let exame = Exame {
+        config,
+        perfil,
+        guia: &chave(&f.arquivo, perfil, config)?.1,
+        pasta,
+        autorizado,
+    };
+    exame.com_detalhes(&f.cena)
+}
+
+/// A análise com o que se disse só para ela.
+pub fn analise_no_lado(
+    arquivo: &str,
+    perfil: &str,
+    config: &Config,
+    autorizado: Autorizacao,
+    avulsa: &Avulsa,
+) -> Result<Analise, String> {
+    if let Some(s) = avulsa.saida {
+        let f = abrir_no_lado(arquivo, avulsa.lado)?;
+        let plugins = s.with_extension("plugins");
+        let (r, detalhes) = examinar(&f, perfil, config, autorizado, &plugins)?;
+        gravar_json(s, &r)?;
+        return Ok(Analise {
+            relatorio: r,
+            guardada_em: s.into(),
+            nova: Some((f, detalhes)),
+        });
+    }
     let onde = onde_guardar(arquivo, perfil);
-    let (chave, guia) = chave(arquivo, perfil, config)?;
+    let (mut chave, guia) = chave(arquivo, perfil, config)?;
+    if let Some(Mesa { normal: [x, y, z] }) = avulsa.lado {
+        chave = format!("{chave} lado {x},{y},{z}");
+    }
     if let Ok(b) = fs::read(&onde)
         && let Ok((c, r)) = serde_json::from_slice::<(String, Relatorio)>(&b)
         && c == chave
@@ -235,7 +318,7 @@ pub fn analise_autorizada(
             nova: None,
         });
     }
-    let f = Figura::abrir(arquivo, None)?;
+    let f = abrir_no_lado(arquivo, avulsa.lado)?;
     let exame = Exame {
         config,
         perfil,

@@ -3,14 +3,14 @@
 use crate::comum::{blocos, consta, recusou};
 use motor::{
     Cena, Mesa, Objeto,
-    analise::{Relatorio, analisar_com},
+    analise::{NAO_MEDIU, Relatorio, analisar_com},
     camadas::Config,
     formas,
     guia::Guia,
     prontas,
     regiao::{Forma, Regiao},
     regra::Forca,
-    regras::{MEDIDAS, medida},
+    regras::{MEDIDAS, com_casas, fora_do_limite, medida},
     revisao::{Criterio, Modo},
 };
 use serde_json::{Value, json};
@@ -217,4 +217,65 @@ fn a_revisao_segue_a_forca_e_as_regras_de_fora() {
     };
     assert_eq!(fora(alta("impede")), ["alta"]);
     assert!(fora(alta("avisa")).is_empty());
+}
+
+/// Item 8.68: as casas aparecem até a diferença ser vista, e param em 4.
+#[test]
+fn o_numero_perto_do_limite_mostra_a_diferenca() {
+    let ver = |v: f64, l: f64| fora_do_limite(v, l, "mm", "mínimo");
+    assert_eq!(ver(0.3, 0.1), "0.30 mm, mínimo 0.1");
+    assert_eq!(ver(0.075, 0.08), "0.075 mm, mínimo 0.08");
+    assert_eq!(ver(0.0751, 0.08), "0.075 mm, mínimo 0.08");
+    assert_eq!(ver(0.0797, 0.08), "0.0797 mm, mínimo 0.08");
+    assert_eq!(ver(-0.0003, 0.0), "-0.0003 mm, mínimo 0");
+    // Limite que veio de uma soma.
+    assert_eq!(ver(0.05, 0.1 - 0.02), "0.05 mm, mínimo 0.08");
+    // Menor do que cabe em 4 casas.
+    for (v, l) in [(-0.000_002, 0.0), (0.099_99, 0.1)] {
+        assert_eq!(
+            ver(v, l),
+            format!("menos de 0.0001 mm abaixo do mínimo {l}")
+        );
+    }
+    assert_eq!(
+        fora_do_limite(2.000_01, 2.0, "", "máximo"),
+        "menos de 0.0001 acima do máximo 2"
+    );
+    assert_eq!(com_casas(-0.000_002, 0.3), "0.00");
+}
+
+/// Item 8.48: cada frase de `impede` e de `avisos` tem o código dela, na mesma ordem.
+#[test]
+fn todo_impedimento_e_aviso_tem_codigo_valor_e_limite() {
+    let mut c = chapa();
+    c.objetos
+        .push(Objeto::novo("Figura.alto", formas::caixa(3.0, 3.0, 60.0)));
+    let v = json!({"regras": {
+        "leve": {"medida": "massa_g", "forca": "impede", "limite": 0.01},
+        "fina": {"medida": "parede_mm", "forca": "avisa", "limite": 1.5}}});
+    let r = com(&c, v);
+    for (l, impede) in [(&r.impede, true), (&r.avisos, false)] {
+        let p: Vec<_> = r.problemas.iter().filter(|p| p.impede == impede).collect();
+        assert_eq!(p.len(), l.len(), "{l:?}");
+        for (p, t) in p.iter().zip(l) {
+            assert_eq!(*t, format!("{}: {}", p.peca, p.problema));
+            assert!(p.valor.is_some() && p.limite.is_some(), "{p:?}");
+        }
+    }
+    let um = |q: &str| r.problemas.iter().find(|p| p.regra == q).unwrap();
+    assert_eq!(
+        (um("leve").limite, um("leve").unidade.as_str()),
+        (Some(0.01), "g")
+    );
+    let f = um("fina");
+    assert!((f.valor.unwrap() - 1.0).abs() < 1e-3 && f.centro.is_some());
+    // O lugar que a regra não mede vem do diagnóstico.
+    let f = um("paredes_finas");
+    assert!(f.centro.is_some() && f.conserto.is_some(), "{f:?}");
+    // Regra que não se conseguiu medir também tem código.
+    let v = json!({"medida": "parede_mm", "forca": "impede", "limite": 1.0, "area": "o nariz"});
+    let r = com(&chapa(), regra("nariz", v));
+    consta(&r.impede, "não deu para medir");
+    let p = &r.problemas[0];
+    assert_eq!((p.regra.as_str(), p.impede), (NAO_MEDIU, true));
 }

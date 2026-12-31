@@ -2,7 +2,7 @@
 //! pé e a altura que fecha com a camada.
 
 use crate::{
-    comum::{blocos, consta},
+    comum::{blocos, consta, torneada},
     entre::{cilindro, em},
     oficina::perto,
 };
@@ -172,4 +172,76 @@ fn peca_pequena_assenta() {
         r.impede
     );
     consta(&r.avisos, "só 60.6 mm² encostam na mesa: use brim");
+}
+
+/// Um pé cilíndrico de `area` mm² com um cilindro de raio 8 em cima, como sai do CAD.
+fn com_pe(area: f64) -> (Cena, f64) {
+    const LADOS: usize = 128;
+    let raio = (area / std::f64::consts::PI).sqrt();
+    let m = torneada(&[[raio, 0.0], [raio, 4.9], [8.0, 4.9], [8.0, 14.9]], LADOS);
+    let mut c = Cena::de("figura", m);
+    c.objetos[0].mesa = Some(Mesa {
+        normal: [0.0, 0.0, -1.0],
+    });
+    let volta = std::f64::consts::TAU / LADOS as f64;
+    (c, LADOS as f64 / 2.0 * raio * raio * volta.sin())
+}
+
+/// Item 8.66: com o lado guardado, o apoio é o plano mais baixo, por menor que seja.
+#[test]
+fn contato_pequeno_continua_sendo_o_apoio() {
+    for area in [2.0, 5.0, 8.0] {
+        let (c, certa) = com_pe(area);
+        let r = analisar(&c, "fdm").unwrap().0;
+        let a = &r.pecas[0].apoio;
+        assert!((a.area_mm2 - certa).abs() < 0.01, "{area}: {a:?}");
+        assert_eq!((a.z_mm, a.ponta_abaixo_mm2), (0.0, 0.0), "{area}");
+        assert!(a.estavel, "{area}: {a:?}");
+        let nao = |t: &String| t.contains("ponta de") || t.contains("tomba");
+        assert!(!r.impede.iter().any(nao), "{area}: {:?}", r.impede);
+        consta(&r.avisos, "encostam na mesa: use brim");
+        // Sem ninguém dizer o lado, a ponta embaixo ainda pode ser um respingo.
+        let mut solta = c.clone();
+        solta.objetos[0].mesa = None;
+        let a = analisar(&solta, "fdm").unwrap().0.pecas.remove(0).apoio;
+        assert_eq!(a.ponta_abaixo_mm2 > 0.0, area < 8.0, "{area}: {a:?}");
+    }
+    // O que não chega a deitar não vira apoio, nem com o lado guardado.
+    let (c, _) = com_pe(0.5);
+    let a = analisar(&c, "fdm").unwrap().0.pecas.remove(0).apoio;
+    assert!(a.ponta_abaixo_mm2 > 10.0, "{a:?}");
+}
+
+/// Item 8.67: a bola não assenta, e o resto da análise sai assim mesmo.
+#[test]
+fn lado_que_nao_assenta_ainda_da_a_analise_inteira() {
+    let mut c = Cena::de("bola", formas::esfera([0.0; 3], 10.0, 3));
+    c.objetos[0].mesa = Some(Mesa {
+        normal: [0.0, 0.0, -1.0],
+    });
+    let r = analisar(&c, "fdm").unwrap().0;
+    assert_eq!(r.impede.len(), 1, "{:?}", r.impede);
+    consta(&r.impede, "só 3.7 mm² planos encostam na mesa guardada");
+    let p = &r.pecas[0];
+    assert!((p.apoio.volume_mm3 - 4189.0).abs() < 84.0, "{:?}", p.apoio);
+    assert!(p.parede.minima_mm.unwrap() > 15.0, "{:?}", p.parede);
+    assert!(p.balanco.area_mm2 > 100.0 && p.apoio.massa_g > 1.0);
+    let l: Vec<_> = r.problemas.iter().filter(|a| a.impede).collect();
+    assert_eq!((l.len(), l[0].regra.as_str()), (1, "mesa_errada"));
+}
+
+/// Item 8.51: 20 mm de cubo em PLA são 9,92 g maciços, e 4,52 g com o miolo a 15%.
+#[test]
+fn massa_macica_e_massa_impressa() {
+    let massas = |m: Malha| {
+        let a = analisar(&Cena::de("cubo", m), "fdm").unwrap().0.pecas;
+        let a = &a[0].apoio;
+        assert_eq!(a.massa_g, a.massa_impressa_g);
+        (a.massa_macica_g, a.massa_impressa_g)
+    };
+    let (macica, impressa) = massas(formas::cubo(20.0));
+    assert!((macica - 9.92).abs() < 1e-6 && (impressa - 4.5235).abs() < 1e-3);
+    // Peça fina é parede inteira.
+    let (macica, impressa) = massas(formas::caixa(20.0, 20.0, 2.0));
+    assert!((macica - impressa).abs() < 1e-9);
 }

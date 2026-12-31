@@ -4,7 +4,7 @@
 
 use crate::{
     Cena,
-    analise::{Detalhe, Relatorio, analisar_com, analisar_de_novo},
+    analise::{Detalhe, Relatorio, Roscas, analisar_com_roscas, analisar_de_novo},
     camadas::{Config, EXAMINADORES},
     consertar::Medidor,
     contrato::Registro,
@@ -65,7 +65,16 @@ impl Exame<'_> {
 
     /// O mesmo para quem já tem só as peças visíveis, no lugar, e quer os detalhes.
     pub fn com_detalhes(&self, vista: &Cena) -> Result<(Relatorio, Vec<Detalhe>), String> {
-        let (mut r, d) = analisar_com(vista, self.perfil, self.config, self.guia)?;
+        self.com_roscas(vista, &Roscas::new())
+    }
+
+    /// O mesmo, sabendo onde ficam as roscas de cada peça.
+    pub fn com_roscas(
+        &self,
+        vista: &Cena,
+        roscas: &Roscas,
+    ) -> Result<(Relatorio, Vec<Detalhe>), String> {
+        let (mut r, d) = analisar_com_roscas(vista, self.perfil, self.config, self.guia, roscas)?;
         self.de_fora(vista, &mut r)?;
         Ok((r, d))
     }

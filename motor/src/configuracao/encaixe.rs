@@ -1,7 +1,7 @@
 //! Os encaixes: a folga de cada tipo, o pino, o cupom de teste e o rigor da conferência
 //! entre peças. Os valores de fábrica estão em `motor/padroes/encaixes.json`.
 
-use super::perfil::Perfil;
+use super::{perfil::Perfil, regra::Forca};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -59,8 +59,51 @@ pub struct Tipo {
     #[schemars(range(min = 0.1, max = 30.0))]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alcance_mm: Option<f64>,
+    /// Folga típica acima da faixa, no `conferir-projeto`: `impede`, se ninguém disser, ou
+    /// `avisa`. O `pecas-conferir` sempre recusa.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frouxo: Option<Forca>,
+    /// O mesmo para duas peças que não chegam a se encostar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sem_contato: Option<Forca>,
+    /// Se só se solta girando. Num projeto, `rosca` precisa do passo, e `baioneta` sem o ângulo
+    /// avisa que a montagem não foi conferida.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gira: Option<Gira>,
     #[serde(default)]
     pub descricao: String,
+}
+
+/// O jeito de girar de um tipo de encaixe.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Gira {
+    /// Avança um passo por volta.
+    Rosca,
+    /// Gira parada, e sai reto.
+    Baioneta,
+}
+
+/// O que um encaixe diz por si num projeto. O que ele não diz vem do tipo.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Proprio {
+    pub aceita_mm: Option<[f64; 2]>,
+    pub alcance_mm: Option<f64>,
+    pub frouxo: Option<Forca>,
+    pub sem_contato: Option<Forca>,
+}
+
+/// Com que números um encaixe é conferido, já somados o tipo, a calibração e o que ele mesmo
+/// diz.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Rigor {
+    pub tipo: String,
+    pub aceita_mm: [f64; 2],
+    pub alcance_mm: f64,
+    pub mede: Mede,
+    pub frouxo: Forca,
+    pub sem_contato: Forca,
+    pub gira: Option<Gira>,
 }
 
 /// O que se confere num encaixe.
@@ -197,6 +240,42 @@ impl Encaixes {
         let dito = self.tipo(nome)?.alcance_mm.or(self.conferir.alcance_mm);
         let maior = self.aceita(nome, perfil)?[1];
         Ok(dito.unwrap_or((maior + self.conferir.alem_mm).max(self.conferir.encosta_mm)))
+    }
+
+    /// O rigor de um encaixe. A faixa que ele mesmo diz vale como está: não anda com a folga
+    /// calibrada, que é a do tipo.
+    pub fn rigor(&self, nome: &str, perfil: &Perfil, dele: &Proprio) -> Result<Rigor, String> {
+        let t = self.tipo(nome)?;
+        let aceita = match dele.aceita_mm {
+            Some([a, b]) if a.is_finite() && b.is_finite() && a <= b => [a, b],
+            Some([a, b]) => {
+                return Err(format!(
+                    "a faixa vai da menor à maior folga, e veio {a} a {b}"
+                ));
+            }
+            None => self.aceita(nome, perfil)?,
+        };
+        let c = &self.conferir;
+        let dito = dele.alcance_mm.or(t.alcance_mm).or(c.alcance_mm);
+        if let Some(a) = dele.alcance_mm.filter(|a| !(0.1..=30.0).contains(a)) {
+            return Err(format!("o alcance vai de 0,1 a 30 mm, e veio {a}"));
+        }
+        let forca = |dele: Option<Forca>, do_tipo: Option<Forca>, que: &str| match dele
+            .or(do_tipo)
+            .unwrap_or(Forca::Impede)
+        {
+            Forca::Desligada => Err(format!("{que} pode ser impede ou avisa, e não desligada")),
+            f => Ok(f),
+        };
+        Ok(Rigor {
+            tipo: nome.into(),
+            aceita_mm: aceita,
+            alcance_mm: dito.unwrap_or((aceita[1] + c.alem_mm).max(c.encosta_mm)),
+            mede: t.mede,
+            frouxo: forca(dele.frouxo, t.frouxo, "frouxo")?,
+            sem_contato: forca(dele.sem_contato, t.sem_contato, "sem_contato")?,
+            gira: t.gira,
+        })
     }
 
     /// A menor e a maior folga aceitas. Calibrada fora da faixa do tipo, a faixa anda junto.

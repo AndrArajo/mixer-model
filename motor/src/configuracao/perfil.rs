@@ -76,9 +76,33 @@ pub struct Perfil {
     /// hora de propor cortes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mesa_mm: Option<[f64; 3]>,
+    /// O que muda na peça que tem rosca. Sem ele, ela é medida como as outras.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rosca: Option<Rosca>,
     /// Plug-in que faz um pedido no lugar do motor: `{"consertar": "figuras.remendo"}`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub jeitos: BTreeMap<String, String>,
+}
+
+/// Como se imprime uma peça com rosca, e quanto dela precisa engatar.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Rosca {
+    /// A camada da peça inteira, mais fina para o filete sair.
+    #[schemars(range(min = 0.01, max = 5.0))]
+    pub camada_mm: f64,
+    /// Passo menor do que isto é avisado.
+    #[schemars(range(min = 0.0, max = 20.0))]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub passo_min_mm: Option<f64>,
+    /// Menos fios engajados do que isto é recusado.
+    #[schemars(range(min = 0.0, max = 100.0))]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fios_min: Option<f64>,
+    /// Menos fios engajados do que isto é avisado.
+    #[schemars(range(min = 0.0, max = 100.0))]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fios_recomendado: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]

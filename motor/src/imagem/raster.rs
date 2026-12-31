@@ -43,6 +43,8 @@ pub(crate) struct Quadro {
     pub face: Vec<u32>,
     /// Em mm a partir do centro da câmera. Infinita onde não há nada.
     pub fundo: Vec<f32>,
+    /// De que peça é o miolo em cada ponto. Vazio sem corte. Onde duas se cruzam, a primeira.
+    pub miolo: Vec<u16>,
 }
 
 /// Número da face, vértices e peça.
@@ -111,15 +113,21 @@ pub(crate) fn rasterizar(cena: &Cena, camera: &Camera, corte: Option<&Corte>) ->
 
     let mut face = vec![NADA; largura * altura];
     let mut fundo = vec![f32::INFINITY; largura * altura];
+    let mut miolo = vec![0_u16; if corte.is_some() { face.len() } else { 0 }];
+    let mut miolos: Vec<&mut [u16]> = miolo.chunks_mut(largura * FAIXA).collect();
+    miolos.resize_with(altura.div_ceil(FAIXA), Default::default);
     face.par_chunks_mut(largura * FAIXA)
         .zip(fundo.par_chunks_mut(largura * FAIXA))
+        .zip(miolos)
         .enumerate()
-        .for_each(|(n, (face, fundo))| {
+        .for_each(|(n, ((face, fundo), miolo))| {
             let y_inicio = n * FAIXA;
             let y_fim = (y_inicio + FAIXA).min(altura);
             // Quantas vezes o raio sai menos quantas entra, depois do corte: se
             // sobra saída, o plano passou por dentro do material.
             let mut saidas = vec![0_i32; if corte.is_some() { face.len() } else { 0 }];
+            // A mesma conta, peça por peça.
+            let mut de_cada = vec![0_i32; saidas.len() * cena.objetos.len()];
             for pedaco in &separadas {
                 for &(f, t, o) in &pedaco[n] {
                     let p = t.map(|v| telas[usize::from(o)][v as usize]);
@@ -135,7 +143,9 @@ pub(crate) fn rasterizar(cena: &Cena, camera: &Camera, corte: Option<&Corte>) ->
                                 if c.some(camera.ponto(px, py, f64::from(z))) {
                                     return;
                                 }
-                                saidas[i] += if de_frente { -1 } else { 1 };
+                                let lado = if de_frente { -1 } else { 1 };
+                                saidas[i] += lado;
+                                de_cada[usize::from(o) * saidas.len() + i] += lado;
                             }
                             if z < fundo[i] {
                                 fundo[i] = z;
@@ -149,6 +159,8 @@ pub(crate) fn rasterizar(cena: &Cena, camera: &Camera, corte: Option<&Corte>) ->
             for (i, _) in saidas.iter().enumerate().filter(|s| *s.1 > 0) {
                 let (x, y) = (i % largura, y_inicio + i / largura);
                 if let Some(z) = c.profundidade(camera, x as f64 + 0.5, y as f64 + 0.5) {
+                    let aberta = de_cada.iter().skip(i).step_by(saidas.len());
+                    miolo[i] = aberta.take_while(|s| **s <= 0).count() as u16;
                     face[i] = MIOLO;
                     fundo[i] = z as f32;
                 }
@@ -159,6 +171,7 @@ pub(crate) fn rasterizar(cena: &Cena, camera: &Camera, corte: Option<&Corte>) ->
         altura,
         face,
         fundo,
+        miolo,
     }
 }
 

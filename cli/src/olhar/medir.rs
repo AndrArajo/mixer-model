@@ -1,8 +1,10 @@
 //! Comandos que respondem com números.
 
 use crate::{
-    config::{config_de, perfil_de},
-    figura::{Figura, analise_autorizada, analise_com, pasta_da_analise},
+    config::{com_rosca, config_de, perfil_de},
+    figura::{
+        Avulsa, Figura, abrir_no_lado, analise_com, analise_no_lado, lado_de, pasta_da_analise,
+    },
     opcoes::{Opcoes, numeros},
     plugin::autorizacao,
     ver,
@@ -14,7 +16,7 @@ use motor::{
     regiao::{Forma, borda},
     superficie::{CORTE_ABERTO, Degrau, degrau, frestas, rugosidade, secao},
 };
-use std::{fmt::Write as _, time::Instant};
+use std::{fmt::Write as _, path::Path, time::Instant};
 
 fn curto(nome: &str) -> &str {
     nome.strip_prefix("Figura.").unwrap_or(nome)
@@ -50,41 +52,52 @@ pub fn pre_analisar(args: &[&str]) -> Result<String, String> {
 }
 
 pub fn analisar(args: &[&str]) -> Result<String, String> {
-    let o = Opcoes::ler(args, &["perfil", "imagem", "autorizar"], &["sem-imagem"])?;
+    let com = ["perfil", "imagem", "autorizar", "lado", "saida"];
+    let o = Opcoes::ler(args, &com, &["sem-imagem", "rosca"])?;
     let arquivo = uma(
         &o,
-        "analisar ARQUIVO [--perfil NOME] [--imagem ARQ.png] [--sem-imagem] [--autorizar fora,dinheiro]",
+        "analisar ARQUIVO [--perfil NOME] [--lado X,Y,Z] [--rosca] [--saida ARQ.json] [--imagem ARQ.png] [--sem-imagem] [--autorizar fora,dinheiro]",
     )?;
     let t = Instant::now();
     let config = config_de(arquivo)?;
     let perfil = &perfil_de(arquivo, o.valor("perfil"), &config);
+    let config = com_rosca(config, perfil, o.tem("rosca"))?;
     let autorizado = autorizacao(o.valor("autorizar"))?;
-    let a = analise_autorizada(arquivo, perfil, &config, autorizado)?;
+    let saida = o.valor("saida").map(Path::new);
+    if saida.is_some_and(|s| s.canonicalize().ok() == Path::new(arquivo).canonicalize().ok()) {
+        return Err("--saida: é o próprio arquivo da figura".into());
+    }
+    let avulsa = Avulsa {
+        lado: lado_de(arquivo, o.numeros("lado")?)?,
+        saida,
+    };
+    let a = analise_no_lado(arquivo, perfil, &config, autorizado, &avulsa)?;
     let (r, pronta) = (&a.relatorio, a.nova.is_none());
     // Imagem só quando pedida ou quando algo passa do limite.
     let pedida = o.valor("imagem");
-    let imagem = if pedida.is_some() || !r.impede.is_empty() && !o.tem("sem-imagem") {
-        let destino = pedida.map_or_else(
-            || pasta_da_analise(arquivo).join(format!("problemas_{perfil}.png")),
-            Into::into,
-        );
-        // A imagem guardada vale enquanto a análise valer.
-        if !pronta || pedida.is_some() || !destino.exists() {
-            let (f, detalhes) = match a.nova {
-                Some(n) => n,
-                None => {
-                    let f = Figura::abrir(arquivo, None)?;
-                    let d = f.cena.objetos.iter().map(|o| Detalhe::medir(&o.malha));
-                    let d = d.collect();
-                    (f, d)
-                }
-            };
-            ver::painel_de_problemas(&f, &detalhes, &config.perfil(perfil)?, &destino)?;
-        }
-        Some(destino)
-    } else {
-        None
-    };
+    let imagem =
+        if pedida.is_some() || !r.impede.is_empty() && saida.is_none() && !o.tem("sem-imagem") {
+            let destino = pedida.map_or_else(
+                || pasta_da_analise(arquivo).join(format!("problemas_{perfil}.png")),
+                Into::into,
+            );
+            // A imagem guardada vale enquanto a análise valer.
+            if !pronta || pedida.is_some() || !destino.exists() {
+                let (f, detalhes) = match a.nova {
+                    Some(n) => n,
+                    None => {
+                        let f = abrir_no_lado(arquivo, avulsa.lado)?;
+                        let d = f.cena.objetos.iter().map(|o| Detalhe::medir(&o.malha));
+                        let d = d.collect();
+                        (f, d)
+                    }
+                };
+                ver::painel_de_problemas(&f, &detalhes, &config.perfil(perfil)?, &destino)?;
+            }
+            Some(destino)
+        } else {
+            None
+        };
     let mut s = resumo(r);
     let _ = write!(
         s,
@@ -127,8 +140,13 @@ fn resumo(r: &Relatorio) -> String {
             .collect();
         l.push(format!("parede {}: {}", parede(p), finas.join("; ")));
         l.push(format!(
-            "balanço {:.1}% da área, contato {:.1} mm², margem de apoio {:.1} mm, {:.1} g",
-            p.balanco.pct, p.apoio.area_mm2, p.apoio.margem_mm, p.apoio.massa_g
+            "balanço {:.1}% da área, contato {:.1} mm², margem de apoio {:.1} mm, {:.1} g \
+             impressa, já com o preenchimento ({:.1} g maciça)",
+            p.balanco.pct,
+            p.apoio.area_mm2,
+            p.apoio.margem_mm,
+            p.apoio.massa_g,
+            p.apoio.massa_macica_g
         ));
     } else {
         const NA_TELA: usize = 5;

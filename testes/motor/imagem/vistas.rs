@@ -661,3 +661,63 @@ fn mapa_de_area_sem_regiao_usa_as_pecas() {
     vistas.dedup();
     assert_eq!(vistas, [0, 1, 2]);
 }
+
+/// Item 8.54: um miolo dentro do outro, cada um com a cor da peça dele e um traço no meio.
+#[test]
+fn miolo_com_a_cor_de_cada_peca() {
+    let mut c = Cena::default();
+    // Ocupam o mesmo lugar no meio: onde as duas se cruzam, vale a primeira.
+    for (i, (nome, largo)) in [("dentro", 10.0), ("fora", 30.0)].into_iter().enumerate() {
+        let mut m = motor::formas::caixa(largo, 20.0, 20.0);
+        m.material = vec![i as u16; m.triangulos.len()];
+        c.objetos.push(motor::Objeto::novo(nome, m));
+        let cor = if i == 0 {
+            [1.0, 0.0, 0.0, 1.0]
+        } else {
+            [0.0, 0.0, 1.0, 1.0]
+        };
+        c.materiais.push(motor::Material {
+            nome: nome.into(),
+            cor,
+            imagem: None,
+        });
+    }
+    let mut camera = Camera::da_vista("frente", DVec3::ZERO).unwrap();
+    camera.enquadrar(&c, 300, 200, None);
+    let desenho = |miolo| {
+        let corte = Some(motor::Corte {
+            ponto: [0.0; 3],
+            normal: [0.0, -1.0, 0.0],
+        });
+        let p = Pedido {
+            corte,
+            miolo,
+            pintura: Pintura::Textura,
+            grade: false,
+            ..Pedido::default()
+        };
+        Desenhista::novo(&c, &p)
+            .unwrap()
+            .desenhar(&camera, &p, "")
+            .unwrap()
+    };
+    let t = desenho(motor::desenho::Miolo::DaPeca);
+    let em = |t: &motor::tela::Tela, mm: f64| {
+        let x = (150.0 + mm / camera.mm_por_ponto) as usize;
+        t.pontos[100 * t.largura + x]
+    };
+    let ([r, _, b], [r2, _, b2]) = (em(&t, 0.0), em(&t, 10.0));
+    assert!(r > 200 && b < 20, "o de dentro é vermelho: {r} {b}");
+    assert!(b2 > 200 && r2 < 20, "o de fora é azul: {r2} {b2}");
+    // O traço entre os dois escurece a emenda.
+    let claro = |c: [u8; 3]| c.iter().map(|x| u32::from(*x)).max().unwrap();
+    let emenda = (-3..=3).map(|k| claro(em(&t, 5.0 + f64::from(k) * camera.mm_por_ponto)));
+    assert!(emenda.min().unwrap() < 170);
+    // Como era antes: uma cor só.
+    let t = desenho(motor::desenho::Miolo::Igual);
+    let [a, b] = [em(&t, 0.0), em(&t, 10.0)];
+    assert!(
+        (0..3).all(|k| a[k].abs_diff(b[k]) < 40) && a[0] > a[2],
+        "{a:?} {b:?}"
+    );
+}

@@ -5,7 +5,7 @@
     "pino": { "folga_mm": 0.3, "aceita_mm": [0.15, 0.45], "mede": "paredes", "descricao": "pino e furo, até o cupom calibrar" },
     "atrito": { "folga_mm": 0.05, "aceita_mm": [-0.05, 0.15], "mede": "paredes", "descricao": "entra apertado e fica preso" },
     "deslizante": { "folga_mm": 0.2, "aceita_mm": [0.1, 0.3], "mede": "paredes", "descricao": "entra e sai com a mão" },
-    "livre": { "folga_mm": 0.4, "aceita_mm": [0.3, 1.0], "mede": "paredes", "descricao": "só posiciona, com folga à vista" },
+    "livre": { "folga_mm": 0.4, "aceita_mm": [0.3, 1.0], "mede": "paredes", "frouxo": "avisa", "sem_contato": "avisa", "descricao": "só posiciona, com folga à vista" },
     "colado": { "folga_mm": 0.0, "aceita_mm": [-0.02, 0.2], "mede": "paredes", "descricao": "face encostada em face" }
   },
   "pino": {

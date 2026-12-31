@@ -13,8 +13,8 @@ mod versoes;
 use apoio::{config, figura, opcoes, saida};
 use areas::{area, regiao, selecionar};
 use fora::{insumos, plugin};
-use impressao::{entrega, imprimir, pecas};
-use olhar::{medir, ver};
+use impressao::{entrega, imprimir, pecas, projeto};
+use olhar::{medir, ver, vitrine};
 use pedidos::{arquivo, fechar, linha, pedir, problemas, terminal};
 use saber::{diario, manual};
 use versoes::{biblioteca, combinado, julgar, sessao, trabalho};
@@ -142,7 +142,8 @@ pub const COMANDOS: &[Comando] = comandos! {
     }
     "peças e impressão" {
         "pecas-conferir ARQUIVO [ARQUIVO] [PEÇA PEÇA] [--tipo T]", "folga, contato e volume dividido entre as peças; recusa apertado e frouxo", |a, _| pecas::conferir_pecas(a);
-        "montagem ARQUIVO [ARQUIVO] [--ordem A,B,C]", "simula cada peça entrando e saindo, e diz onde bate", |a, _| pecas::montagem(a);
+        "conferir-projeto ARQ.json [--json SAIDA.json]", "peças, encaixes e zonas livres de um projeto inteiro, num veredito só", |a, _| projeto::conferir(a);
+        "montagem ARQUIVO [ARQUIVO] [--ordem A,B,C] [--passo MM | --giro GRAUS]", "simula cada peça entrando e saindo, reto ou girando, e diz onde bate", |a, _| pecas::montagem(a);
         "pecas-campo ARQUIVO SAIDA.npz --base \"ÁREA\"", "faz os cortadores que separar_pecas usa", |a, _| pecas::campo(a);
         "cupom SAIDA.3mf | serviu TIPO FOLGA | aguenta DIAMETRO", "teste do encaixe com três folgas numeradas, ou com --z só uma fatia da peça", |a, _| pecas::cupom(a);
         "livre NOME [ZONA --zona JSON --distancia MM]", "espaço que nenhuma operação pode invadir", |a, _| pecas::livre(a);
@@ -152,6 +153,7 @@ pub const COMANDOS: &[Comando] = comandos! {
     }
     "imagem e arquivos" {
         "render ARQUIVO SAIDA.png [opções]", "imagem da figura; sozinho mostra as opções", |a, _| ver::render(a);
+        "vitrine SAIDA.png --pecas \"NOME=ARQ;...\" [--com \"NOME=ARQ;...\"] | --projeto ARQ.json", "a peça de cima, de baixo e em corte com a contraparte, cada uma na sua cor", |a, _| vitrine::vitrine(a);
         "montar SAIDA.png IMAGEM IMAGEM...", "junta imagens numa só", |a, _| ver::montar(a);
         "importar ENTRADA SAIDA [--cima y|z]", "lê .mixer .stl .obj .glb .ply; grava esses e .3mf", |a, cima| match *a {
             [e, s] => importar(Path::new(e), Path::new(s), cima),

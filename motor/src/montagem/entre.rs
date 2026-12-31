@@ -5,8 +5,11 @@ use super::{Amostra, amostras, fatia};
 use crate::{
     Arvore, Cena, Malha,
     defeitos::Cascas,
-    encaixe::{Conferir, Encaixes, Mede},
+    encaixe::{Conferir, Encaixes, Mede, Proprio, Rigor},
+    imprimir::Achado,
     perfil::Perfil,
+    regra::Forca,
+    regras::{com_casas, fora_do_limite},
 };
 use glam::DVec3;
 use rayon::prelude::*;
@@ -43,14 +46,57 @@ pub struct Entre {
     pub cascas: usize,
     /// Onde a folga é a menor.
     pub onde: Option<[f64; 3]>,
+    /// Só da rosca com passo dito: quanto a segunda andou no eixo até caber, o tamanho da
+    /// faixa em que cabe, quantas posições do passo servem e quanto dela engata.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub passo_mm: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fase_mm: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fase_livre_mm: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fases_livres: Option<[usize; 2]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub engajamento_mm: Option<f64>,
+    /// Quantas voltas da rosca engatam.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fios: Option<f64>,
     /// Por que o encaixe é recusado. Vazio: serve.
     pub motivos: Vec<String>,
+    /// O que não é bom e não recusa.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub avisos: Vec<String>,
+    /// Os motivos e os avisos com código, valor, limite e lugar: para programa ler.
+    pub problemas: Vec<Achado>,
+}
+
+/// Os códigos de [`Entre::problemas`]. Não mudam: há programa que decide por eles.
+pub mod codigo {
+    pub const APERTADO: &str = "apertado";
+    pub const FROUXO: &str = "frouxo";
+    /// Nenhuma face de uma chega perto da outra.
+    pub const SEM_CONTATO: &str = "sem_contato";
+    /// Estão perto, e não se encostam.
+    pub const SO_PERTO: &str = "so_perto";
+    /// Não há duas peças para conferir.
+    pub const SEM_PAR: &str = "sem_par";
+    pub const PECA_ABERTA: &str = "peca_aberta";
+    pub const INTERFERENCIA: &str = "interferencia";
+    pub const CASCA_SOLTA: &str = "casca_solta";
+    /// Em nenhum lugar do passo a rosca entra.
+    pub const SEM_FASE: &str = "sem_fase";
+    pub const POUCOS_FIOS: &str = "poucos_fios";
+    pub const PASSO_FINO: &str = "passo_fino";
+    pub const INVADE_ZONA: &str = "invade_zona";
+    /// Parada ela cabe, e não há como chegar lá.
+    pub const NAO_MONTA: &str = "nao_monta";
+    pub const MONTAGEM_SEM_CONFERIR: &str = "montagem_sem_conferir";
 }
 
 impl Entre {
     /// O par que não foi medido, e por quê.
     pub fn sem_medida(pecas: [String; 2], tipo: &str, aceita_mm: [f64; 2], motivo: &str) -> Self {
-        Self {
+        let mut e = Self {
             pecas,
             tipo: tipo.into(),
             aceita_mm,
@@ -63,8 +109,50 @@ impl Entre {
             cruza_mm3: 0.0,
             cascas: 0,
             onde: None,
-            motivos: vec![motivo.into()],
+            passo_mm: None,
+            fase_mm: None,
+            fase_livre_mm: None,
+            fases_livres: None,
+            engajamento_mm: None,
+            fios: None,
+            motivos: vec![],
+            avisos: vec![],
+            problemas: vec![],
+        };
+        if !motivo.is_empty() {
+            e.dizer(Forca::Impede, codigo::SEM_PAR, motivo.into(), None);
         }
+        e
+    }
+
+    /// Anota um problema: o texto para quem lê e o código para programa. `medida` é o valor, o
+    /// limite e a unidade.
+    pub fn dizer(
+        &mut self,
+        forca: Forca,
+        codigo: &str,
+        texto: String,
+        medida: Option<(f64, f64, &str)>,
+    ) {
+        let impede = forca == Forca::Impede;
+        let l = if impede {
+            &mut self.motivos
+        } else {
+            &mut self.avisos
+        };
+        l.push(texto.clone());
+        self.problemas.push(Achado {
+            peca: self.pecas[0].clone(),
+            com: Some(self.pecas[1].clone()),
+            regra: codigo.into(),
+            problema: texto,
+            valor: medida.map(|m| m.0),
+            limite: medida.map(|m| m.1),
+            unidade: medida.map_or(String::new(), |m| m.2.into()),
+            centro: self.onde,
+            impede,
+            ..Achado::default()
+        });
     }
 
     /// As duas não têm face nenhuma uma de frente para a outra.
@@ -83,16 +171,23 @@ impl Entre {
     pub fn em_texto(&self) -> String {
         let mut l = vec![];
         if let (Some(a), Some(b)) = (self.folga_menor_mm, self.folga_tipica_mm) {
-            l.push(format!("folga menor {a:.2}, típica {b:.2} mm"));
+            let [min, max] = self.aceita_mm;
+            let (a, b) = (com_casas(a, min), com_casas(b, max));
+            l.push(format!("folga menor {a}, típica {b} mm"));
         }
         l.push(format!("contato {:.0} mm²", self.contato_mm2));
         if let Some(v) = self.vao_mm {
             l.push(format!("vão {v:.2} mm em {:.0} mm²", self.vao_mm2));
         }
         l.push(format!("cruza {:.2} mm³", self.cruza_mm3));
+        if let (Some(f), Some(n)) = (self.fase_mm, self.fios) {
+            l.push(format!("fase {f:.3} mm, {n:.1} fio(s)"));
+        }
         let [a, b] = &self.pecas;
-        let fim = if self.motivos.is_empty() {
+        let fim = if self.motivos.is_empty() && self.avisos.is_empty() {
             format!("serve ({})", self.tipo)
+        } else if self.motivos.is_empty() {
+            format!("serve ({}); aviso: {}", self.tipo, self.avisos.join("; "))
         } else {
             format!("RECUSADO: {}", self.motivos.join("; "))
         };
@@ -273,6 +368,26 @@ fn no_meio(arvore: &Arvore, a: DVec3, b: DVec3) -> Vec<Amostra> {
     })
 }
 
+/// Uma peça pronta para medir: a busca nela se monta uma vez e serve para todos os pares.
+pub struct Pronta<'a> {
+    pub nome: &'a str,
+    pub arvore: Arvore<'a>,
+}
+
+impl<'a> Pronta<'a> {
+    /// `malha` já no lugar.
+    pub fn nova(nome: &'a str, malha: &'a Malha) -> Self {
+        Self {
+            nome,
+            arvore: Arvore::nova(malha),
+        }
+    }
+
+    pub fn malha(&self) -> &'a Malha {
+        self.arvore.malha()
+    }
+}
+
 /// Mede o encaixe entre as peças `i` e `j` e diz se ele serve.
 pub fn conferir(
     cena: &Cena,
@@ -284,28 +399,61 @@ pub fn conferir(
     if i == j {
         return Err("são precisas duas peças diferentes".into());
     }
-    let aceita = encaixes.aceita(&espera.tipo, perfil)?;
-    let eixo = espera
-        .eixo
+    let malhas = [cena.malha_no_lugar(i), cena.malha_no_lugar(j)];
+    let a = Pronta::nova(&cena.objetos[i].nome, &malhas[0]);
+    let b = Pronta::nova(&cena.objetos[j].nome, &malhas[1]);
+    // Aqui, folga demais e falta de contato sempre recusam: quem afrouxa é o projeto.
+    let rigor = Rigor {
+        frouxo: Forca::Impede,
+        sem_contato: Forca::Impede,
+        ..encaixes.rigor(&espera.tipo, perfil, &Proprio::default())?
+    };
+    conferir_prontas([&a, &b], espera.eixo, &rigor, &encaixes.conferir)
+}
+
+/// O mesmo para duas peças já prontas, com o rigor resolvido.
+pub fn conferir_prontas(
+    par: [&Pronta; 2],
+    eixo: Option<DVec3>,
+    rigor: &Rigor,
+    c: &Conferir,
+) -> Result<Entre, String> {
+    Ok(conferir_e_engatar(par, eixo, rigor, c)?.0)
+}
+
+/// O mesmo, com o comprimento ao longo do eixo em que as paredes da segunda têm as da primeira
+/// pela frente.
+pub(super) fn conferir_e_engatar(
+    par: [&Pronta; 2],
+    eixo: Option<DVec3>,
+    rigor: &Rigor,
+    c: &Conferir,
+) -> Result<(Entre, f64), String> {
+    let dito = eixo;
+    let eixo = eixo
         .unwrap_or(DVec3::Z)
         .try_normalize()
         .ok_or("o eixo do encaixe é nulo")?;
-    let c = &encaixes.conferir;
-    let alcance = encaixes.alcance(&espera.tipo, perfil)?;
-    let mede = encaixes.tipo(&espera.tipo)?.mede;
-    let quais = match (mede, espera.eixo) {
+    let alcance = rigor.alcance_mm;
+    let quais = match (rigor.mede, dito) {
         (Mede::Faces, None) => Paredes::Todas,
         (Mede::Faces, Some(_)) => Paredes::MenosTopos(eixo),
         _ => Paredes::AoLongo(eixo),
     };
-    let malhas = [cena.malha_no_lugar(i), cena.malha_no_lugar(j)];
-    let arvores = [Arvore::nova(&malhas[0]), Arvore::nova(&malhas[1])];
+    let arvores = par.map(|p| &p.arvore);
+    let malhas = par.map(Pronta::malha);
     let perto = |k: usize| {
-        let [a, b] = caixa(&malhas[1 - k], alcance);
-        no_meio(&arvores[k], a, b)
+        let [a, b] = caixa(malhas[1 - k], alcance);
+        no_meio(arvores[k], a, b)
     };
-    let mut l = medir(&perto(0), &arvores[1], quais, alcance, c);
-    l.extend(medir(&perto(1), &arvores[0], quais, alcance, c));
+    let mut l = medir(&perto(0), arvores[1], quais, alcance, c);
+    let da_segunda = medir(&perto(1), arvores[0], quais, alcance, c);
+    let paredes = da_segunda.iter().filter(|m| m.parede);
+    let alturas = paredes.map(|m| m.p.dot(eixo));
+    let nada = (f64::INFINITY, f64::NEG_INFINITY);
+    let (de, ate) = alturas.fold(nada, |s, h| (s.0.min(h), s.1.max(h)));
+    let engata = (ate - de).max(0.0);
+    l.extend(da_segunda);
     for m in &mut l {
         // Cada par de faces foi medido dos dois lados.
         m.area /= 2.0;
@@ -330,11 +478,8 @@ pub fn conferir(
     let onde = onde
         .min_by(|a, b| a.d.total_cmp(&b.d))
         .map(|m| m.p.to_array());
-    let (cruza_mm3, cegas) = cruza(&arvores);
+    let (cruza_mm3, cegas) = cruza(arvores);
     let mut r = Entre {
-        pecas: [i, j].map(|i| cena.objetos[i].nome.clone()),
-        tipo: espera.tipo.clone(),
-        aceita_mm: aceita,
         folga_menor_mm: menor,
         folga_tipica_mm: tipica,
         parede_mm2,
@@ -342,68 +487,185 @@ pub fn conferir(
         vao_mm: vao,
         vao_mm2: soma(&|m| !m.parede && m.d > c.encosta_mm),
         cruza_mm3,
-        cascas: entre_as_duas(&arvores, &malhas, c.em_volta()),
+        cascas: entre_as_duas(arvores, c.em_volta()),
         onde,
-        motivos: vec![],
+        ..Entre::sem_medida(
+            par.map(|p| p.nome.to_owned()),
+            &rigor.tipo,
+            rigor.aceita_mm,
+            "",
+        )
     };
-    let so_volume = mede == Mede::Volume;
-    if l.is_empty() && !so_volume {
-        r.motivos
-            .push(format!("as duas não têm faces a menos de {alcance:.2} mm"));
-    }
-    let [a, b] = aceita;
-    let em = r.onde.map_or(String::new(), |[x, y, z]| {
-        format!(", em {x:.1},{y:.1},{z:.1}")
-    });
-    if let Some(m) = menor.filter(|m| *m < a && !so_volume) {
-        r.motivos
-            .push(format!("apertado: folga menor {m:.2} mm, mínimo {a}{em}"));
-    }
-    if let Some(m) = tipica.filter(|m| *m > b && !so_volume) {
-        r.motivos
-            .push(format!("frouxo: folga típica {m:.2} mm, máximo {b}"));
-    }
-    if let Some(v) = r.vao_mm.filter(|_| r.so_perto() && !so_volume) {
-        r.motivos.push(format!(
-            "não se encostam: vão de {v:.2} mm, e a folga vai até {b}"
-        ));
-    }
-    for (nome, cega) in r.pecas.iter().zip(cegas) {
-        if cega > CEGAS_MAX {
-            r.motivos.push(format!(
-                "{nome} está aberta ou do avesso: não dá para medir o volume que as duas dividem"
-            ));
+    r.julgar(rigor, c, cegas, l.is_empty());
+    Ok((r, engata))
+}
+
+impl Entre {
+    /// Compara o que se mediu com o rigor e anota cada problema.
+    fn julgar(&mut self, rigor: &Rigor, c: &Conferir, cegas: [f64; 2], longe: bool) {
+        let so_volume = rigor.mede == Mede::Volume;
+        let [a, b] = rigor.aceita_mm;
+        let impede = Forca::Impede;
+        if longe && !so_volume {
+            let t = format!(
+                "as duas não têm faces a menos de {:.2} mm",
+                rigor.alcance_mm
+            );
+            self.dizer(rigor.sem_contato, codigo::SEM_CONTATO, t, None);
+        }
+        let em = self.onde.map_or(String::new(), |[x, y, z]| {
+            format!(", em {x:.1},{y:.1},{z:.1}")
+        });
+        let menor = self.folga_menor_mm;
+        if let Some(m) = menor.filter(|m| *m < a && !so_volume) {
+            let t = fora_do_limite(m, a, "mm", "mínimo");
+            let t = format!("apertado: folga menor {t}{em}");
+            self.dizer(impede, codigo::APERTADO, t, Some((m, a, "mm")));
+        }
+        if let Some(m) = self.folga_tipica_mm.filter(|m| *m > b && !so_volume) {
+            let t = fora_do_limite(m, b, "mm", "máximo");
+            let t = format!("frouxo: folga típica {t}");
+            self.dizer(rigor.frouxo, codigo::FROUXO, t, Some((m, b, "mm")));
+        }
+        if let Some(v) = self.vao_mm.filter(|_| self.so_perto() && !so_volume) {
+            let t = com_casas(v, b);
+            let t = format!("não se encostam: vão de {t} mm, e a folga vai até {b}");
+            self.dizer(rigor.sem_contato, codigo::SO_PERTO, t, Some((v, b, "mm")));
+        }
+        for (k, cega) in cegas.into_iter().enumerate() {
+            if cega > CEGAS_MAX {
+                let t = format!(
+                    "{} está aberta ou do avesso: não dá para medir o volume que as duas dividem",
+                    self.pecas[k]
+                );
+                self.dizer(impede, codigo::PECA_ABERTA, t, None);
+            }
+        }
+        // O encaixe que aceita aperto divide volume mesmo: o do aperto maior em toda a parede.
+        // Mais do que isso é outra coisa, como o pino que passa do fundo do furo.
+        let no_aperto = a < 0.0 && !so_volume && menor.is_some_and(|m| m >= a);
+        let do_aperto = if no_aperto { -a * self.parede_mm2 } else { 0.0 };
+        let maximo = c.cruza_max_mm3 + do_aperto;
+        if self.cruza_mm3 > maximo {
+            let v = self.cruza_mm3;
+            let t = fora_do_limite(v, (maximo * 100.0).round() / 100.0, "mm³", "máximo");
+            let t = format!("as peças dividem {t}");
+            self.dizer(impede, codigo::INTERFERENCIA, t, Some((v, maximo, "mm³")));
+        }
+        if self.cascas > 0 && !so_volume {
+            let n = self.cascas;
+            let t = format!("{n} casca(s) solta(s) entre as peças");
+            self.dizer(impede, codigo::CASCA_SOLTA, t, Some((n as f64, 0.0, "")));
         }
     }
-    // O encaixe que aceita aperto divide volume mesmo: o do aperto maior em toda a parede. Mais
-    // do que isso é outra coisa, como o pino que passa do fundo do furo.
-    let no_aperto = a < 0.0 && !so_volume && menor.is_some_and(|m| m >= a);
-    let do_aperto = if no_aperto { -a * r.parede_mm2 } else { 0.0 };
-    let maximo = c.cruza_max_mm3 + do_aperto;
-    if r.cruza_mm3 > maximo {
-        r.motivos.push(format!(
-            "as peças dividem {:.2} mm³, máximo {}",
-            r.cruza_mm3,
-            (maximo * 100.0).round() / 100.0
-        ));
-    }
-    if r.cascas > 0 && !so_volume {
-        r.motivos
-            .push(format!("{} casca(s) solta(s) entre as peças", r.cascas));
-    }
-    Ok(r)
 }
 
 /// Um furinho que a coluna atravessa não estraga a conta; uma peça sem tampa, sim.
-const CEGAS_MAX: f64 = 0.01;
+pub(super) const CEGAS_MAX: f64 = 0.01;
+
+/// A coluna mais fina, e quantas no máximo.
+const LADO: f64 = 0.05;
+const COLUNAS: f64 = 5e5;
+
+/// Uma face atravessada pela coluna: a altura, de qual das duas peças ela é, e se entra ou sai.
+type Passagem = (f64, usize, i32);
+
+/// O comprimento da coluna que está dentro das duas peças. Marca em `cega` a que não deixa
+/// saber onde é dentro.
+fn juntos(l: &mut [Passagem], cega: &mut [bool; 2]) -> f64 {
+    l.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+    let (mut voltas, mut antes, mut soma) = ([0_i32; 2], 0.0, 0.0);
+    for &(d, k, lado) in l.iter() {
+        // Sair antes de entrar é estar do avesso. Faces no mesmo lugar não contam.
+        if d - antes > 1e-4 {
+            (0..2).for_each(|k| cega[k] |= voltas[k] < 0);
+        }
+        if voltas[0] > 0 && voltas[1] > 0 {
+            soma += d - antes;
+        }
+        voltas[k] += lado;
+        antes = d;
+    }
+    soma
+}
+
+/// As colunas de duas peças ao longo de um eixo, lançadas uma vez: quando a segunda anda nesse
+/// eixo, as passagens dela só mudam de altura, e o volume de cada posição sai sem novo raio.
+pub(super) struct Colunas {
+    /// Só as que passam pelas duas.
+    colunas: Vec<Vec<Passagem>>,
+    base_mm2: f64,
+}
+
+impl Colunas {
+    pub fn novas(arvores: [&Arvore; 2], eixo: DVec3) -> Self {
+        let (u, v) = eixo.any_orthonormal_pair();
+        // A sombra de cada peça no plano do eixo, e a altura em que ela começa.
+        let sombra = |a: &Arvore| {
+            let nada = (DVec3::INFINITY, DVec3::NEG_INFINITY);
+            a.malha().posicoes.iter().fold(nada, |s, p| {
+                let p = DVec3::from(p.map(f64::from));
+                let p = DVec3::new(p.dot(u), p.dot(v), p.dot(eixo));
+                (s.0.min(p), s.1.max(p))
+            })
+        };
+        let [a, b] = arvores.map(sombra);
+        let (min, max) = (a.0.max(b.0), a.1.min(b.1));
+        let t = max - min;
+        if t.x.min(t.y).is_nan() || t.x.min(t.y) <= 0.0 {
+            return Self {
+                colunas: vec![],
+                base_mm2: 0.0,
+            };
+        }
+        let lado = LADO.max((t.x * t.y / COLUNAS).sqrt());
+        let n = [t.x, t.y].map(|c| (c / lado).ceil().max(1.0));
+        let (dx, dy) = (t.x / n[0], t.y / n[1]);
+        let baixo = a.0.z.min(b.0.z) - 1.0;
+        let uma = |i: u32| {
+            // Fora do meio exato, para não passar bem em cima de uma aresta.
+            let (x, y) = (f64::from(i % n[0] as u32), f64::from(i / n[0] as u32));
+            let (x, y) = (min.x + (x + 0.5071) * dx, min.y + (y + 0.4937) * dy);
+            let p = u * x + v * y + eixo * baixo;
+            let mut l: Vec<Passagem> = Vec::new();
+            for (k, a) in arvores.iter().enumerate() {
+                let de = l.len();
+                l.extend(a.cruzadas(p, eixo).map(|c| (c.1, k, -c.2)));
+                let voltas: i32 = l[de..].iter().map(|c| c.2).sum();
+                if l.len() == de || voltas != 0 {
+                    return None;
+                }
+            }
+            Some(l)
+        };
+        Self {
+            colunas: (0..(n[0] * n[1]) as u32)
+                .into_par_iter()
+                .filter_map(uma)
+                .collect(),
+            base_mm2: dx * dy,
+        }
+    }
+
+    /// O volume que as duas dividem com a segunda `mm` à frente no eixo.
+    pub fn volume(&self, mm: f64) -> f64 {
+        let uma = |l: &Vec<Passagem>| {
+            let anda = |c: &Passagem| (c.0 + mm * c.1 as f64, c.1, c.2);
+            let mut l: Vec<Passagem> = l.iter().map(anda).collect();
+            let mut cega = [false; 2];
+            let soma = juntos(&mut l, &mut cega);
+            if cega == [false; 2] { soma } else { 0.0 }
+        };
+        // Somado na ordem, para dar o mesmo com qualquer número de núcleos.
+        let l: Vec<f64> = self.colunas.par_iter().map(uma).collect();
+        l.iter().sum::<f64>() * self.base_mm2
+    }
+}
 
 /// O volume que as duas dividem: a soma de colunas finas em pé, cada uma com o trecho em que
 /// está dentro das duas. Serve para malha de qualquer tamanho, e que se cruze consigo mesma.
 /// Junto, em que parte das colunas não deu para saber onde é dentro de cada peça.
-pub(super) fn cruza(arvores: &[Arvore; 2]) -> (f64, [f64; 2]) {
-    /// A coluna mais fina, e quantas no máximo.
-    const LADO: f64 = 0.05;
-    const COLUNAS: f64 = 5e5;
+pub(super) fn cruza(arvores: [&Arvore; 2]) -> (f64, [f64; 2]) {
     let [[a0, a1], [b0, b1]] = [0, 1].map(|k| caixa(arvores[k].malha(), 0.0));
     let (min, max) = (a0.max(b0), a1.min(b1));
     let t = max - min;
@@ -427,19 +689,7 @@ pub(super) fn cruza(arvores: &[Arvore; 2]) -> (f64, [f64; 2]) {
             // Passou por um furo da malha: não dá para saber onde é dentro.
             cega[k] = l[de..].iter().map(|c| c.2).sum::<i32>() != 0;
         }
-        l.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
-        let (mut voltas, mut antes, mut soma) = ([0_i32; 2], 0.0, 0.0);
-        for (d, k, lado) in l {
-            // Sair antes de entrar é estar do avesso. Faces no mesmo lugar não contam.
-            if d - antes > 1e-4 {
-                (0..2).for_each(|k| cega[k] |= voltas[k] < 0);
-            }
-            if voltas[0] > 0 && voltas[1] > 0 {
-                soma += d - antes;
-            }
-            voltas[k] += lado;
-            antes = d;
-        }
+        let soma = juntos(&mut l, &mut cega);
         let serve = !fora && cega == [false; 2];
         (if serve { soma } else { 0.0 }, cega)
     };
@@ -452,11 +702,12 @@ pub(super) fn cruza(arvores: &[Arvore; 2]) -> (f64, [f64; 2]) {
 }
 
 /// Cascas soltas de uma peça, fora a maior, que ficam a menos de `alcance` da outra.
-fn entre_as_duas(arvores: &[Arvore; 2], malhas: &[Malha; 2], alcance: f64) -> usize {
+fn entre_as_duas(arvores: [&Arvore; 2], alcance: f64) -> usize {
+    let malhas = arvores.map(Arvore::malha);
     (0..2)
         .map(|k| {
-            let c = Cascas::nova(&arvores[k]);
-            let [a, b] = caixa(&malhas[1 - k], alcance);
+            let c = Cascas::nova(arvores[k]);
+            let [a, b] = caixa(malhas[1 - k], alcance);
             let mut perto = vec![false; c.lista.len()];
             for (t, &de) in malhas[k].triangulos.iter().zip(&c.da_face) {
                 let lista = &c.lista[de as usize];

@@ -21,11 +21,14 @@ Gerado por `./dev mapa`; não edite à mão. Ache aqui o arquivo, procure o nome
 - `impressao/imprimir.rs`: Comandos do que atrapalha a impressão: o diagnóstico, o logo e a primeira camada. Comandos: `imprimir`, `logo`, `primeira`.
 - `impressao/mod.rs`: Comandos de peças e impressão: encaixes, o que atrapalha imprimir e a entrega.
 - `impressao/pecas.rs`: Comandos das peças que se encaixam: a folga entre elas, a montagem, os cortadores, o cupom de teste e a zona livre. Comandos: `pecas-conferir`, `montagem`, `pecas-campo`, `cupom`, `livre`.
+- `impressao/projeto.rs`: Comando `conferir-projeto`: todas as peças, encaixes e zonas livres num veredito só. Comandos: `conferir-projeto`.
 - `main.rs`: Comando `mixer`. Comandos: `info`, `importar`, `casos`.
+- `olhar/itens.rs`: Várias peças de vários arquivos numa imagem, cada uma com nome e cor.
 - `olhar/lado.rs`: A imagem de antes e depois: as mesmas vistas de cada figura, uma linha para cada uma.
 - `olhar/medir.rs`: Comandos que respondem com números. Comandos: `analisar`, `pre-analisar`, `rugosidade`, `frestas`, `secao`, `degrau`.
 - `olhar/mod.rs`: Comandos que medem e mostram a figura, sem mudar nada.
 - `olhar/ver.rs`: Comandos de imagem: `render`, `montar`, `ponto` e `regua`. Comandos: `ponto`, `regua`, `render`, `montar`.
+- `olhar/vitrine.rs`: Comando `vitrine`: a peça de cima, de baixo e o corte montado com a contraparte, numa imagem só, para mostrar a quem vai aprovar. Comandos: `vitrine`.
 - `pedidos/arquivo.rs`: Comando `figura`: compara a figura com o arquivo dela, `figura.txt`, e, quando se pede, faz o que falta dentro dos limites dele. Comandos: `figura`.
 - `pedidos/fechar.rs`: Comando `fechar-local`: enche o vão ou o furo em volta de um ponto e grava a versão. Comandos: `fechar-local`.
 - `pedidos/linha.rs`: Comando `linha`: o pedido escrito curto, com a área, a condição e uma ação ou várias.
@@ -174,14 +177,16 @@ O que se mede numa figura: defeitos, impressão e superfície.
 
 Peças que se encaixam: a folga entre elas, o caminho da montagem, o que nada pode invadir, os cortadores, o cupom de teste e o logo.
 
-- `caminho.rs`: A montagem em movimento: a peça sai pelo caminho do encaixe, em linha reta, e a conta diz onde ela bate.
+- `caminho.rs`: A montagem em movimento: a peça sai pelo caminho do encaixe, em linha reta ou girando, e a conta diz onde ela bate.
 - `conjunto.rs`: A conferência de duas peças que acabaram de ser separadas ou encaixadas: fechadas, com o mesmo volume somado, com a folga pedida e com caminho para montar.
 - `cortador.rs`: Os cortadores que dividem a figura em peças: cada ponto do espaço fica com a área que está mais perto dele, e a fronteira vira um sólido fechado.
 - `corte.rs`: O corte que separa uma área do resto da figura: por que plano ele passa, se a emenda aparece de frente, que espessura há ali e onde cabem os pinos.
 - `cupom.rs`: O cupom de teste: só a fatia do encaixe, com uma folga em cada furo e o número dela em relevo, para imprimir em minutos e descobrir qual serve.
 - `entre.rs`: A folga entre duas peças: a menor e a típica, por lado, onde elas se encostam, o vão no contato, o volume que dividem e o que ficou solto no meio.
+- `fase.rs`: A fase da rosca: em que ponto do passo as duas peças cabem uma na outra.
 - `livre.rs`: Zona livre: um espaço em que nada entra, ou uma distância que nada passa, como "o cabelo fica a 0,5 mm do óculos".
 - `logo.rs`: Logo a partir de uma imagem: acha o eixo do traço e refaz tudo com a largura que o bico consegue, o que salva imagem pequena.
+- `projeto.rs`: A conferência de um projeto inteiro num pedido só: cada peça como vai para a mesa, cada encaixe com a contraparte dele e o que não pode ser invadido.
 - `propor.rs`: Onde vale a pena cortar a figura para imprimir: cada parte do mapa que tem motivo para ser outra peça, com o contato, a espessura e se a emenda aparece.
 
 ## `motor/src/operacoes`
@@ -293,8 +298,8 @@ O trabalho de uma figura: sessão, versões, critério, medidas e entrega.
 - `testes/cli/apoio`: config, figura, opcoes, saida
 - `testes/cli/areas`: area, regiao, selecionar
 - `testes/cli/fora`: insumos, plugin
-- `testes/cli/impressao`: entrega, imprimir, pecas
-- `testes/cli/olhar`: lado, medir, ver
+- `testes/cli/impressao`: entrega, imprimir, pecas, projeto
+- `testes/cli/olhar`: lado, medir, ver, vitrine
 - `testes/cli/pedidos`: arquivo, fechar, linha, ordens, pedir, problemas, terminal, treino, variar
 - `testes/cli/saber`: diario, manual
 - `testes/cli/versoes`: combinado, julgar, sessao, trabalho
@@ -310,7 +315,7 @@ O trabalho de uma figura: sessão, versões, critério, medidas e entrega.
 - `testes/motor/geometria`: biblioteca_externa, cruzar, espelho, formas, malha, obra, pintura, poligono, recorte
 - `testes/motor/imagem`: etiquetas, vistas
 - `testes/motor/medir`: camada, defeitos, fisica, impressao, medidas, primeira, regras
-- `testes/motor/montagem`: caminho, cortador, cupom, entre, livre, logo
+- `testes/motor/montagem`: caminho, cortador, cupom, entre, fase, livre, logo, projeto
 - `testes/motor/operacoes`: blender, na_sessao, pilha
 - `testes/motor/operacoes/de_fora`: entrada
 - `testes/motor/operacoes/entre_pecas`: destacar, pecas, repartir

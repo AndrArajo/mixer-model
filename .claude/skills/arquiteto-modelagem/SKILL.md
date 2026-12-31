@@ -33,6 +33,8 @@ Dê uma recomendação só. Pergunte ao André apenas o que muda o desenho e nã
 | ler opções e mostrar a resposta | `cli`, sem conta de geometria |
 | IA, serviço pago, STEP, gosto de um projeto só | plug-in |
 
+**Antes da tabela, o escopo:** o motor dá insumo e padrão para outros projetos e plug-ins; não faz tudo. Se só um projeto usaria assim, ofereça a parte comum e deixe o acabamento fora.
+
 ## O olhar de Rust
 
 Em Rust, desenho ruim aparece como briga com o compilador, cópia de figura inteira ou compilação lenta. Decida antes:

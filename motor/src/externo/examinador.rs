@@ -172,6 +172,7 @@ impl Plugin {
         let m = peca.malha.medir();
         Ok(Achado {
             peca: peca.nome.clone(),
+            com: None,
             regra: format!("{}.{}", self.ficha.nome, x.codigo),
             problema: x.problema,
             valor: Some(x.valor),

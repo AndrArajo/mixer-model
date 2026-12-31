@@ -363,3 +363,31 @@ fn sem_pecas_perto_grava_o_motivo() {
     let v: Value = serde_json::from_slice(&fs::read(&json).unwrap()).unwrap();
     assert_eq!(v[0]["pecas"], serde_json::json!(["Figura.base", ""]));
 }
+
+/// Item 8.50: `--giro` e `--passo` na montagem, e o que não combina com eles.
+#[test]
+fn montagem_girando() {
+    let p = Pasta::nova("montagem-gira");
+    let mut c = Cena::de("base", formas::esfera([0.0, 0.0, 0.0], 5.0, 3));
+    c.objetos.push(Objeto::novo(
+        "tampa",
+        formas::esfera([0.0, 0.0, 10.5], 5.0, 3),
+    ));
+    let a = gravar(&p, "par.mixer", &c);
+    let t = montagem(&[&a, "--giro", "60", "--centro", "0,0,0"]).unwrap();
+    diz(&t, &["dá para montar", "tampa entra e sai girando 60°"]);
+    let recusas: [(&[&str], &str); 5] = [
+        (&["--giro", "60", "--passo", "1"], "e não os dois"),
+        (
+            &["--giro", "60", "--ordem", "base,tampa"],
+            "de montagem reta",
+        ),
+        (&["--giro", "60", "--mao", "torta"], "direita ou esquerda"),
+        (&["--centro", "0,0,0"], "diga também --passo ou --giro"),
+        (&["--passo", "0.001"], "o passo da rosca vai de"),
+    ];
+    for (l, diz) in recusas {
+        recusa(montagem(&[&[a.as_str()], l].concat()), diz);
+    }
+    assert!(montagem(&[&a, "--passo", "1", "--mao", "direita"]).is_ok());
+}

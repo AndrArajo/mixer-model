@@ -326,12 +326,52 @@ pub struct Parede {
     pub area_abaixo_do_minimo_pct: f64,
     #[serde(default)]
     pub area_abaixo_do_recomendado_pct: f64,
+    /// As duas de cima sem a volta das roscas, quando se sabe onde elas estão: a crista do
+    /// filete é fina por ser rosca, e não por defeito.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fora_da_rosca: Option<ForaDaRosca>,
     /// Parede fina de verdade.
     pub regioes_finas: Vec<Mancha>,
     /// Fina só por ser quina afiada: imprime, mas pode lascar.
     pub quinas: Vec<Mancha>,
     /// Fios e pontas com diâmetro abaixo do limite.
     pub saliencias_finas: Vec<Mancha>,
+}
+
+/// Parte da área com parede fina, longe das roscas.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ForaDaRosca {
+    pub abaixo_do_minimo_pct: f64,
+    pub abaixo_do_recomendado_pct: f64,
+}
+
+/// A contraparte de uma rosca, para não contar o filete como parede fina.
+pub struct DeRosca<'a> {
+    pub contraparte: &'a Arvore<'a>,
+    /// Até onde, em volta dela, a parede não conta.
+    pub raio_mm: f64,
+}
+
+impl ForaDaRosca {
+    /// `nas_faces` é o resultado de [`Espessura::nas_faces`].
+    pub fn medir(nas_faces: &[NaFace], roscas: &[DeRosca], perfil: &Perfil) -> Self {
+        let longe = |x: &&NaFace| {
+            let p = x.ponto();
+            let mut l = roscas.iter();
+            l.all(|r| r.contraparte.mais_perto(p, r.raio_mm).is_none())
+        };
+        let l: Vec<&NaFace> = nas_faces.par_iter().filter(longe).collect();
+        let area = |ate: f64| {
+            let l = l.iter().filter(|x| f64::from(x.mm) < ate);
+            l.fold(0.0, |s, x| s + f64::from(x.area))
+        };
+        let toda = l.iter().fold(0.0, |s, x| s + f64::from(x.area));
+        let pct = |ate: f64| 100.0 * area(ate) / f64::max(toda, 1e-9);
+        Self {
+            abaixo_do_minimo_pct: pct(perfil.parede_min_mm),
+            abaixo_do_recomendado_pct: pct(perfil.parede_recomendada_mm),
+        }
+    }
 }
 
 impl Parede {
@@ -443,6 +483,7 @@ impl Parede {
             abaixo_do_recomendado_pct: pct(abaixo(perfil.parede_recomendada_mm).len()),
             area_abaixo_do_minimo_pct: area_pct(perfil.parede_min_mm),
             area_abaixo_do_recomendado_pct: area_pct(perfil.parede_recomendada_mm),
+            fora_da_rosca: None,
             regioes_finas,
             quinas: juntar(&quina, 3.0),
             saliencias_finas: manchas(&fios, &diametros, limite, 4),
@@ -563,7 +604,23 @@ pub struct Apoio {
     pub estavel: bool,
     /// Área de uma ponta que desce abaixo do apoio e levanta a peça.
     pub ponta_abaixo_mm2: f64,
+    /// A de impressa: já desconta o que o preenchimento deixa vazio.
     pub massa_g: f64,
+    /// Se a peça fosse plástico de ponta a ponta.
+    #[serde(default)]
+    pub massa_macica_g: f64,
+    /// O mesmo que `massa_g`, com o nome que diz o que é.
+    #[serde(default)]
+    pub massa_impressa_g: f64,
+}
+
+/// O que se sabe da mesa antes de medir o apoio.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Chao {
+    /// Ninguém disse o lado: um respingo embaixo da peça não pode passar por chão.
+    Procurar,
+    /// O lado foi escolhido: o plano mais baixo é o apoio, por menor que seja.
+    Guardado,
 }
 
 struct Faces {
@@ -609,6 +666,16 @@ impl Faces {
 
 /// Balanço e apoio da peça, com a mesa no ponto mais baixo dela.
 pub fn balanco_e_apoio(m: &Malha, cascas: &Cascas, perfil: &Perfil) -> (Balanco, Apoio) {
+    balanco_e_apoio_no(m, cascas, perfil, Chao::Procurar)
+}
+
+/// O mesmo, dizendo o que se sabe da mesa.
+pub fn balanco_e_apoio_no(
+    m: &Malha,
+    cascas: &Cascas,
+    perfil: &Perfil,
+    chao: Chao,
+) -> (Balanco, Apoio) {
     let f = Faces::nova(m, cascas);
     let n = f.area.len();
     let area_total = f.soma(|_| true);
@@ -635,6 +702,14 @@ pub fn balanco_e_apoio(m: &Malha, cascas: &Cascas, perfil: &Perfil) -> (Balanco,
         ),
     };
 
+    // O que deita de verdade no ponto mais baixo. O fundo de uma bola não deita.
+    let deita = -1.0_f64.to_radians().cos();
+    let no_fundo = |i: usize| {
+        let cantos = m.cantos(i);
+        f.normal[i].z < deita && cantos.iter().all(|p| p[2] <= base + folga)
+    };
+    let assenta = chao == Chao::Guardado && f.soma(no_fundo) >= perfil.assenta_min_mm2;
+
     // O apoio é a primeira faixa com área de verdade virada para a mesa. Sem
     // isso, um respingo embaixo da peça passaria por chão.
     let mut baixo: Vec<usize> = (0..n).filter(|&i| f.normal[i].z < -0.85).collect();
@@ -648,7 +723,7 @@ pub fn balanco_e_apoio(m: &Malha, cascas: &Cascas, perfil: &Perfil) -> (Balanco,
             soma >= alvo
         })
         .map_or(base, |&i| f.centro[i].z);
-    let z = if z_apoio - base > folga {
+    let z = if !assenta && z_apoio - base > folga {
         z_apoio
     } else {
         base
@@ -686,6 +761,7 @@ pub fn balanco_e_apoio(m: &Malha, cascas: &Cascas, perfil: &Perfil) -> (Balanco,
     let margem = margem(&contorno_convexo(pontos), [centro.x, centro.y]);
     let cheio = volume.abs() / 1000.0;
     let parede = (volume.abs().min(area_total * perfil.parede_fatiador_mm)) / 1000.0;
+    let massa_g = (parede + (cheio - parede) * perfil.infill) * perfil.densidade_g_cm3;
     let apoio = Apoio {
         z_mm: z,
         area_mm2: f.soma(|i| f.centro[i].z <= z + folga && f.normal[i].z < -0.85),
@@ -694,7 +770,9 @@ pub fn balanco_e_apoio(m: &Malha, cascas: &Cascas, perfil: &Perfil) -> (Balanco,
         margem_mm: margem,
         estavel: margem > perfil.tombo_margem_mm,
         ponta_abaixo_mm2: ponta,
-        massa_g: (parede + (cheio - parede) * perfil.infill) * perfil.densidade_g_cm3,
+        massa_g,
+        massa_macica_g: cheio * perfil.densidade_g_cm3,
+        massa_impressa_g: massa_g,
     };
     (balanco, apoio)
 }

@@ -1,12 +1,13 @@
 //! `analisar`, `rugosidade`, `frestas`, `secao` e `degrau`: a resposta curta e a recusa.
 
 use crate::{
+    config::separar,
     medir::{analisar, medir_degrau, medir_frestas, medir_rugosidade, medir_secao, pre_analisar},
     regiao::regiao,
-    testes::{bola, comum::Pasta, diz, gravar, mover, recusa, tres_pecas, virar},
+    testes::{bola, comum::Pasta, curta, diz, gravar, mover, recusa, tres_pecas, virar},
 };
-use motor::{Cena, Objeto, formas, tela::Tela};
-use std::path::Path;
+use motor::{Cena, Objeto, analise::Relatorio, formas, tela::Tela};
+use std::{fs, path::Path};
 
 #[test]
 fn analisar_peca_boa_nao_faz_imagem() {
@@ -248,4 +249,32 @@ fn degrau_na_borda_da_regiao() {
     );
     recusa(medir_degrau(&[&a]), "diga a emenda com --regiao");
     recusa(medir_degrau(&[&a, "--regiao", "x"]), "não há região x");
+}
+
+/// Itens 8.53 e 8.67: o lado vale só na conta, e com `--saida` nada nasce ao lado da figura.
+#[test]
+fn analisa_no_lado_dito_e_grava_so_onde_se_pediu() {
+    separar(&[]).unwrap();
+    let p = Pasta::nova("ana-lado");
+    let bola = Cena::de("bola", formas::esfera([0.0; 3], 10.0, 3));
+    let a = gravar(&p, "bola.stl", &bola);
+    let json = p.em("r.json");
+    let t = analisar(&[&a, "--lado", "0,0,-1", "--saida", &json]).unwrap();
+    curta(&t);
+    diz(&t, &["só 3.7 mm² planos encostam", "g maciça", "r.json"]);
+    let r: Relatorio = serde_json::from_slice(&fs::read(&json).unwrap()).unwrap();
+    assert_eq!(r.problemas[0].regra, "mesa_errada");
+    assert!(r.pecas[0].balanco.area_mm2 > 100.0);
+    let mut l: Vec<_> = fs::read_dir(&p.0).unwrap().collect();
+    assert_eq!(l.len(), 2, "{l:?}");
+    // Sem `--saida` ela fica guardada, e outro lado é outra conta.
+    let guardada = |lado: &str| {
+        let t = analisar(&[&a, "--lado", lado, "--sem-imagem"]).unwrap();
+        t.contains("análise guardada")
+    };
+    assert!(!guardada("0,0,-1") && guardada("0,0,-1") && !guardada("1,0,0"));
+    l.clear();
+    recusa(analisar(&[&a, "--saida", &a]), "o próprio arquivo");
+    recusa(analisar(&[&a, "--lado", "1,2"]), "--lado");
+    recusa(analisar(&[&a, "--rosca"]), "camada de rosca");
 }

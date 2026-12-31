@@ -2,4 +2,5 @@
 
 mod entrega;
 mod imprimir;
-mod pecas;
+pub mod pecas;
+mod projeto;

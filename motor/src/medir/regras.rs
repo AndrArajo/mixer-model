@@ -63,7 +63,13 @@ macro_rules! medidas {
 }
 
 /// Todas, na ordem em que o relatório as mostra.
-pub const MEDIDAS: [Medida; 32] = medidas! {
+/// As que só um projeto mede: é ele que diz com que contraparte a peça se rosqueia, e onde.
+pub const SO_COM_A_ROSCA: [&str; 2] = [
+    "parede_abaixo_do_minimo_fora_da_rosca_pct",
+    "parede_abaixo_do_recomendado_fora_da_rosca_pct",
+];
+
+pub const MEDIDAS: [Medida; 36] = medidas! {
     IMPEDE "furos" "furos na malha";
     IMPEDE "arestas_ruins" "arestas com 3 faces ou mais, ou viradas";
     IMPEDE "superficies_encostadas" "arestas que ficam ruins quando o STL junta os pontos";
@@ -88,12 +94,16 @@ pub const MEDIDAS: [Medida; 32] = medidas! {
     MENOR_NA_AREA "fio_mm" "o fio ou a ponta mais fina";
     UMA "parede_abaixo_do_minimo_pct" "parte da área com parede abaixo da mínima do perfil";
     UMA "parede_abaixo_do_recomendado_pct" "parte da área com parede abaixo da recomendada do perfil";
+    UMA "parede_abaixo_do_minimo_fora_da_rosca_pct" "a mesma parte abaixo da mínima, sem contar a volta das roscas do projeto";
+    UMA "parede_abaixo_do_recomendado_fora_da_rosca_pct" "a mesma parte abaixo da recomendada, sem contar a volta das roscas do projeto";
     NA_AREA "balanco_mm2" "área em balanço";
     UMA "altura_mm" "altura deitada na mesa";
     UMA "largura_mm" "tamanho em X deitada na mesa";
     UMA "profundidade_mm" "tamanho em Y deitada na mesa";
     UMA "volume_mm3" "volume de plástico, se fosse maciça";
-    UMA "massa_g" "massa estimada";
+    UMA "massa_g" "massa impressa, já com o preenchimento";
+    UMA "massa_macica_g" "massa se fosse maciça";
+    UMA "massa_impressa_g" "o mesmo que massa_g";
     UMA "triangulos" "triângulos";
     AO_MENOS "contato_mm2" "área que encosta na mesa";
 };
@@ -116,6 +126,46 @@ pub fn unidade(medida: &str) -> &'static str {
     ];
     let certa = l.iter().find(|x| medida.ends_with(x.0));
     certa.map_or("", |x| x.1)
+}
+
+/// O número medido, com as casas que mostram a diferença até o limite: de 2 a 4.
+pub fn com_casas(valor: f64, limite: f64) -> String {
+    let falta = (valor - limite).abs();
+    let escrito = |casas: usize| format!("{valor:.casas$}");
+    let serve = |t: &String| {
+        let lido: f64 = t.parse().unwrap_or(f64::NAN);
+        // Um décimo da diferença: 0,075 contra 0,08 não pode virar 0,07.
+        (lido - valor).abs() <= falta * 0.1
+    };
+    let t = (2..4)
+        .map(escrito)
+        .find(serve)
+        .unwrap_or_else(|| escrito(4));
+    // Perto do zero, o sinal sozinho não diz nada.
+    if t.parse() == Ok(0.0) {
+        "0.00".into()
+    } else {
+        t
+    }
+}
+
+/// O número medido ao lado do limite que ele não respeita, como em `0.075 mm, mínimo 0.08`.
+/// `sentido` é o do limite, `mínimo` ou `máximo`. Diferença pequena demais para caber em 4
+/// casas sai por extenso.
+pub fn fora_do_limite(valor: f64, limite: f64, unidade: &str, sentido: &str) -> String {
+    // Limite somado em conta traz rabo: 0,08 e não 0,08000000000000002.
+    let limite = (limite * 1e6).round() / 1e6 + 0.0;
+    let u = if unidade.is_empty() {
+        String::new()
+    } else {
+        format!(" {unidade}")
+    };
+    let t = com_casas(valor, limite);
+    if (t.parse::<f64>().unwrap_or(valor) - limite).abs() < 5e-5 {
+        let lado = if valor < limite { "abaixo" } else { "acima" };
+        return format!("menos de 0.0001{u} {lado} do {sentido} {limite}");
+    }
+    format!("{t}{u}, {sentido} {limite}")
 }
 
 /// Uma regra aplicada numa peça.
@@ -177,6 +227,17 @@ pub fn conta(medida: &str, p: &Peca, contato_min_mm2: f64) -> f64 {
         "fios_finos" => n(p.parede.saliencias_finas.len()),
         "parede_abaixo_do_minimo_pct" => p.parede.area_abaixo_do_minimo_pct,
         "parede_abaixo_do_recomendado_pct" => p.parede.area_abaixo_do_recomendado_pct,
+        "parede_abaixo_do_minimo_fora_da_rosca_pct" => {
+            let w = &p.parede;
+            w.fora_da_rosca
+                .map_or(w.area_abaixo_do_minimo_pct, |f| f.abaixo_do_minimo_pct)
+        }
+        "parede_abaixo_do_recomendado_fora_da_rosca_pct" => {
+            let w = &p.parede;
+            let toda = w.area_abaixo_do_recomendado_pct;
+            w.fora_da_rosca
+                .map_or(toda, |f| f.abaixo_do_recomendado_pct)
+        }
         "balanco_pct" => p.balanco.pct,
         "balanco_mm2" => p.balanco.area_mm2,
         "degraus" => p.degraus.iter().map(|d| d.linhas).fold(0.0, f64::max),
@@ -186,7 +247,8 @@ pub fn conta(medida: &str, p: &Peca, contato_min_mm2: f64) -> f64 {
         "largura_mm" => p.deitada_mm[0],
         "profundidade_mm" => p.deitada_mm[1],
         "volume_mm3" => p.apoio.volume_mm3,
-        "massa_g" => p.apoio.massa_g,
+        "massa_g" | "massa_impressa_g" => p.apoio.massa_g,
+        "massa_macica_g" => p.apoio.massa_macica_g,
         "triangulos" => n(p.triangulos),
         _ => 0.0,
     }
@@ -225,8 +287,9 @@ pub fn avaliar(
             format!(", em {x:.1},{y:.1},{z:.1}")
         });
         diz = vec![format!(
-            "{que}: {} {valor:.2}, {sentido} {}{onde}",
-            m.nome, r.limite
+            "{que}: {} {}{onde}",
+            m.nome,
+            fora_do_limite(valor, r.limite, "", sentido)
         )];
     }
     Ok(Avaliada {

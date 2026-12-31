@@ -11,12 +11,13 @@ use crate::{
     grade::manchas,
     guia::Guia,
     impressao::{
-        Apoio, Balanco, Espessura, NaFace, Parede, Perfil, balanco_e_apoio, menor_na_area,
+        Apoio, Balanco, Chao, DeRosca, Espessura, ForaDaRosca, NaFace, Parede, Perfil,
+        balanco_e_apoio_no, menor_na_area,
     },
-    imprimir::Achado,
+    imprimir::{Achado, diagnosticar},
     primeira::Primeira,
     regra::{Forca, Regra},
-    regras::{Avaliada, NaArea, avaliar, medida},
+    regras::{Avaliada, NaArea, avaliar, medida, unidade},
     zona::{Alcance, MARGEM, Zona},
 };
 use glam::DVec3;
@@ -24,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Muda quando a conta muda, para a análise guardada não valer mais.
-pub const VERSAO: u32 = 5;
+pub const VERSAO: u32 = 6;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Relatorio {
@@ -41,7 +42,14 @@ pub struct Relatorio {
     /// O que os plug-ins escolhidos na configuração acharam.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub achados: Vec<Achado>,
+    /// O que `impede` e o que `avisos` dizem, na ordem em que apareceram, cada um com código,
+    /// valor, limite e lugar: para programa ler.
+    #[serde(default)]
+    pub problemas: Vec<Achado>,
 }
+
+/// As contrapartes de rosca de uma peça, pelo nome dela.
+pub type Roscas<'a> = BTreeMap<String, Vec<DeRosca<'a>>>;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Peca {
@@ -127,7 +135,18 @@ pub fn analisar_com(
     config: &Config,
     guia: &Guia,
 ) -> Result<(Relatorio, Vec<Detalhe>), String> {
-    let (r, d) = contar(cena, perfil, config, guia, &|_| None)?;
+    analisar_com_roscas(cena, perfil, config, guia, &Roscas::new())
+}
+
+/// O mesmo, sabendo onde ficam as roscas: a parede em volta delas também é medida à parte.
+pub fn analisar_com_roscas(
+    cena: &Cena,
+    perfil: &str,
+    config: &Config,
+    guia: &Guia,
+    roscas: &Roscas,
+) -> Result<(Relatorio, Vec<Detalhe>), String> {
+    let (r, d) = contar(cena, perfil, config, guia, roscas, &|_| None)?;
     Ok((r, d.into_iter().flatten().collect()))
 }
 
@@ -148,7 +167,7 @@ pub fn analisar_de_novo(
         antes.0.objetos.iter().find(igual)?;
         antes.1.pecas.iter().find(|p| p.nome == o.nome).cloned()
     };
-    Ok(contar(cena, perfil, config, guia, &pronta)?.0)
+    Ok(contar(cena, perfil, config, guia, &Roscas::new(), &pronta)?.0)
 }
 
 /// `pronta` devolve a conta de uma peça quando ela já foi feita; essa não ganha detalhe.
@@ -157,6 +176,7 @@ fn contar(
     perfil: &str,
     config: &Config,
     guia: &Guia,
+    roscas: &Roscas,
     pronta: &dyn Fn(&Objeto) -> Option<Peca>,
 ) -> Result<(Relatorio, Vec<Option<Detalhe>>), String> {
     let limites = config.perfil(perfil)?;
@@ -174,6 +194,7 @@ fn contar(
         regras: regras.iter().cloned().collect(),
         avaliadas: Vec::new(),
         achados: Vec::new(),
+        problemas: Vec::new(),
     };
     let mut areas = BTreeMap::new();
     for (nome, regra) in &regras {
@@ -185,7 +206,13 @@ fn contar(
         // Regra que não se conseguiu medir não passa calada.
         if let Err(e) = a {
             let forca = r.regras[*nome].forca;
-            r.falar(forca, format!("{nome}: não deu para medir: {e}"));
+            let texto = format!("{nome}: não deu para medir: {e}");
+            let p = Achado {
+                regra: NAO_MEDIU.into(),
+                problema: texto.clone(),
+                ..Achado::default()
+            };
+            r.falar(forca, texto, p);
         }
     }
     let mut detalhes = Vec::new();
@@ -193,7 +220,12 @@ fn contar(
         let (p, mut d) = match pronta(o) {
             Some(p) => (p, None),
             None => {
-                let (p, d) = peca(o, &limites, encaixes.pino.em_pe_diametro_min_mm);
+                let (p, d) = peca(
+                    o,
+                    &limites,
+                    encaixes.pino.em_pe_diametro_min_mm,
+                    roscas.get(&o.nome).map_or(&[], Vec::as_slice),
+                );
                 (p, Some(d))
             }
         };
@@ -222,15 +254,31 @@ fn contar(
             };
             let a = avaliar(qual, regra, &p, &limites, na_area)?;
             for t in &a.diz {
-                r.falar(a.forca, format!("{nome}{t}"));
+                let onde = na_area.and_then(|x| x.onde);
+                let achado = Achado {
+                    peca: p.nome.clone(),
+                    regra: a.regra.clone(),
+                    problema: t.clone(),
+                    valor: Some(a.valor),
+                    limite: Some(a.limite),
+                    unidade: unidade(&regra.medida).into(),
+                    lugar: onde.map_or(String::new(), |c| lugar(c, p.minimo, p.maximo)),
+                    centro: onde,
+                    ..Achado::default()
+                };
+                r.falar(a.forca, format!("{nome}{t}"), achado);
             }
             r.avaliadas.push(a);
         }
         detalhes.push(d);
         r.pecas.push(p);
     }
+    r.dar_lugar(&limites);
     Ok((r, detalhes))
 }
+
+/// O código da regra que não se conseguiu medir.
+pub const NAO_MEDIU: &str = "nao_mediu";
 
 /// Na ordem em que o motor conhece as medidas, para o relatório sair sempre igual.
 fn em_ordem(regras: &[(String, Regra)]) -> Vec<&(String, Regra)> {
@@ -336,21 +384,46 @@ impl Relatorio {
             } else {
                 Forca::Avisa
             };
-            self.falar(forca, format!("{}: {} ({quem})", a.peca, a.problema));
+            let texto = format!("{}: {} ({quem})", a.peca, a.problema);
+            self.falar(forca, texto, a.clone());
         }
         self.achados.extend(l);
     }
 
-    fn falar(&mut self, forca: Forca, texto: String) {
+    fn falar(&mut self, forca: Forca, texto: String, achado: Achado) {
+        let impede = forca == Forca::Impede;
         match forca {
             Forca::Impede => self.impede.push(texto),
             Forca::Avisa => self.avisos.push(texto),
-            Forca::Desligada => {}
+            Forca::Desligada => return,
+        }
+        self.problemas.push(Achado { impede, ..achado });
+    }
+
+    /// Onde fica e como se resolve cada problema: o do pior lugar, que é o primeiro que o
+    /// diagnóstico dá.
+    fn dar_lugar(&mut self, perfil: &Perfil) {
+        let l = diagnosticar(self, perfil, 1);
+        for p in &mut self.problemas {
+            let igual = |a: &&Achado| a.peca == p.peca && a.regra == p.regra;
+            let Some(a) = l.iter().find(igual) else {
+                continue;
+            };
+            if p.centro.is_none() {
+                p.lugar.clone_from(&a.lugar);
+                p.centro = a.centro;
+                p.raio_mm = a.raio_mm;
+                p.tamanho_mm = a.tamanho_mm;
+            }
+            p.causa.clone_from(&a.causa);
+            p.como.clone_from(&a.como);
+            p.conserto.clone_from(&a.conserto);
+            p.seguro = a.seguro;
         }
     }
 }
 
-fn peca(o: &Objeto, perfil: &Perfil, em_pe: f64) -> (Peca, Detalhe) {
+fn peca(o: &Objeto, perfil: &Perfil, em_pe: f64, roscas: &[DeRosca]) -> (Peca, Detalhe) {
     let m = &o.malha;
     let arvore = Arvore::nova(m);
     let vizinhanca = Vizinhanca::nova(m);
@@ -375,7 +448,11 @@ fn peca(o: &Objeto, perfil: &Perfil, em_pe: f64) -> (Peca, Detalhe) {
     let na_mesa = deitada.medir();
     let volta = t.inverse();
     let na_figura = |p: [f64; 3]| volta.transform_point3(DVec3::from(p)).to_array();
-    let (mut balanco, mut apoio) = balanco_e_apoio(&deitada, &cascas, perfil);
+    let chao = match &o.mesa {
+        Some(_) => Chao::Guardado,
+        None => Chao::Procurar,
+    };
+    let (mut balanco, mut apoio) = balanco_e_apoio_no(&deitada, &cascas, perfil, chao);
     let outra;
     let mut pinos_fracos = if o.mesa.is_some() {
         outra = Arvore::nova(&deitada);
@@ -400,6 +477,10 @@ fn peca(o: &Objeto, perfil: &Perfil, em_pe: f64) -> (Peca, Detalhe) {
         o.soltas && faces.any(|&v| f64::from(deitada.posicoes[v as usize][2]) <= chao)
     };
     let (cascas_no_ar, farelos) = no_ar(&arvore, &cascas, &pares, perfil.farelo_mm3, encosta);
+    let mut parede = Parede::medir_com(&espessura, &em_todos, &nas_faces, &vizinhanca, perfil);
+    if !roscas.is_empty() {
+        parede.fora_da_rosca = Some(ForaDaRosca::medir(&nas_faces, roscas, perfil));
+    }
     let peca = Peca {
         nome: o.nome.clone(),
         vertices: m.posicoes.len(),
@@ -414,7 +495,7 @@ fn peca(o: &Objeto, perfil: &Perfil, em_pe: f64) -> (Peca, Detalhe) {
         farelos,
         faces_que_se_cruzam: cruzam.len(),
         cruzamentos: manchas(&centros, &vec![0.0; centros.len()], 2.0, 1),
-        parede: Parede::medir_com(&espessura, &em_todos, &nas_faces, &vizinhanca, perfil),
+        parede,
         balanco,
         apoio,
         soltas: o.soltas,

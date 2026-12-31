@@ -12,12 +12,13 @@ use glam::DVec3;
 use motor::{
     Cena,
     arquivos::{self},
-    caminho::{desmontar, sair},
+    caminho::{Como, Mao, desmontar, sair, soltar},
     contrato::Uso,
     cortador::cortadores,
     cupom::{self, De},
-    encaixe::Mede,
-    entre::{Entre, Espera, conferir, vizinhas},
+    encaixe::{Conferir, Mede},
+    entre::{Entre, Espera, Pronta, conferir, vizinhas},
+    fase::{Filete, desrosquear},
     formula::Formula,
     livre::Livre,
     trabalho::gravar_json,
@@ -122,9 +123,8 @@ pub fn conferir_pecas(args: &[&str]) -> Result<String, Falha> {
             l.extend(nomes.first().map(|a| [*a, ""]));
         }
         let um = |p: [&str; 2]| {
-            let mut e = Entre::sem_medida(p.map(str::to_owned), &espera.tipo, aceita, "");
-            e.motivos = motivo.iter().map(|m| (*m).to_owned()).collect();
-            e
+            let motivo = motivo.unwrap_or_default();
+            Entre::sem_medida(p.map(str::to_owned), &espera.tipo, aceita, motivo)
         };
         l.into_iter().map(um).collect()
     };
@@ -187,14 +187,21 @@ pub fn conferir_pecas(args: &[&str]) -> Result<String, Falha> {
 }
 
 pub fn montagem(args: &[&str]) -> Result<String, Falha> {
-    let o = Opcoes::ler(args, &["eixo", "caminho", "peca", "ordem", "perfil"], &[])?;
+    let o = Opcoes::ler(
+        args,
+        &[
+            "eixo", "caminho", "peca", "ordem", "perfil", "passo", "giro", "centro", "mao",
+        ],
+        &[],
+    )?;
     let (arqs, resto) = separar_pecas(&o.livres);
     if arqs.is_empty()
         || !resto.is_empty()
         || o.valor("caminho").is_some() != o.valor("peca").is_some()
     {
         return uso("montagem ARQUIVO [ARQUIVO] [--ordem A,B,C] [--eixo X,Y,Z] \
-             [--peca A --caminho \"X,Y,Z;X,Y,Z\"]");
+             [--peca A --caminho \"X,Y,Z;X,Y,Z\"] \
+             [--passo MM | --giro GRAUS] [--centro X,Y,Z] [--mao direita|esquerda]");
     }
     let (arquivo, cena) = abrir_varios(&arqs)?;
     let c = uso_de(&arquivo, o.valor("perfil"))?.encaixes.conferir;
@@ -204,6 +211,13 @@ pub fn montagem(args: &[&str]) -> Result<String, Falha> {
         .collect();
     if todas.len() < 2 {
         return Err(Falha::Erro("são precisas duas peças para montar".into()));
+    }
+    let (passo, giro) = (o.numero("passo")?, o.numero("giro")?);
+    if passo.is_some() || giro.is_some() {
+        return girando(&o, &cena, &todas, eixo, (passo, giro), &c);
+    }
+    if o.valor("centro").is_some() || o.valor("mao").is_some() {
+        return Err("--centro e --mao são de quem gira: diga também --passo ou --giro".into());
     }
     let (certas, presas) = if let (Some(p), Some(l)) = (o.valor("peca"), o.valor("caminho")) {
         let l: Result<Vec<DVec3>, String> = l
@@ -229,6 +243,51 @@ pub fn montagem(args: &[&str]) -> Result<String, Falha> {
         Ok(format!("dá para montar, nesta ordem:\n{t}"))
     } else {
         Err(Falha::Nao(t))
+    }
+}
+
+/// A montagem de duas peças que se rosqueiam ou travam girando.
+fn girando(
+    o: &Opcoes,
+    cena: &Cena,
+    todas: &[usize],
+    eixo: DVec3,
+    (passo, giro): (Option<f64>, Option<f64>),
+    c: &Conferir,
+) -> Result<String, Falha> {
+    if passo.is_some() && giro.is_some() {
+        return Err("diga --passo, da rosca, ou --giro, da baioneta, e não os dois".into());
+    }
+    if o.valor("ordem").is_some() || o.valor("caminho").is_some() {
+        return Err("--ordem e --caminho são de montagem reta, sem --passo nem --giro".into());
+    }
+    let &[a, b] = todas else {
+        return Err(format!("girando são duas peças por vez, e aqui há {}", todas.len()).into());
+    };
+    let mao = match o.valor("mao") {
+        None => None,
+        Some("direita") => Some(Mao::Direita),
+        Some("esquerda") => Some(Mao::Esquerda),
+        Some(x) => return Err(format!("--mao é direita ou esquerda, e veio {x}").into()),
+    };
+    let centro = o.numeros::<3>("centro")?.map(DVec3::from);
+    let nomes = [a, b].map(|i| cena.objetos[i].nome.as_str());
+    let malhas = [a, b].map(|i| cena.malha_no_lugar(i));
+    let s = if let Some(passo_mm) = passo {
+        let par = [0, 1].map(|k| Pronta::nova(nomes[k], &malhas[k]));
+        let f = Filete { eixo, passo_mm };
+        desrosquear(par.each_ref(), f, centro, mao, c)?
+    } else {
+        let como = Como::Baioneta {
+            graus: giro.unwrap_or_default(),
+        };
+        soltar(nomes, malhas.each_ref(), eixo, centro, (como, mao), c)?
+    };
+    let s = s.ok_or("nenhuma das duas peças é redonda: diga por onde passa o eixo em --centro")?;
+    if s.sai {
+        Ok(format!("dá para montar:\n{}", s.em_texto()))
+    } else {
+        Err(Falha::Nao(s.em_texto()))
     }
 }
 

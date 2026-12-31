@@ -17,7 +17,7 @@ real() {
 }
 
 # Um teste por processo e um de cada vez, com todos os núcleos. São figuras de 2 milhões de
-# triângulos: dois juntos levam o mesmo tempo, porque brigam pela memória, e passam de 3 GB.
+# triângulos: dois juntos passam de 3 GB. O tempo dos dois jeitos falta medir: 12B.1 do plano.
 separados() {
   JUNTOS=1 RAYON_NUM_THREADS=3 \
     CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="sh $PWD/testes/scripts/um_por_processo.sh" real "$@"

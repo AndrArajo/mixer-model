@@ -32,7 +32,9 @@ pub use geometria::{
 };
 pub use imagem::{desenho, etiquetas, mapas, olhar, tela};
 pub use medir::{analise, camada, defeitos, fisica, impressao, primeira, regras, superficie};
-pub use montagem::{caminho, conjunto, cortador, corte, cupom, entre, livre, logo, propor};
+pub use montagem::{
+    caminho, conjunto, cortador, corte, cupom, entre, fase, livre, logo, projeto, propor,
+};
 pub use pedido::{conferencia, contrato, esquema, figura, linha, plano, verbos};
 pub use versoes::{
     aceitos, biblioteca, buscas, consertar, cuidados, cumprir, curtas, data, escolher, exame,

@@ -7,6 +7,7 @@ use crate::{
     camada::{apoio_errado, deitar},
     camadas::Config,
     medida::sem_confirmar,
+    perfil::Perfil,
     plano::Plano,
     plugin::{Autorizacao, Plugin},
     sessao::Sessao,
@@ -36,6 +37,28 @@ pub struct Entrega<'a> {
     pub separadas: bool,
     /// Quantos triângulos cabem na entrega: passando, sai uma cópia mais leve.
     pub ate: Option<usize>,
+}
+
+/// Como as peças viram arquivo, sem depender de trabalho.
+pub struct Gravar<'a> {
+    pub formatos: &'a [&'a str],
+    pub perfil: &'a Perfil,
+    pub escritores: &'a [Plugin],
+    pub autorizado: Autorizacao,
+    pub cuidados: &'a [String],
+    pub separadas: bool,
+    pub nomes: Nomes,
+    /// Onde os plug-ins de arquivo trabalham.
+    pub rascunho: &'a Path,
+}
+
+/// Como se chama o arquivo de uma peça que sai sozinha.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Nomes {
+    /// Sempre com o nome da peça no fim.
+    ComPeca,
+    /// Só quando há mais de uma: a única fica com o nome da entrega.
+    SoSeVarias,
 }
 
 /// Grava a versão em `saida/` com a configuração do trabalho. Ver [`entregar`].
@@ -84,16 +107,7 @@ pub fn entregar(t: &mut Trabalho, e: &Entrega) -> Result<Vec<PathBuf>, String> {
     if let Some(motivo) = t.descarte(versao) {
         return Err(format!("{RECUSA}: a {versao} foi descartada ({motivo})"));
     }
-    if !e.impede.is_empty() && e.forcar.is_none_or(|m| m.trim().is_empty()) {
-        const CABEM: usize = 4;
-        let resto = e.impede.len().saturating_sub(CABEM);
-        let resto = (resto > 0).then(|| format!("e mais {resto}"));
-        let l: Vec<String> = e.impede.iter().take(CABEM).cloned().chain(resto).collect();
-        return Err(format!(
-            "{RECUSA}: {}. Para exportar assim mesmo: --forcar \"motivo\"",
-            l.join("; ")
-        ));
-    }
+    travar(e.impede, e.forcar)?;
     let perfil = e.config.perfil(&t.ficha.perfil)?;
     let cena = t.cena(versao)?;
     let faltam = cena.medidas_sem_confirmar(&t.medidas()?);
@@ -112,6 +126,59 @@ pub fn entregar(t: &mut Trabalho, e: &Entrega) -> Result<Vec<PathBuf>, String> {
         Some(ate) if cena.triangulos() > ate => leve(t, &cena, ate)?,
         _ => cena,
     };
+    let altura = {
+        let m = cena.objetos.iter().map(|o| o.malha.medir());
+        let vazia = (f64::INFINITY, f64::NEG_INFINITY);
+        let (a, b) = m.fold(vazia, |s, m| (s.0.min(m.minimo[2]), s.1.max(m.maximo[2])));
+        (b - a).round()
+    };
+    let raiz = format!("{}_{versao}_{altura}mm", t.ficha.nome);
+    let g = Gravar {
+        formatos: e.formatos,
+        perfil: &perfil,
+        escritores: e.escritores,
+        autorizado: e.autorizado,
+        cuidados: e.cuidados,
+        separadas: e.separadas,
+        nomes: Nomes::ComPeca,
+        rascunho: &t.pasta,
+    };
+    let feitos = gravar_pecas(&cena, &t.pasta.join("saida"), &raiz, &g)?;
+    let nome = |a: &PathBuf| a.file_name().unwrap_or_default().to_string_lossy().into();
+    let config = Some(t.guardar_config(e.config)?);
+    t.anotar(Evento::Exportacao {
+        versao: versao.into(),
+        arquivos: feitos.iter().map(nome).collect(),
+        forcada: e.forcar.filter(|_| !e.impede.is_empty()).map(str::to_owned),
+        config,
+    })?;
+    Ok(feitos)
+}
+
+/// Para tudo quando algo impede a impressão e ninguém disse por que exportar assim mesmo.
+pub fn travar(impede: &[String], forcar: Option<&str>) -> Result<(), String> {
+    const CABEM: usize = 4;
+    if impede.is_empty() || forcar.is_some_and(|m| !m.trim().is_empty()) {
+        return Ok(());
+    }
+    let resto = impede.len().saturating_sub(CABEM);
+    let resto = (resto > 0).then(|| format!("e mais {resto}"));
+    let l: Vec<String> = impede.iter().take(CABEM).cloned().chain(resto).collect();
+    Err(format!(
+        "{RECUSA}: {}. Para exportar assim mesmo: --forcar \"motivo\"",
+        l.join("; ")
+    ))
+}
+
+/// Grava as peças de `cena`, que já estão no lugar, em `pasta`, com `raiz` no começo de cada
+/// nome. Se alguma tem o lado da mesa guardado, cada uma sai deitada.
+pub fn gravar_pecas(
+    cena: &Cena,
+    pasta: &Path,
+    raiz: &str,
+    g: &Gravar,
+) -> Result<Vec<PathBuf>, String> {
+    let perfil = g.perfil;
     // O fatiador abre cada peça como um objeto: o limite é de cada uma.
     let grande = |o: &&crate::Objeto| o.malha.triangulos.len() > perfil.triangulos_max;
     if let Some(o) = cena.objetos.iter().find(grande) {
@@ -122,51 +189,36 @@ pub fn entregar(t: &mut Trabalho, e: &Entrega) -> Result<Vec<PathBuf>, String> {
             perfil.triangulos_max
         ));
     }
-    let altura = {
-        let m = cena.objetos.iter().map(|o| o.malha.medir());
-        let vazia = (f64::INFINITY, f64::NEG_INFINITY);
-        let (a, b) = m.fold(vazia, |s, m| (s.0.min(m.minimo[2]), s.1.max(m.maximo[2])));
-        (b - a).round()
-    };
-    let deitadas = e.separadas || cena.objetos.iter().any(|o| o.mesa.is_some());
+    let deitadas = g.separadas || cena.objetos.iter().any(|o| o.mesa.is_some());
     let mesas = if deitadas {
-        na_mesa(&cena, &perfil)?
+        na_mesa(cena, perfil)?
     } else {
         vec![]
     };
-    let pasta = t.pasta.join("saida");
-    std::fs::create_dir_all(&pasta).map_err(|e| format!("{}: {e}", pasta.display()))?;
-    let raiz = format!("{}_{versao}_{altura}mm", t.ficha.nome);
+    std::fs::create_dir_all(pasta).map_err(|e| format!("{}: {e}", pasta.display()))?;
+    let da_peca = |c: &Cena| match g.nomes {
+        Nomes::SoSeVarias if mesas.len() == 1 => raiz.to_owned(),
+        _ => format!("{raiz}_{}", simples(&c.objetos[0].nome)),
+    };
     let mut feitos = Vec::new();
-    for f in e.formatos {
+    for f in g.formatos {
         let lista: Vec<(String, Cena)> = match *f {
-            _ if !deitadas => vec![(raiz.clone(), cena.clone())],
-            "3mf" | "glb" | "obj" | "mixer" => vec![(raiz.clone(), lado_a_lado(&mesas, &perfil))],
-            _ => mesas
-                .iter()
-                .map(|c| (format!("{raiz}_{}", simples(&c.objetos[0].nome)), c.clone()))
-                .collect(),
+            _ if !deitadas => vec![(raiz.to_owned(), cena.clone())],
+            "3mf" | "glb" | "obj" | "mixer" => vec![(raiz.to_owned(), lado_a_lado(&mesas, perfil))],
+            _ => mesas.iter().map(|c| (da_peca(c), c.clone())).collect(),
         };
         for (nome, cena) in lista {
             let a = pasta.join(format!("{nome}.{f}"));
-            um_arquivo(&cena, &a, f, e, &t.pasta, &perfil)?;
+            um_arquivo(&cena, &a, f, g)?;
             feitos.push(a);
         }
     }
-    if !e.cuidados.is_empty() {
+    if !g.cuidados.is_empty() {
         let a = pasta.join(format!("{raiz}_cuidados.txt"));
-        let texto = e.cuidados.join("\n") + "\n";
+        let texto = g.cuidados.join("\n") + "\n";
         std::fs::write(&a, texto).map_err(|e| format!("{}: {e}", a.display()))?;
         feitos.push(a);
     }
-    let nome = |a: &PathBuf| a.file_name().unwrap_or_default().to_string_lossy().into();
-    let config = Some(t.guardar_config(e.config)?);
-    t.anotar(Evento::Exportacao {
-        versao: versao.into(),
-        arquivos: feitos.iter().map(nome).collect(),
-        forcada: e.forcar.filter(|_| !e.impede.is_empty()).map(str::to_owned),
-        config,
-    })?;
     Ok(feitos)
 }
 
@@ -187,24 +239,17 @@ fn leve(t: &Trabalho, cena: &Cena, ate: usize) -> Result<Cena, String> {
     })
 }
 
-fn um_arquivo(
-    cena: &Cena,
-    a: &Path,
-    formato: &str,
-    e: &Entrega,
-    trabalho: &Path,
-    perfil: &crate::perfil::Perfil,
-) -> Result<(), String> {
-    let quem = e
+fn um_arquivo(cena: &Cena, a: &Path, formato: &str, g: &Gravar) -> Result<(), String> {
+    let quem = g
         .escritores
         .iter()
-        .find(|p| p.ficha.grava.iter().any(|g| g == formato));
+        .find(|p| p.ficha.grava.iter().any(|f| f == formato));
     if let Some(p) = quem {
-        let pasta = pasta_nova(&trabalho.join("pedidos"), &p.ficha.nome)?;
-        return p.gravar_com(cena, a, &pasta, e.autorizado, &json!(perfil));
+        let pasta = pasta_nova(&g.rascunho.join("pedidos"), &p.ficha.nome)?;
+        return p.gravar_com(cena, a, &pasta, g.autorizado, &json!(g.perfil));
     }
     if formato == "3mf" {
-        let x = Extras::do_perfil(perfil, e.cuidados);
+        let x = Extras::do_perfil(g.perfil, g.cuidados);
         // O 3MF não se lê de volta; os outros são reabertos e comparados.
         return arquivos::gravar_3mf(cena, a, &x);
     }
@@ -237,7 +282,7 @@ fn simples(nome: &str) -> String {
 }
 
 /// Cada peça sozinha, deitada em Z = 0. O lado guardado que não serve de apoio é recusado.
-fn na_mesa(cena: &Cena, perfil: &crate::perfil::Perfil) -> Result<Vec<Cena>, String> {
+fn na_mesa(cena: &Cena, perfil: &Perfil) -> Result<Vec<Cena>, String> {
     let l = cena.objetos.iter().map(|o| {
         let mut so = Cena {
             objetos: vec![o.clone()],
@@ -261,7 +306,7 @@ fn na_mesa(cena: &Cena, perfil: &crate::perfil::Perfil) -> Result<Vec<Cena>, Str
 }
 
 /// Todas numa mesa só, em fila, sem uma encostar na outra.
-fn lado_a_lado(mesas: &[Cena], perfil: &crate::perfil::Perfil) -> Cena {
+fn lado_a_lado(mesas: &[Cena], perfil: &Perfil) -> Cena {
     let mut fim = Cena {
         objetos: vec![],
         materiais: mesas[0].materiais.clone(),

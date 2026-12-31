@@ -108,7 +108,7 @@ pub fn conferir(antes: &Cena, depois: &Cena, par: &Par, uso: &Uso) -> Result<Con
             par.vao_mm
         ));
     }
-    let (cruza_mm3, _) = cruza(&arvores);
+    let (cruza_mm3, _) = cruza(arvores.each_ref());
     if cruza_mm3 > c.cruza_max_mm3 {
         motivos.push(format!(
             "as duas dividem {cruza_mm3:.1} mm³, e o máximo é {}",

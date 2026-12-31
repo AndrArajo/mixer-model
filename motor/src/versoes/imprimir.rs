@@ -19,6 +19,9 @@ use std::{collections::BTreeSet, f64::consts::PI};
 #[serde(default)]
 pub struct Achado {
     pub peca: String,
+    /// A outra peça, quando o problema é entre duas.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub com: Option<String>,
     /// A regra que não passou: o código estável, para programa ler.
     #[serde(rename = "codigo")]
     pub regra: String,
@@ -186,7 +189,7 @@ fn da_peca(
                 como: n.como.into(),
                 conserto: n.conserto,
                 seguro: n.seguro,
-                de: String::new(),
+                ..Achado::default()
             });
         }
     };

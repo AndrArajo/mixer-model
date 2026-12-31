@@ -2,8 +2,8 @@
 
 use crate::{
     arquivo,
-    config::ativa,
-    figura::analise_autorizada,
+    config::{ativa, com_rosca, config_de, perfil_de, trabalho_de},
+    figura::{abrir_no_lado, analise_autorizada, examinar, lado_de},
     opcoes::Opcoes,
     plugin::{autorizacao, pastas},
     saida::Falha,
@@ -14,7 +14,7 @@ use motor::{
     analise::Relatorio,
     camadas::Config,
     cuidados::cuidados,
-    exportar::{Entrega, FORMATOS, RECUSA, entregar},
+    exportar::{Entrega, FORMATOS, Gravar, Nomes, RECUSA, entregar, gravar_pecas, travar},
     impressao::Perfil,
     imprimir::diagnosticar,
     medida::sem_confirmar,
@@ -22,12 +22,12 @@ use motor::{
     problemas::Lista,
     trabalho::Trabalho,
 };
-use std::fmt::Write as _;
+use std::{fmt::Write as _, path::Path};
 
 /// Quem grava cada formato no lugar do motor: o plug-in pedido em `--com` ou, no formato que
 /// o motor não tem, o primeiro que souber.
-fn escritores(formatos: &[&str], com: &[&str], t: &Trabalho) -> Result<Vec<Plugin>, String> {
-    let raizes = pastas(&t.config, crate::plugin::PLUGINS.as_ref());
+fn escritores(formatos: &[&str], com: &[&str], c: &Config) -> Result<Vec<Plugin>, String> {
+    let raizes = pastas(c, crate::plugin::PLUGINS.as_ref());
     let mut l = Vec::new();
     for nome in com {
         let p = plugin::achar_em(&raizes, nome)?;
@@ -55,14 +55,37 @@ fn escritores(formatos: &[&str], com: &[&str], t: &Trabalho) -> Result<Vec<Plugi
 pub fn exportar(args: &[&str]) -> Result<String, Falha> {
     let o = Opcoes::ler(
         args,
-        &["formatos", "forcar", "com", "autorizar", "ate"],
-        &["config-atual", "separadas"],
+        &[
+            "formatos",
+            "forcar",
+            "com",
+            "autorizar",
+            "ate",
+            "perfil",
+            "lado",
+            "saida",
+        ],
+        &["config-atual", "separadas", "rosca"],
     )?;
     let &[alvo] = &o.livres[..] else {
         return uso(
-            "exportar NOME[/vNN] [--formatos stl,3mf,glb] [--separadas] [--com PLUGIN] [--config-atual] [--ate TRIÂNGULOS] [--forcar \"motivo\"]",
+            "exportar NOME[/vNN] [--formatos stl,3mf,glb] [--separadas] [--com PLUGIN] [--config-atual] [--ate TRIÂNGULOS] [--forcar \"motivo\"]\n   ou, de um arquivo só, sem trabalho:  exportar ARQUIVO --saida PASTA [--perfil P] [--lado X,Y,Z] [--rosca] [--formatos stl,3mf] [--forcar \"motivo\"]",
         );
     };
+    if Path::new(alvo).is_file() {
+        return do_arquivo(alvo, &o);
+    }
+    for so_arquivo in ["perfil", "lado", "saida"] {
+        if o.valor(so_arquivo).is_some() {
+            return Err(Falha::Erro(format!(
+                "--{so_arquivo} é para exportar de um arquivo, e {alvo} não é um. No trabalho, o \
+                 perfil é o dele, e o lado se guarda com a operação mesa"
+            )));
+        }
+    }
+    if o.tem("rosca") {
+        return Err(Falha::Erro("--rosca é para exportar de um arquivo".into()));
+    }
     let (pasta, _) = separar(alvo);
     let (t, versao) = olhar(alvo)?;
     // Sem dizer aqui, vale a entrega do arquivo da figura.
@@ -86,6 +109,93 @@ pub fn exportar(args: &[&str]) -> Result<String, Falha> {
         &q,
         &pronto,
     )
+}
+
+/// De um arquivo direto para a impressão: a mesma conferência e a mesma gravação de um
+/// trabalho, sem criar nada além do que se pediu.
+fn do_arquivo(alvo: &str, o: &Opcoes) -> Result<String, Falha> {
+    let erro = |t: String| Err(Falha::Erro(t));
+    if trabalho_de(alvo).is_some() {
+        return erro(format!(
+            "{alvo} é de um trabalho: exporte pelo nome, NOME/vNN"
+        ));
+    }
+    let Some(pasta) = o.valor("saida").map(Path::new) else {
+        return erro("diga em --saida a pasta onde gravar".into());
+    };
+    if o.valor("ate").is_some() || o.tem("config-atual") {
+        return erro("--ate e --config-atual só valem para um trabalho".into());
+    }
+    let formatos = o.valor("formatos").unwrap_or("stl");
+    let formatos: Vec<&str> = formatos.split(',').collect();
+    let com: Vec<&str> = o.valor("com").iter().flat_map(|c| c.split(',')).collect();
+    let nome = Path::new(alvo).file_stem().unwrap_or_default();
+    let nome = nome.to_string_lossy();
+    let entrada = Path::new(alvo).canonicalize().ok();
+    for f in &formatos {
+        let sai = pasta.join(format!("{nome}.{f}"));
+        if sai.canonicalize().is_ok_and(|s| Some(s) == entrada) {
+            return erro(format!("{}: gravaria por cima da entrada", sai.display()));
+        }
+    }
+    let config = config_de(alvo)?;
+    let perfil = perfil_de(alvo, o.valor("perfil"), &config);
+    let config = com_rosca(config, &perfil, o.tem("rosca"))?;
+    let limites = config.perfil(&perfil)?;
+    let lado = lado_de(alvo, o.numeros("lado")?)?;
+    let autorizado = autorizacao(o.valor("autorizar"))?;
+    let escritores = escritores(&formatos, &com, &config)?;
+    // Medida de encaixe sem confirmação trava aqui como trava num trabalho.
+    let f = abrir_no_lado(alvo, lado)?;
+    let cena = &f.cena;
+    let faltam = cena.medidas_sem_confirmar(&Default::default());
+    if !faltam.is_empty() {
+        let l = faltam.join("; ");
+        return Err(Falha::Nao(format!(
+            "{RECUSA}: medida de encaixe sem confirmação na fórmula: {l}"
+        )));
+    }
+    let r = examinar(&f, &perfil, &config, autorizado, pasta)?.0;
+    let forcar = o.valor("forcar");
+    travar(&r.impede, forcar).map_err(Falha::Nao)?;
+    let deitada = cena.objetos.iter().any(|o| o.mesa.is_some());
+    let cuidados = if formatos.contains(&"3mf") {
+        cuidados(&r, &limites, deitada)
+    } else {
+        vec![]
+    };
+    let g = Gravar {
+        formatos: &formatos,
+        perfil: &limites,
+        escritores: &escritores,
+        autorizado,
+        cuidados: &cuidados,
+        separadas: o.tem("separadas"),
+        nomes: Nomes::SoSeVarias,
+        rascunho: pasta,
+    };
+    let feitos = gravar_pecas(cena, pasta, &nome, &g).map_err(recusa_ou_erro)?;
+    let l: Vec<String> = feitos.iter().map(|a| a.display().to_string()).collect();
+    let mut s = format!(
+        "{alvo} exportado e conferido: {}",
+        curto(&l.join(", "), 600)
+    );
+    if !r.impede.is_empty() {
+        let _ = write!(
+            s,
+            "\nforçada, apesar de: {}",
+            curto(&r.impede.join("; "), 300)
+        );
+    }
+    Ok(s)
+}
+
+fn recusa_ou_erro(e: String) -> Falha {
+    if e.starts_with(RECUSA) {
+        Falha::Nao(e)
+    } else {
+        Falha::Erro(e)
+    }
 }
 
 /// O que se pediu da entrega.
@@ -134,7 +244,7 @@ fn travas(
 }
 
 pub fn preparar(t: &Trabalho, versao: &str, q: &Quer) -> Result<Preparo, String> {
-    let escritores = escritores(&q.formatos, &q.com, t)?;
+    let escritores = escritores(&q.formatos, &q.com, &t.config)?;
     // Versão já feita sai com os números de quando foi feita, e não com os de hoje.
     let antiga = if q.config_atual {
         None
@@ -207,13 +317,7 @@ pub fn entregue(t: &mut Trabalho, versao: &str, q: &Quer, p: &Preparo) -> Result
         ate: q.ate,
         cuidados: &p.cuidados,
     };
-    let feitos = entregar(t, &e).map_err(|e| {
-        if e.starts_with(RECUSA) {
-            Falha::Nao(e)
-        } else {
-            Falha::Erro(e)
-        }
-    })?;
+    let feitos = entregar(t, &e).map_err(recusa_ou_erro)?;
     const CABEM: usize = 4;
     let l: Vec<String> = feitos.iter().map(|a| a.display().to_string()).collect();
     let mut s = format!(

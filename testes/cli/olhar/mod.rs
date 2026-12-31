@@ -3,3 +3,4 @@
 mod lado;
 mod medir;
 mod ver;
+mod vitrine;

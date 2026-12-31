@@ -6,10 +6,12 @@ use motor::{
     Cena, Malha, Objeto,
     camadas::Config,
     contrato::Uso,
-    entre::{Entre, Espera, conferir, vizinhas},
+    encaixe::Proprio,
+    entre::{Entre, Espera, Pronta, codigo, conferir, conferir_prontas, vizinhas},
     formas,
     obra::Obra,
     prontas,
+    regra::Forca,
     solidos::{Conta, combinar},
 };
 use serde_json::{Value, json};
@@ -251,7 +253,7 @@ fn girada(aneis: &[Vec<DVec3>]) -> Malha {
 
 /// Uma rosca M52 × 0,75 rosqueada até perto do ombro: `raio` é quanto se tira do macho, e
 /// `ponta`, quanto se devolve no último meio fio. O ombro plano fica a 0,37 mm.
-fn rosca(raio: f64, ponta: f64) -> Cena {
+pub fn rosca(raio: f64, ponta: f64) -> Cena {
     const PASSO: f64 = 0.75;
     const LADOS: usize = 180;
     const FUNDO: f64 = 0.406;
@@ -380,4 +382,93 @@ fn aperto_dentro_da_faixa_passa() {
     let r = olhar(&aperto(-0.08), "atrito").unwrap();
     consta(&r.motivos, "apertado");
     consta(&r.motivos, "as peças dividem");
+}
+
+/// Item 8.48: cada motivo tem código, valor, limite e lugar, e o texto é o mesmo.
+#[test]
+fn cada_motivo_do_par_tem_codigo() {
+    let ver = |c: &Cena, tipo: &str| {
+        let r = olhar(c, tipo).unwrap();
+        let l: Vec<&str> = r.problemas.iter().map(|p| p.problema.as_str()).collect();
+        assert_eq!(l, r.motivos);
+        assert!(r.problemas.iter().all(|p| p.impede && p.com.is_some()));
+        r
+    };
+    let codigos = |r: &Entre| -> Vec<String> {
+        let l = r.problemas.iter();
+        l.map(|p| p.regra.clone()).collect()
+    };
+    let r = ver(&encaixe(0.05), "pino");
+    assert_eq!(codigos(&r), [codigo::APERTADO]);
+    let p = &r.problemas[0];
+    assert_eq!((p.limite, p.unidade.as_str()), (Some(0.15), "mm"));
+    assert_eq!((p.valor, p.centro), (r.folga_menor_mm, r.onde));
+    assert_eq!((p.peca.as_str(), p.com.as_deref()), ("base", Some("pino")));
+    assert_eq!(codigos(&ver(&encaixe(0.6), "pino")), [codigo::FROUXO]);
+    // Um pino maior que o furo.
+    let r = ver(&encaixe(-0.3), "pino");
+    assert_eq!(codigos(&r), [codigo::APERTADO, codigo::INTERFERENCIA]);
+    // Aqui, folga demais recusa em qualquer tipo.
+    let r = ver(&encaixe(1.2), "livre");
+    assert_eq!(codigos(&r), [codigo::FROUXO]);
+    let mut c = encaixe(0.3);
+    c.objetos[1].malha = em(formas::cubo(2.0), [90.0, 0.0, 0.0]);
+    assert_eq!(codigos(&ver(&c, "pino")), [codigo::SEM_CONTATO]);
+    let e = Entre::sem_medida(["a".into(), "b".into()], "pino", [0.0, 1.0], "nada perto");
+    assert_eq!(codigos(&e), [codigo::SEM_PAR]);
+    let e = Entre::sem_medida(["a".into(), "b".into()], "pino", [0.0, 1.0], "");
+    assert!(e.motivos.is_empty() && e.problemas.is_empty());
+}
+
+/// Item 8.47: num projeto, o encaixe diz a faixa, o alcance e se frouxo recusa.
+#[test]
+fn o_rigor_do_encaixe_vale_so_para_ele() {
+    let uso = Uso::padrao().unwrap();
+    let ver = |folga: f64, tipo: &str, dele: Proprio| {
+        let c = encaixe(folga);
+        let l = [0, 1].map(|i| Pronta::nova(&c.objetos[i].nome, &c.objetos[i].malha));
+        let r = uso.encaixes.rigor(tipo, &uso.perfil, &dele).unwrap();
+        conferir_prontas([&l[0], &l[1]], None, &r, &uso.encaixes.conferir).unwrap()
+    };
+    // Em `livre`, o tipo já diz que frouxo só avisa.
+    let r = ver(1.2, "livre", Proprio::default());
+    assert_eq!(r.motivos, [""; 0]);
+    consta(&r.avisos, "frouxo: folga típica");
+    assert!(
+        r.em_texto().contains("serve (livre); aviso: frouxo"),
+        "{}",
+        r.em_texto()
+    );
+    assert!(!r.problemas[0].impede);
+    let forte = Proprio {
+        frouxo: Some(Forca::Impede),
+        ..Proprio::default()
+    };
+    consta(&ver(1.2, "livre", forte).motivos, "frouxo");
+    let fraco = Proprio {
+        frouxo: Some(Forca::Avisa),
+        ..Proprio::default()
+    };
+    assert!(ver(0.6, "pino", fraco).motivos.is_empty());
+    // Apertado nunca se rebaixa.
+    consta(&ver(0.05, "pino", fraco).motivos, "apertado");
+    let faixa = Proprio {
+        aceita_mm: Some([0.5, 0.7]),
+        ..Proprio::default()
+    };
+    let r = ver(0.6, "pino", faixa);
+    assert_eq!((r.motivos.len(), r.aceita_mm), (0, [0.5, 0.7]));
+    let recusa = |dele: Proprio, diz: &str| {
+        let e = uso.encaixes.rigor("pino", &uso.perfil, &dele).unwrap_err();
+        assert!(e.contains(diz), "{e}");
+    };
+    let com = |a: [f64; 2], alcance: f64, frouxo: Forca| Proprio {
+        aceita_mm: Some(a),
+        alcance_mm: Some(alcance),
+        frouxo: Some(frouxo),
+        sem_contato: None,
+    };
+    recusa(com([0.5, 0.1], 1.0, Forca::Avisa), "da menor à maior");
+    recusa(com([0.1, 0.5], 90.0, Forca::Avisa), "alcance vai de");
+    recusa(com([0.1, 0.5], 1.0, Forca::Desligada), "não desligada");
 }

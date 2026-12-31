@@ -7,8 +7,10 @@ pub mod cortador;
 pub mod corte;
 pub mod cupom;
 pub mod entre;
+pub mod fase;
 pub mod livre;
 pub mod logo;
+pub mod projeto;
 pub mod propor;
 
 use crate::Arvore;

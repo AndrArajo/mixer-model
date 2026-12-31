@@ -1,5 +1,6 @@
 //! Comandos de imagem: `render`, `montar`, `ponto` e `regua`.
 
+use super::itens::{PECAS, cena, legenda, lista};
 use crate::{
     config::{config_de, perfil_de},
     figura::Figura,
@@ -10,7 +11,7 @@ use motor::{
     Arvore, Camera, Cena, Corte, Malha,
     analise::Detalhe,
     defeitos::Cascas,
-    desenho::{Desenhista, Pedido, Pintura, Referencia},
+    desenho::{Desenhista, Miolo, Pedido, Pintura, Referencia},
     formas::juntar,
     impressao::{Espessura, Perfil},
     mapas::{
@@ -31,11 +32,13 @@ uso: mixer render ARQUIVO SAIDA.png [opções]
   --modo cinza|textura|espessura|problemas|diferenca   (diferenca pede --contra ARQUIVO)
   --vistas frente,costas,direita,esquerda,topo,baixo,tq_esq,tq_dir,tq_costas_esq,tq_costas_dir,sob_frente
   --direcao DX,DY,DZ      --close X,Y,Z,RAIO | --regiao NOME      --perspectiva GRAUS
-  --arame   --corte x|y|z=MM (some o lado maior; -x=MM some o menor)   --peca NOME,NOME
+  --arame   --corte x|y|z=MM (some o lado maior; -x=MM some o menor) ou \"X,Y,Z;NX,NY,NZ\"   --peca NOME,NOME
   --referencia IMAGEM [--referencia-altura MM] [--referencia-desvio X,Y]
   --mapas PASTA (profundidade, normal, máscara, área, curvatura e câmera)   --areas NOME,NOME
   --lado PONTOS   --colunas N   --perfil NOME   --escala MM   --regioes ARQUIVO
-  --sem-sombra   (some a sombra de uma parte na outra)";
+  --sem-sombra   (some a sombra de uma parte na outra)   --sem-rotulo (some o nome da vista)
+  --pecas \"NOME=ARQ[:#RRGGBB];...\" no lugar do ARQUIVO: várias peças, cada uma na sua cor
+  --miolo igual|peca (no corte, uma cor só ou a de cada peça)   --quadros PASTA (cada vista à parte)";
 
 pub fn render(args: &[&str]) -> Result<String, String> {
     let o = Opcoes::ler(
@@ -60,15 +63,32 @@ pub fn render(args: &[&str]) -> Result<String, String> {
             "perfil",
             "escala",
             "regioes",
+            "pecas",
+            "miolo",
+            "quadros",
         ],
-        &["arame", "sem-grade", "sem-sombra"],
+        &["arame", "sem-grade", "sem-sombra", "sem-rotulo"],
     )?;
     let (arquivo, saida) = match o.livres[..] {
-        [a, s] => (a, Some(s)),
-        [a] if o.valor("mapas").is_some() => (a, None),
+        [s] if o.valor("pecas").is_some() && o.valor("mapas").is_none() => ("", Some(s)),
+        [a, s] if o.valor("pecas").is_none() => (a, Some(s)),
+        [a] if o.valor("mapas").is_some() && o.valor("pecas").is_none() => (a, None),
         _ => return Err(USO_RENDER.into()),
     };
-    let f = Figura::abrir(arquivo, o.valor("peca"))?;
+    let itens = o
+        .valor("pecas")
+        .map(|l| lista(l, "--pecas", &PECAS))
+        .transpose()?;
+    if itens.is_some() && (o.valor("peca").is_some() || o.valor("modo").is_some()) {
+        return Err("--pecas já escolhe as peças e as cores: vai sem --peca e sem --modo".into());
+    }
+    let f = match &itens {
+        Some(l) => Figura {
+            arquivo: String::new(),
+            cena: cena(l),
+        },
+        None => Figura::abrir(arquivo, o.valor("peca"))?,
+    };
     let config = config_de(arquivo)?;
     let perfil = config.perfil(&perfil_de(arquivo, o.valor("perfil"), &config))?;
     let cameras = cameras(&o, &f)?;
@@ -88,7 +108,12 @@ pub fn render(args: &[&str]) -> Result<String, String> {
         }
     }
     if let Some(saida) = saida {
-        let (pintura, legenda) = pintura(&o, &f, &perfil, &mut texto)?;
+        let rotulado = !o.tem("sem-rotulo");
+        let (pintura, legenda) = match &itens {
+            Some(l) if rotulado => (Pintura::Textura, legenda(l)),
+            Some(_) => (Pintura::Textura, Vec::new()),
+            None => pintura(&o, &f, &perfil, &mut texto)?,
+        };
         let pedido = Pedido {
             pintura,
             arame: o.tem("arame"),
@@ -96,6 +121,11 @@ pub fn render(args: &[&str]) -> Result<String, String> {
             referencia: referencia(&o)?,
             grade: !o.tem("sem-grade"),
             sem_sombra: o.tem("sem-sombra"),
+            miolo: match o.valor("miolo") {
+                None | Some("igual") => Miolo::Igual,
+                Some("peca") => Miolo::DaPeca,
+                Some(m) => return Err(format!("--miolo é igual ou peca, e veio {m}")),
+            },
         };
         let colunas = o.numero("colunas")?.unwrap_or(3);
         if colunas == 0 {
@@ -107,7 +137,11 @@ pub fn render(args: &[&str]) -> Result<String, String> {
             &pedido,
             &legenda,
             colunas,
-            o.valor("peca").is_some(),
+            &Moldura {
+                so_algumas: o.valor("peca").is_some(),
+                rotulado,
+                quadros: o.valor("quadros"),
+            },
         )?;
         t.gravar(Path::new(saida))?;
         texto.push(format!(
@@ -296,11 +330,31 @@ pub fn painel_de_problemas(
         pintura: problemas(f, detalhes, perfil),
         ..Pedido::default()
     };
-    painel(f, &l, &pedido, &legenda_de_problemas(perfil), 4, false)?.gravar(destino)
+    painel(
+        f,
+        &l,
+        &pedido,
+        &legenda_de_problemas(perfil),
+        4,
+        &Moldura::default(),
+    )?
+    .gravar(destino)
 }
 
-fn corte(texto: &str) -> Result<Corte, String> {
-    let erro = || format!("--corte: esperava algo como y=0 ou -x=12.5, veio {texto}");
+/// Um eixo, como `y=0`, ou um plano qualquer, `X,Y,Z;NX,NY,NZ`: um ponto dele e para que lado
+/// fica o pedaço que some.
+pub(super) fn corte(texto: &str) -> Result<Corte, String> {
+    let erro = || {
+        format!("--corte: esperava algo como y=0 ou -x=12.5, ou \"X,Y,Z;NX,NY,NZ\", veio {texto}")
+    };
+    if let Some((p, n)) = texto.split_once(';') {
+        let tres = |t: &str| numeros::<3>(t).map_err(|_| erro());
+        let normal = DVec3::from(tres(n)?).try_normalize().ok_or_else(erro)?;
+        return Ok(Corte {
+            ponto: tres(p)?,
+            normal: normal.to_array(),
+        });
+    }
     let (eixo, onde) = texto.split_once('=').ok_or_else(erro)?;
     let onde: f64 = onde.parse().map_err(|_| erro())?;
     let (sinal, eixo) = eixo.strip_prefix('-').map_or((1.0, eixo), |e| (-1.0, e));
@@ -328,24 +382,53 @@ fn referencia(o: &Opcoes) -> Result<Option<Referencia>, String> {
     }))
 }
 
+/// O que vai em volta de cada vista.
+struct Moldura<'a> {
+    so_algumas: bool,
+    /// O nome da vista, no canto.
+    rotulado: bool,
+    /// Pasta em que cada vista também sai sozinha.
+    quadros: Option<&'a str>,
+}
+
+impl Default for Moldura<'_> {
+    fn default() -> Self {
+        Self {
+            so_algumas: false,
+            rotulado: true,
+            quadros: None,
+        }
+    }
+}
+
+/// Grava uma vista sozinha, quando alguém pediu a pasta.
+pub(super) fn gravar_quadro(t: &Tela, pasta: Option<&str>, nome: &str) -> Result<(), String> {
+    let Some(p) = pasta else { return Ok(()) };
+    std::fs::create_dir_all(p).map_err(|e| format!("{p}: {e}"))?;
+    t.gravar(&Path::new(p).join(format!("{nome}.png")))
+}
+
 fn painel(
     f: &Figura,
     cameras: &[Camera],
     pedido: &Pedido,
     legenda: &Legenda,
     colunas: usize,
-    so_algumas: bool,
+    moldura: &Moldura,
 ) -> Result<Tela, String> {
     let d = Desenhista::novo(&f.cena, pedido)?;
     let mut l = Vec::new();
     for c in cameras {
         let mut t = d.desenhar(c, pedido, &f.arquivo)?;
-        if so_algumas {
+        if moldura.so_algumas {
             for j in &mut t.janelas {
                 j.pecas = f.cena.objetos.iter().map(|o| o.nome.clone()).collect();
             }
         }
-        rotulo(&mut t, c.titulo());
+        if moldura.rotulado {
+            rotulo(&mut t, c.titulo());
+        }
+        gravar_quadro(&t, moldura.quadros, &c.vista)?;
         l.push(t);
     }
     let t = juntar_imagens(&l, colunas)?;
@@ -365,7 +448,7 @@ pub(super) fn rotulo(t: &mut Tela, texto: &str) {
 }
 
 /// A legenda fica numa faixa própria, embaixo, sem cobrir a figura.
-fn com_legenda(t: Tela, legenda: &Legenda) -> Tela {
+pub(super) fn com_legenda(t: Tela, legenda: &Legenda) -> Tela {
     if legenda.is_empty() {
         return t;
     }

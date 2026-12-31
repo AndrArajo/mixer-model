@@ -41,6 +41,17 @@ pub struct Pedido {
     pub grade: bool,
     /// Sem a sombra que uma parte joga na outra.
     pub sem_sombra: bool,
+    pub miolo: Miolo,
+}
+
+/// A cor de onde o corte abriu a peça.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Miolo {
+    /// Uma só para todas.
+    #[default]
+    Igual,
+    /// A da própria peça, com um traço entre uma e outra.
+    DaPeca,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -61,6 +72,7 @@ impl Default for Pedido {
             referencia: None,
             grade: true,
             sem_sombra: false,
+            miolo: Miolo::Igual,
         }
     }
 }
@@ -250,7 +262,14 @@ impl<'a> Desenhista<'a> {
                 let cor = self.ponto(&grande, &q, i, pedido, &luz);
                 let cor = cor.lerp(
                     TRACO,
-                    contorno(&grande, &q, i, |f| self.normal(f), |f| self.dona(f).0),
+                    contorno(
+                        &grande,
+                        &q,
+                        i,
+                        |f| self.normal(f),
+                        |f| self.dona(f).0,
+                        pedido.miolo,
+                    ),
                 );
                 fundo[i].lerp(cor, opaco)
             })
@@ -300,7 +319,11 @@ impl<'a> Desenhista<'a> {
         if q.face[i] == MIOLO {
             // Riscado, para não confundir com a superfície.
             let risco = (i % q.largura + i / q.largura) % 16 < 3;
-            return COR_DO_MIOLO * if risco { 0.86 } else { 1.0 };
+            let cor = match pedido.miolo {
+                Miolo::Igual => COR_DO_MIOLO,
+                Miolo::DaPeca => self.cor_da_peca(usize::from(q.miolo[i])),
+            };
+            return cor * if risco { 0.86 } else { 1.0 };
         }
         let (o, f) = self.dona(q.face[i]);
         let m = &self.cena.objetos[o].malha;
@@ -365,6 +388,15 @@ impl<'a> Desenhista<'a> {
         } else {
             cor
         }
+    }
+
+    /// A cor do material da primeira face.
+    fn cor_da_peca(&self, o: usize) -> Vec3 {
+        let m = self.cena.objetos.get(o).map(|o| o.malha.material.first());
+        let m = m.and_then(|m| self.cena.materiais.get(usize::from(*m.unwrap_or(&0))));
+        m.map_or(CINZA, |m| {
+            Vec3::new(em_srgb(m.cor[0]), em_srgb(m.cor[1]), em_srgb(m.cor[2]))
+        })
     }
 
     fn cor(
@@ -511,6 +543,7 @@ fn contorno(
     i: usize,
     normal: impl Fn(u32) -> DVec3,
     peca: impl Fn(u32) -> usize,
+    miolo: Miolo,
 ) -> f32 {
     let (x, y) = (i % q.largura, i / q.largura);
     let (f, z) = (q.face[i], f64::from(q.fundo[i]));
@@ -532,6 +565,10 @@ fn contorno(
         let j = b as usize * q.largura + a as usize;
         let g = q.face[j];
         if g == f {
+            // Dois miolos encostados: o traço separa uma peça da outra.
+            if miolo == Miolo::DaPeca && f == MIOLO && q.miolo[i] != q.miolo[j] {
+                return 0.7;
+            }
             continue;
         }
         if g == NADA {

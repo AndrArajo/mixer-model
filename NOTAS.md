@@ -1,5 +1,52 @@
 # Notas de versão
 
+## 0.8.1
+
+**Novo: conferência de um projeto inteiro**
+- `conferir-projeto ARQ.json --json SAIDA.json`: peças, contrapartes, zonas livres e encaixes num arquivo, um
+  veredito só. Cada peça é medida deitada como diz `graus` ou `lado`, com o perfil dela. Um encaixe pode trazer a
+  própria `faixa`, `alcance_mm`, `frouxo` e `sem_contato` (`impede` ou `avisa`), sem `--ajustar`.
+- Rosca com `passo`: acha a fase sozinho, mede nela e conta os fios engajados. Diz também se ela sai girando.
+- `montagem --passo MM` e `montagem --giro GRAUS`: rosca e baioneta. Sem `--centro`, vale o centro da peça redonda;
+  se nenhuma for, pergunta.
+- Todo motivo com código estável, valor, limite, unidade e lugar: lista `problemas` no relatório da análise e em
+  cada encaixe. `motivos`, `impede` e `avisos` continuam como texto.
+- `analisar` e `exportar` direto de um arquivo, com `--perfil`, `--lado X,Y,Z`, `--rosca` e `--saida`, sem criar
+  trabalho. Lado que não assenta sai como resultado, com `mesa_errada` em `impede`.
+- `vitrine`: a peça de cima, de baixo e em corte com a contraparte, cada uma na sua cor. No `render`, para
+  qualquer projeto: `--pecas` (vários arquivos com nome e cor), `--miolo peca`, `--quadros`, `--sem-rotulo` e
+  `--corte` por um plano qualquer.
+
+**Novo: figura e peça descritas em texto**
+- Linguagem declarativa e o arquivo da figura: `linha`, `figura` e o terminal de pedidos.
+- Peça por fórmula: formas, medidas com nome, contas e folga pelo tipo de encaixe. Pedidos `construir`, `trocar`,
+  `esculpir` e `contornar`, com contorno, rosca, canto, chanfro e texto.
+
+**Configuração nova, toda opcional**
+- No perfil, o bloco `rosca`: `camada_mm`, `passo_min_mm`, `fios_min` e `fios_recomendado`. **A 0.8.0 recusa um
+  perfil com ele:** troque o motor primeiro e a configuração depois.
+- Nas regras, `parede_abaixo_do_minimo_fora_da_rosca_pct` e `parede_abaixo_do_recomendado_fora_da_rosca_pct`: a
+  parede fina sem contar o filete. Só o `conferir-projeto` sabe onde fica a rosca: em `analisar` e `exportar` de um
+  arquivo com `--rosca`, saem com aviso; sem ela, a peça inteira conta.
+- No tipo de encaixe, `frouxo`, `sem_contato` e `gira` (`rosca` pede o passo; `baioneta` sem ângulo avisa). Só o
+  `conferir-projeto` os obedece; `pecas-conferir` continua recusando.
+
+**Medidas que mudaram**
+- Apoio com contato pequeno: vale sempre o plano mais baixo do lado guardado, com a área dele e o aviso de brim.
+  Antes, um pé de 2 mm² era medido na face de cima e impedia.
+- `massa_g` não mudou, e o texto agora diz que ela já desconta o preenchimento. Ao lado, `massa_impressa_g` (o mesmo
+  número) e `massa_macica_g`.
+- Mensagem no limite mostra casas suficientes: "0.075 mm, mínimo 0.08". O veredito é o mesmo.
+
+**Mais rápido:** árvore de busca reaproveitada entre contas, desenho e busca de vizinhos com menos trabalho. Mesma
+saída.
+
+**Atenção para quem usa em programa**
+- Toda análise guardada é refeita uma vez, porque o formato dela mudou.
+- O 3MF leva a configuração do fatiador como está no perfil: a camada de rosca sai no arquivo de cuidados, e não
+  dentro dele.
+- Nenhum comando, campo de JSON nem código de saída saiu ou mudou.
+
 ## 0.8.0
 
 **Medidas que mudaram**

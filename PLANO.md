@@ -67,6 +67,7 @@ Tamanho de cada etapa: P (pequena), M (média), G (grande). É comparação entr
 13. **Tudo se expande por plug-in, quando precisar.** Pedido, operação, detector de problema, regra, alvo, encaixe, pincel, textura e formato de arquivo aceitam um de fora, sem mudar o motor. O de fora aparece e é chamado como os da casa. Ele pode somar e deixar mais rígido; nunca desliga conferência, trava, zona, limite ou versão. O motor vem completo e funciona sem nenhum.
 14. **A peça é conferida como vai ser impressa.** Apoio, balanço, degrau de camada e detalhe fino se medem com a peça deitada na mesa dela, com o bico e a camada do perfil, não na posição da montagem.
 15. **Impressão e configuração se mudam de fora.** Quem usa o motor troca impressora, bico, material, folga, limite e regra de impressão num arquivo do próprio projeto, sem recompilar e sem pedido de mudança aqui. O que vem no motor é só o padrão. O que não couber em arquivo entra por plug-in, também na pasta de quem usa. O que protege a malha (fechada, sem cruzamento novo, zona, trava e versões) não se desliga por configuração: só por aceite escrito, pedido a pedido.
+16. **O motor dá insumo e padrão; não faz tudo** (André, 31/12/2026). Entra aqui a peça que vários projetos e plug-ins reaproveitam: conta, medida, conferência, mapa, imagem simples, formato e contrato. O acabamento de um projeto só (arrumação, apresentação, estilo, sequência própria de trabalho) fica no projeto ou num plug-in. Antes de cada item novo, perguntar: outro projeto usaria isto igual? Se não, o motor oferece a parte comum, e o resto sai daqui.
 
 ## Etapa 0: preparar, tudo dentro do Docker (M)
 
@@ -559,7 +560,7 @@ A figura continua em triângulos: rosto e cabelo esculpidos não têm fórmula. 
 - [x] 8B.14 Segundo prompt para o projeto de geometria, como o da 7.23: peça nova pode nascer no motor; as antigas continuam no `build123d`.
 
 **Ficou em aberto:**
-- [ ] 8B.17 Seguir o `PROMPT_GEOMETRIA_FORMULA.md` numa cópia do projeto de geometria: só dá depois de publicar uma versão com a 8B.
+- [ ] 8B.17 Seguir a parte de fórmula do `PROMPT_GEOMETRIA_0.8.1.md` numa cópia do projeto de geometria: só dá depois de publicar uma versão com a 8B.
 - [ ] 8B.18 Aresta fina que já existia e só mudou de lugar não devia recusar a troca de medida (cupom M10, `altura` de 10 para 12). Hoje dá para aceitar com o motivo.
 
 **Pronto quando:** três peças já entregues do projeto de geometria (uma com rosca, uma com contorno esticado e uma com texto), refeitas por fórmula, ficam a até 0,02 mm do STL de lá; trocar uma medida é um pedido só, e a peça nova passa na conferência; os pinos da sololeving v215, por fórmula, dão a mesma folga de hoje; a eudes47 ganha uma base por fórmula e troca de diâmetro sem mudar a figura; uma base com pinos, alisada só na lateral, mantém furos e pinos a até 0,01 mm da fórmula, antes e depois de trocar a folga; o contorno do olho direito da sololeving e o de uma sobrancelha da eudes47 (os olhos dela ficam atrás dos óculos) saem por fórmula com a profundidade a até 0,02 mm do pedido em toda a volta, e trocar a largura não deixa marca da anterior; e os arquivos antigos abrem iguais.
@@ -600,7 +601,7 @@ Medido em 30/12/2026, em segundos. "Quente" é com o cache já feito; "frio", co
 
 A soma dos unitários, teste a teste, caiu de 2137 para 982 s, e a cobertura segue em 96,85%. Os testes novos desde a etapa 7 somavam 968 s, os maiores em `pedido::completar` (186), `ordens` (126) e `de_pecas` (84). As provas reais não ficaram mais rápidas nesta tabela: no fim da medição a máquina estava uns 40% mais lenta, e o mesmo teste, no executável antigo e no novo, foi de 59 para 81 a 85 s. A lista de todos os testes está em `trabalhos/etapa8c/`.
 
-**O que impede os 15 min:** só as provas de medidas, edição e sólidos, uma de cada vez e com a máquina boa, somam 1111 s, ou 18 min e meio. Duas ao mesmo tempo levam o mesmo tempo e passam de 3 GB. Baixar disso pede recorte (8C.6) ou operação mais rápida no motor.
+**O que impede os 15 min:** só as provas de medidas, edição e sólidos, uma de cada vez e com a máquina boa, somam 1111 s, ou 18 min e meio. Duas ao mesmo tempo passam de 3 GB; o tempo das duas não foi medido lado a lado (12B.1). Baixar disso pede recorte (8C.6) ou operação mais rápida no motor.
 
 **Unitários**
 - [x] 8C.3 Compilar menos: não compilar tudo de novo para a cobertura quando só um arquivo mudou, e medir se separar o motor em bibliotecas menores compensa. Medido: as 12 pastas do motor se usam em círculo, e separar não compensa; o ganho veio dos perfis de compilação.
@@ -621,24 +622,29 @@ A soma dos unitários, teste a teste, caiu de 2137 para 982 s, e a cobertura seg
 
 Mesmo pedido, nesta ordem. Mudou de lugar a pedido do André (29/12/2026): faz-se depois da linguagem declarativa e antes da etapa 9. Só acrescenta: comando e campo de JSON de hoje não mudam. Se algum precisar mudar, avisar o André antes.
 
-- [ ] 8.46 `mixer conferir-projeto ARQ.json --json SAIDA.json`: peças (STL, material, orientação em graus ou lado da mesa), contrapartes, zonas livres e encaixes (peça, contraparte, tipo, eixo, passo e, opcionais, faixa, alcance e força). Uma saída e um veredito. Cada malha carregada uma vez, contas em paralelo, com limite de memória.
-- [ ] 8.47 Regra por encaixe, sem `--ajustar` com JSON na linha de comando: faixa, alcance e se "frouxo" impede ou avisa (em `livre` e `apoio`, avisa).
-- [ ] 8.48 Motivo com código estável, valor, limite, lugar e texto. Vale também para `impede` e `avisos`, e é o mesmo formato da lista de problemas (8.7).
-- [ ] 8.49 Rosca completa: com eixo e passo, achar a fase do macho ao longo de um passo (centro da maior faixa sem interferência), medir nela e devolver a fase e os fios engajados. Conferir com a M52: fase 0,075 e 4 fios.
-- [ ] 8.50 `montagem` com giro: rosca (gira e avança pelo passo) e baioneta (entra reto e gira).
-- [ ] 8.51 Massa maciça e massa impressa em campos separados. `massa_g` fica como está, e a resposta diz que ela já desconta o preenchimento.
-- [ ] 8.52 Camada por peça: com rosca, usar a camada de rosca do perfil na análise e no arquivo de cuidados.
-- [ ] 8.53 `analisar` e `exportar` direto de um STL, com `--perfil`, `--lado` e `--saida`, sem criar trabalho.
-- [ ] 8.54 `mixer vitrine`, no lugar do Blender: peça de cima, de baixo e meio-corte montado com a contraparte. No corte, cada peça mantém a sua cor. Aceitar vários STL com cor e nome, sem GLB, e poder desligar o rótulo "DIREÇÃO LIVRE".
+- [x] 8.46 `mixer conferir-projeto ARQ.json --json SAIDA.json`: peças (STL, material, orientação em graus ou lado da mesa), contrapartes, zonas livres e encaixes (peça, contraparte, tipo, eixo, passo e, opcionais, faixa, alcance e força). Uma saída e um veredito. Cada malha carregada uma vez, contas em paralelo, com limite de memória.
+- [x] 8.47 Regra por encaixe, sem `--ajustar` com JSON na linha de comando: faixa, alcance e se "frouxo" impede ou avisa (em `livre` e `apoio`, avisa).
+- [x] 8.48 Motivo com código estável, valor, limite, lugar e texto. Vale também para `impede` e `avisos`, e é o mesmo formato da lista de problemas (8.7).
+- [x] 8.49 Rosca completa: com eixo e passo, achar a fase do macho ao longo de um passo (centro da maior faixa sem interferência), medir nela e devolver a fase e os fios engajados. Conferir com a M52: fase 0,075 e 4 fios.
+- [x] 8.50 `montagem` com giro: rosca (gira e avança pelo passo) e baioneta (entra reto e gira).
+- [x] 8.51 Massa maciça e massa impressa em campos separados. `massa_g` fica como está, e a resposta diz que ela já desconta o preenchimento.
+- [x] 8.52 Camada por peça: com rosca, usar a camada de rosca do perfil na análise e no arquivo de cuidados.
+- [x] 8.53 `analisar` e `exportar` direto de um STL, com `--perfil`, `--lado` e `--saida`, sem criar trabalho.
+- [x] 8.54 `mixer vitrine`, no lugar do Blender: peça de cima, de baixo e meio-corte montado com a contraparte. No corte, cada peça mantém a sua cor. Aceitar vários STL com cor e nome, sem GLB, e poder desligar o rótulo "DIREÇÃO LIVRE". Pela decisão 16: no motor, só o que qualquer um usa (corte com a cor de cada peça, vários STL, sem rótulo); o comando é um atalho fino, sem estilo próprio.
 
 **Pronto quando (B):** as 27 versões do projeto de geometria são conferidas com `conferir-projeto` e dão o mesmo veredito do validador de lá, ou a diferença está explicada; uma rosca e uma baioneta montam girando, e uma que não encaixa é recusada; as imagens saem sem o Blender; e há versão nova, com notas, pacote linux-x86_64 e soma.
 
 ### Ajustes pedidos depois da 0.8.0 (André, 29/12/2026)
 A 0.8.0 passou na conferência do projeto de geometria: 33 versões, 67 peças, 120 encaixes e 203 zonas livres, sem nenhum veredito mudado. Faltam três ajustes. Reproduzir cada caso antes de mudar e transformá-lo em teste que falha; se algum não se reproduzir, parar e mostrar ao André.
 
-- [ ] 8.66 **Defeito: com contato muito pequeno, `analisar` mede o apoio em outra face.** Peça: pé cilíndrico de 5 mm de altura, unido a um cilindro de raio 8 e altura 10 em cima (z de 4,9 a 14,9); lado guardado com `{"op":"mesa","lado":[0,0,-1]}`, perfil PETG. Pé de 2 mm²: apoio de 200,98 mm² (o disco de cima) e impede com "ponta de 26.6 mm² abaixo do apoio". Pé de 5 mm²: 200,98 e "ponta de 43.8 mm²". Pé de 8 mm²: 8,0 e só o aviso de brim, que é o certo. A 0.7.0 já fazia isso. Esperado: o apoio é sempre o plano mais baixo do lado guardado, com a área real e o aviso de brim, que não pode sumir justamente quando o contato é menor.
-- [ ] 8.67 **Lado que não assenta sai como resultado, não como erro.** Esfera de raio 10 (`icosphere`, 3 subdivisões): `corrigir --op mesa` recusa com "só 3.7 mm² planos encostam na mesa guardada" e, sem versão gravada, o resto da análise não roda. Esperado: um jeito de analisar a peça nessa orientação e receber parede, balanço e massa, com `mesa_errada` em `impede`. A recusa do `corrigir` pode continuar sendo o padrão.
-- [ ] 8.68 **Mensagem no limite da faixa.** Hoje sai "folga menor -0.00 mm, mínimo 0" e "folga menor 0.07 mm, mínimo 0.08" (o valor é 0,075). Esperado: casas suficientes para mostrar a diferença, até 4. O veredito não muda: abaixo do mínimo continua recusado.
+- [x] 8.66 **Defeito: com contato muito pequeno, `analisar` mede o apoio em outra face.** Peça: pé cilíndrico de 5 mm de altura, unido a um cilindro de raio 8 e altura 10 em cima (z de 4,9 a 14,9); lado guardado com `{"op":"mesa","lado":[0,0,-1]}`, perfil PETG. Pé de 2 mm²: apoio de 200,98 mm² (o disco de cima) e impede com "ponta de 26.6 mm² abaixo do apoio". Pé de 5 mm²: 200,98 e "ponta de 43.8 mm²". Pé de 8 mm²: 8,0 e só o aviso de brim, que é o certo. A 0.7.0 já fazia isso. Esperado: o apoio é sempre o plano mais baixo do lado guardado, com a área real e o aviso de brim, que não pode sumir justamente quando o contato é menor.
+- [x] 8.67 **Lado que não assenta sai como resultado, não como erro.** Esfera de raio 10 (`icosphere`, 3 subdivisões): `corrigir --op mesa` recusa com "só 3.7 mm² planos encostam na mesa guardada" e, sem versão gravada, o resto da análise não roda. Esperado: um jeito de analisar a peça nessa orientação e receber parede, balanço e massa, com `mesa_errada` em `impede`. A recusa do `corrigir` pode continuar sendo o padrão.
+- [x] 8.68 **Mensagem no limite da faixa.** Hoje sai "folga menor -0.00 mm, mínimo 0" e "folga menor 0.07 mm, mínimo 0.08" (o valor é 0,075). Esperado: casas suficientes para mostrar a diferença, até 4. O veredito não muda: abaixo do mínimo continua recusado.
+- [x] 8.90 **Prompt único para o projeto de geometria (pedido do André de 30/12/2026):** o de atualização para a versão nova traz também as peças por fórmula, no lugar de dois prompts.
+  - parte 1, atualizar: baixar, conferir a soma, trocar a conferência peça a peça pelo `conferir-projeto`, os três ajustes e as diferenças de resultado que já se conhecem;
+  - parte 2, fórmula: quando a peça nova nasce no motor e quando fica no `build123d`, como se escreve e como se troca medida, com `folga(TIPO)` e a origem da medida; peça mista e contorno. As já entregues não são refeitas;
+  - parte 3, prova: uma peça já entregue refeita por fórmula numa cópia temporária, a até 0,02 mm do STL, com uma medida trocada. Só depois o André diz em que peça usar;
+  - todo comando do prompt é rodado antes com o pacote da versão nova. O `PROMPT_GEOMETRIA_FORMULA.md` entra neste e sai como arquivo à parte.
 
 **Pronto quando (ajustes):** um teste por item, com os números acima; `mixer casos` antes e depois, com o que mudou; nenhum comando nem campo de JSON quebrado (só acrescentar; se precisar mudar, avisar o André antes); versão nova com notas, pacote linux-x86_64 e soma sha256. Ele pediu 0.8.1; se outra versão já tiver saído até lá, usar o número seguinte e dizer a ele.
 

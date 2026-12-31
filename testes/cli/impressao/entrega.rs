@@ -4,8 +4,15 @@
 use crate::{
     config::separar,
     entrega::exportar,
-    testes::{boneco, comum::Pasta, crescer, diz, recusa},
+    saida::Falha,
+    testes::{
+        boneco,
+        comum::{Pasta, blocos},
+        crescer, diz, gravar, recusa,
+    },
+    trabalho::{corrigir, novo},
 };
+use motor::{Cena, arquivos, formas};
 use serde_json::json;
 use std::fs;
 
@@ -146,4 +153,95 @@ fn cada_peca_no_seu_arquivo() {
         let m = motor::arquivos::ler(a.as_ref(), None).unwrap().cena;
         assert!(m.objetos[0].malha.medir().minimo[2].abs() < 1e-5, "{a}");
     }
+}
+
+/// Um degrau de 30 × 20 com 5 e 12 mm de altura, deitado de lado no arquivo.
+fn degrau(p: &Pasta) -> String {
+    let m = blocos([0, 0, 0], [30, 20, 12], &|c| c[0] < 10 || c[2] < 5);
+    let cena = Cena::de("degrau", m);
+    arquivos::gravar(&cena, &p.0.join("entra/degrau.stl")).unwrap();
+    p.em("entra/degrau.stl")
+}
+
+fn nomes(pasta: &str) -> Vec<String> {
+    let l = fs::read_dir(pasta).unwrap();
+    let mut l: Vec<String> = (l.map(|f| f.unwrap().file_name()))
+        .map(|f| f.to_string_lossy().into())
+        .collect();
+    l.sort();
+    l
+}
+
+/// Item 8.53: o STL sai igual ao do caminho com trabalho, e a pasta de entrada não muda.
+#[test]
+fn exporta_de_um_arquivo_sem_criar_trabalho() {
+    separar(&[]).unwrap();
+    let p = Pasta::nova("ent-direto");
+    fs::create_dir_all(p.em("entra")).unwrap();
+    let (a, fora) = (degrau(&p), p.em("fora"));
+    let r = exportar(&[
+        &a,
+        "--lado",
+        "-1,0,0",
+        "--formatos",
+        "stl,3mf",
+        "--saida",
+        &fora,
+    ])
+    .unwrap();
+    diz(&r, &["exportado e conferido", "degrau.stl"]);
+    assert_eq!(
+        nomes(&fora),
+        ["degrau.3mf", "degrau.stl", "degrau_cuidados.txt"]
+    );
+    assert_eq!(nomes(&p.em("entra")), ["degrau.stl"]);
+    let t = p.em("com");
+    novo(&[&a, "--nome", &t], None).unwrap();
+    corrigir(&[&t, "--op", r#"{"op": "mesa", "lado": [-1, 0, 0]}"#]).unwrap();
+    exportar(&[&t]).unwrap();
+    let dele = nomes(&p.em("com/saida")).remove(0);
+    assert_eq!(
+        fs::read(p.em(&format!("com/saida/{dele}"))).unwrap(),
+        fs::read(p.em("fora/degrau.stl")).unwrap()
+    );
+    recusa(exportar(&[&a, "--saida", &fora]), "já existe");
+    recusa(exportar(&[&a]), "diga em --saida");
+    recusa(
+        exportar(&[&a, "--saida", &p.em("entra")]),
+        "por cima da entrada",
+    );
+    recusa(
+        exportar(&[&a, "--saida", &fora, "--ate", "10"]),
+        "só valem para um trabalho",
+    );
+    recusa(
+        exportar(&[&a, "--saida", &fora, "--lado", "0,0,0"]),
+        "direção é nula",
+    );
+    recusa(
+        exportar(&[&a, "--saida", &fora, "--rosca"]),
+        "camada de rosca",
+    );
+    recusa(
+        exportar(&[&t, "--lado", "0,0,-1"]),
+        "é para exportar de um arquivo",
+    );
+    recusa(exportar(&[&t, "--rosca"]), "é para exportar de um arquivo");
+    recusa(
+        exportar(&[&format!("{t}/v00.mixer"), "--saida", &fora]),
+        "é de um trabalho",
+    );
+    // Lado que não assenta não sai.
+    let bola = Cena::de("bola", formas::esfera([0.0; 3], 10.0, 3));
+    let bola = gravar(&p, "bola.stl", &bola);
+    let r = exportar(&[&bola, "--lado", "0,0,-1", "--saida", &fora]);
+    assert!(matches!(&r, Err(Falha::Nao(_))), "{r:?}");
+    recusa(r, "só 3.7 mm² planos");
+    // A camada de rosca do perfil vai para os cuidados.
+    let rosca = r#"perfis.fdm.rosca={"camada_mm": 0.12}"#;
+    separar(&["x", "--ajustar", rosca]).unwrap();
+    exportar(&[&a, "--rosca", "--formatos", "3mf", "--saida", &p.em("fina")]).unwrap();
+    let texto = fs::read_to_string(p.em("fina/degrau_cuidados.txt")).unwrap();
+    diz(&texto, &["camada 0,12"]);
+    separar(&[]).unwrap();
 }

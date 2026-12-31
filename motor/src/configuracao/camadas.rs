@@ -537,6 +537,16 @@ impl Config {
         })
     }
 
+    /// A mesma configuração para uma peça com rosca: a camada passa a ser a de rosca do perfil.
+    /// `None`, o perfil não diz nenhuma.
+    pub fn para_rosca(&self, perfil: &str) -> Result<Option<Self>, String> {
+        let Some(r) = self.perfil(perfil)?.rosca else {
+            return Ok(None);
+        };
+        let v = json!({"perfis": {perfil: {"camada_mm": r.camada_mm}}});
+        self.com("rosca", &v).map(Some)
+    }
+
     pub fn encaixes(&self) -> Result<Encaixes, String> {
         let e: Encaixes = abrir(&self.valores["encaixes"], &aceita().encaixes)
             .map_err(|e| format!("encaixes: {e}"))?;

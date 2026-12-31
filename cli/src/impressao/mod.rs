@@ -3,3 +3,4 @@
 pub mod entrega;
 pub mod imprimir;
 pub mod pecas;
+pub mod projeto;

@@ -17,7 +17,8 @@ use motor::{
     contrato::{Registro, Uso},
     cuidados::cuidados,
     cupom::{De, em_pe, montar},
-    entre::{Espera, conferir},
+    encaixe::Proprio,
+    entre::{Espera, Pronta, conferir, conferir_prontas},
     exportar::exportar,
     fisica::fisica,
     formas,
@@ -371,6 +372,17 @@ fn dos_encaixes() -> Vec<(&'static str, Value, Olhar)> {
             json!([0.4, 1.0]),
             tipo(0.35, "livre"),
         ),
+        // Longe demais e sem se tocar: num projeto, quem decide se isso impede é o tipo.
+        (
+            "tipos.livre.frouxo",
+            json!("impede"),
+            Box::new(|c| no_projeto(c, 1.3)),
+        ),
+        (
+            "tipos.livre.sem_contato",
+            json!("impede"),
+            Box::new(|c| no_projeto(c, 4.0)),
+        ),
         ("tipos.colado.mede", json!("volume"), tipo(1.2, "colado")),
         ("tipos.colado.folga_mm", json!(0.1), com_o_tipo("colado")),
         (
@@ -432,6 +444,22 @@ fn dos_encaixes() -> Vec<(&'static str, Value, Olhar)> {
         ("cupom.relevo_mm", json!(1), Box::new(cupom)),
         ("cupom.em_pe_mm", json!([4, 7]), Box::new(cupom)),
     ]
+}
+
+/// Um pino `livre` com esta folga, conferido como num projeto: o que impede.
+fn no_projeto(c: &Config, folga: f64) -> String {
+    let (u, mut cena) = (uso(c), encaixe(folga));
+    // Também longe do fundo do furo, na mesma medida.
+    cena.objetos[1].malha = em(cena.objetos[1].malha.clone(), [0.0, 0.0, folga]);
+    let r = u.encaixes.rigor("livre", &u.perfil, &Proprio::default());
+    let l = [0, 1].map(|i| Pronta::nova(&cena.objetos[i].nome, &cena.objetos[i].malha));
+    let c = &u.encaixes.conferir;
+    format!(
+        "{:?}",
+        conferir_prontas(l.each_ref(), Some(DVec3::Z), &r.unwrap(), c)
+            .unwrap()
+            .motivos
+    )
 }
 
 /// `"brim.lugar"` e o valor dentro de `raiz`, na forma do arquivo.

@@ -8,6 +8,8 @@ use crate::{
 };
 use motor::{
     camadas::{Config, PASTA},
+    regra::Forca,
+    regras::SO_COM_A_ROSCA,
     trabalho::{Ficha, gravar_json, ler_json},
 };
 use serde_json::{Value, json};
@@ -94,7 +96,7 @@ pub fn ativa() -> Result<Config, String> {
     Ok(c)
 }
 
-fn trabalho_de(arquivo: &str) -> Option<PathBuf> {
+pub fn trabalho_de(arquivo: &str) -> Option<PathBuf> {
     let pasta = Path::new(arquivo).parent()?;
     pasta.join("trabalho.json").is_file().then(|| pasta.into())
 }
@@ -115,6 +117,36 @@ pub fn perfil_de(arquivo: &str, pedido: Option<&str>, config: &Config) -> String
     };
     let pedido = pedido.map(str::to_owned).or_else(do_trabalho);
     pedido.unwrap_or_else(|| config.perfil_padrao())
+}
+
+/// `--rosca`: a peça tem rosca, e a camada dela é a de rosca do perfil. Um arquivo solto não diz
+/// onde a rosca fica: as regras que dependem disso não são medidas, e isso é dito.
+pub fn com_rosca(c: Config, perfil: &str, tem: bool) -> Result<Config, String> {
+    if !tem {
+        return Ok(c);
+    }
+    let c = c.para_rosca(perfil)?.ok_or_else(|| {
+        format!(
+            "o perfil {perfil} não diz a camada de rosca. Em perfis.json: \
+             \"rosca\": {{\"camada_mm\": ...}}"
+        )
+    })?;
+    let mut fora = Vec::new();
+    let mut v = json!({});
+    for (nome, r) in c.regras()? {
+        if SO_COM_A_ROSCA.contains(&r.medida.as_str()) && r.forca != Forca::Desligada {
+            v["regras"][&nome] = json!({"forca": "desligada"});
+            fora.push(nome);
+        }
+    }
+    if fora.is_empty() {
+        return Ok(c);
+    }
+    eprintln!(
+        "aviso: não medi {}: um arquivo solto não diz onde a rosca fica. Use conferir-projeto",
+        fora.join(", ")
+    );
+    c.com("rosca", &v)
 }
 
 /// Escreve no arquivo da pasta de quem usa, mudando só o que `v` diz. A soma é conferida

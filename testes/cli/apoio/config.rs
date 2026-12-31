@@ -169,3 +169,26 @@ fn guardar_muda_so_o_que_foi_dito() {
         6.0
     );
 }
+
+/// Arquivo solto com `--rosca`: o que depende de onde ela fica não é medido, e não impede.
+#[test]
+fn rosca_sem_lugar_nao_vira_parede_fina() {
+    let bloco = serde_json::json!({
+        "perfis": {"fdm": {"rosca": {"camada_mm": 0.12}}},
+        "regras": {"fora": {"medida": "parede_abaixo_do_minimo_fora_da_rosca_pct",
+                            "forca": "impede", "limite": 0.5, "diz": "parede fina"}}
+    });
+    let c = motor::camadas::Config::padrao()
+        .com("teste", &bloco)
+        .unwrap();
+    let forca = |c: &motor::camadas::Config| {
+        let l = c.regras().unwrap();
+        l.into_iter().find(|r| r.0 == "fora").unwrap().1.forca
+    };
+    let com = crate::config::com_rosca(c.clone(), "fdm", true).unwrap();
+    assert_eq!(forca(&com), motor::regra::Forca::Desligada);
+    assert_eq!(com.perfil("fdm").unwrap().camada_mm, 0.12);
+    // Sem dizer que há rosca, a peça inteira conta, e a regra continua valendo.
+    let sem = crate::config::com_rosca(c, "fdm", false).unwrap();
+    assert_eq!(forca(&sem), motor::regra::Forca::Impede);
+}
