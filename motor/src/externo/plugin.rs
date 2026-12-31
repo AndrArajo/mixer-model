@@ -319,6 +319,7 @@ impl Plugin {
                 perfil: m.perfil.clone(),
                 encaixes: m.config.encaixes()?,
                 medidas: Medidas::new(),
+                pinceis: m.config.pinceis(),
             };
             let o = &mut cena.objetos[i];
             // Onde a peça está e o que nela é exato quem diz é o motor.

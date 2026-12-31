@@ -6,3 +6,4 @@ pub(super) mod escalar;
 pub(super) mod espelhar;
 pub(super) mod mover;
 pub(super) mod repetir;
+pub(super) mod traco;

@@ -7,6 +7,7 @@ mod arquivos;
 #[path = "../comum.rs"]
 mod comum;
 mod configuracao;
+mod escultura;
 mod externo;
 mod formula;
 mod geometria;

@@ -4,3 +4,5 @@ mod copiar;
 mod deformar;
 mod mover;
 mod tamanho;
+mod traco;
+mod traco_na_trava;

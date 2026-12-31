@@ -173,6 +173,7 @@ pasta atual. Sem ela, valem os padrões.
 | `perfis.json` | impressora, bico, camada, material, brim, logo e configuração do fatiador |
 | `encaixes.json` | folga por tipo de encaixe, pino e cupom |
 | `regras.json` | cada regra, com limite e força: `impede`, `avisa` ou `desligada` |
+| `pinceis.json` | os seus pincéis de esculpir, pelo nome, para a operação `traco` |
 | `plugins/` | os seus plug-ins, inclusive para exportar do seu jeito |
 
 Escreva só o que muda. Este `perfis.json` cria um material a partir do padrão:

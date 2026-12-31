@@ -327,6 +327,7 @@ impl Plugin {
             exige: f.exige.clone(),
             mudanca_max_mm: f.mudanca_max_mm,
             ja_diz_onde: false,
+            para_na_trava: false,
             parametros: f.parametros.clone(),
         }
     }

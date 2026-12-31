@@ -18,4 +18,5 @@ pub mod recibo;
 pub mod regiao;
 pub mod selecao;
 pub mod terreno;
+pub mod travadas;
 pub mod zona;

@@ -531,6 +531,10 @@ fn toda_operacao_tem_par_no_blender() {
             "só diz o que fica exato: o encaixe é medido depois da escultura",
         ),
         ("virar_malha", "só larga a fórmula"),
+        (
+            "traco",
+            "a escultura não roda sem janela: a altura em cada ponto é comparada com a equação da queda",
+        ),
     ];
     let r = Registro::default();
     let faltam: Vec<&str> = r

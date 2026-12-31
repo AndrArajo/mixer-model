@@ -72,6 +72,7 @@ Onde mexer: áreas com nome e o que um pedido pode mudar.
 - `regiao.rs`: Área com nome.
 - `selecao.rs`: Selecionar à mão: vértices, arestas ou faces, por gesto na imagem ou por critério.
 - `terreno.rs`: A figura pronta para se achar área nela.
+- `travadas.rs`: As áreas travadas que uma operação precisa respeitar: a quantos mm de cada uma estão os vértices de uma peça.
 - `zona.rs`: A área permitida: onde um plano pode mexer, e o que nele está travado.
 
 ## `motor/src/arquivos`
@@ -95,6 +96,21 @@ O que se muda de fora sem mexer no motor: impressora, material, encaixes e regra
 - `encaixe.rs`: Os encaixes: a folga de cada tipo, o pino, o cupom de teste e o rigor da conferência entre peças.
 - `perfil.rs`: O perfil: a impressora, o bico, a camada e o material, em números.
 - `regra.rs`: As regras de impressão: uma medida, um limite, uma força e, se for o caso, uma área.
+
+## `motor/src/escultura`
+
+Esculpir com pincel: do traço até a malha, mexendo só no pedaço tocado.
+
+- `barro.rs`: O barro: uma peça aberta para esculpir.
+- `blocos.rs`: Busca que se atualiza aos poucos: as faces em blocos de vizinhas, cada um com a sua caixa.
+- `borda.rs`: A borda das áreas travadas perto do pincel: quem não anda, quem anda menos e por causa de qual trava.
+- `caminho.rs`: O traço: de alguns pontos até a lista de batidas do pincel.
+- `lascas.rs`: A lasca: a face tão fina que vira do avesso com quase qualquer diferença de caminho entre os cantos.
+- `pinceis.rs`: Os pincéis salvos em `pinceis.json`, e como um traço diz qual usa.
+- `pincel.rs`: O pincel, como se escreve e se salva, e o carimbo, que é uma batida dele na superfície.
+- `queda.rs`: A queda do pincel: quanto cada ponto acompanha, do centro até a borda do carimbo.
+- `simetria.rs`: A simetria do traço: espelhos em X, Y e Z e giros em volta de um eixo.
+- `tracar.rs`: Do traço escrito até a malha: encosta cada batida na superfície, repete pela simetria e entrega ao barro.
 
 ## `motor/src/externo`
 
@@ -210,6 +226,7 @@ As operações do motor, cada uma com o seu contrato.
 - `forma/mod.rs`: Muda o lugar dos vértices ou repete a peça, sem refazer a malha.
 - `forma/mover.rs`: Mover, girar, puxar e inflar, na figura, numa peça ou numa área. Operações: `girar`, `puxar`, `inflar`, `transformar`.
 - `forma/repetir.rs`: Copiar a peça inteira nela mesma: espelho com costura no meio, fila e roda. Operações: `espelho`, `repetir`.
+- `forma/traco.rs`: Esculpir com traços de pincel: a operação que leva o traço até a peça. Operações: `traco`.
 - `malha/alisar.rs`: Alisar com o sistema de equações: vinco, faixa áspera e a emenda de um tubo no corpo. Operações: `fairing_local`, `emenda_tubo_smin`.
 - `malha/arrumar.rs`: Arrumar a malha: juntar vértices, tirar o que não presta, colapsar, dissolver, apagar e fechar um furo comum. Operações: `unir_por_distancia`, `limpar`, `colapsar`, `dissolver`, `apagar`, `preencher_buracos`.
 - `malha/corte.rs`: Cortar e dividir: plano, faca por linha, subdividir, virar aresta, ligar vértices, rasgar e simetrizar. Operações: `cortar_plano`, `cortar_linha`, `ligar_vertices`, `subdividir`, `virar_aresta`, `rasgar`, `simetrizar`.
@@ -307,9 +324,10 @@ O trabalho de uma figura: sessão, versões, critério, medidas e entrega.
 - `testes/fatiador`: teste_fatiar
 - `testes/motor`: main
 - `testes/motor/apoio`: boneco, oficina
-- `testes/motor/area`: amostras, busca, cor, frase, guia, lado, mapa, partes, pele, recibo, selecao, terreno
+- `testes/motor/area`: amostras, busca, cor, frase, guia, lado, mapa, partes, pele, recibo, selecao, terreno, travadas
 - `testes/motor/arquivos`: caso, formatos
 - `testes/motor/configuracao`: camadas, presos
+- `testes/motor/escultura`: barro, blocos, borda, caminho, queda, simetria, tracar
 - `testes/motor/externo`: esforco, examinador, ficha, insumos, plugin
 - `testes/motor/formula`: contas, contorno, fora, formas, gerar, letras, na_pele, pedidos, recusas, rosca, usar
 - `testes/motor/geometria`: biblioteca_externa, cruzar, espelho, formas, malha, obra, pintura, poligono, recorte
@@ -319,11 +337,11 @@ O trabalho de uma figura: sessão, versões, critério, medidas e entrega.
 - `testes/motor/operacoes`: blender, na_sessao, pilha
 - `testes/motor/operacoes/de_fora`: entrada
 - `testes/motor/operacoes/entre_pecas`: destacar, pecas, repartir
-- `testes/motor/operacoes/forma`: copiar, deformar, mover, tamanho
+- `testes/motor/operacoes/forma`: copiar, deformar, mover, tamanho, traco, traco_na_trava
 - `testes/motor/operacoes/malha`: alisar, arrumar, corte, desencostar, furos, refazer, superficie
 - `testes/motor/operacoes/solido`: criar, parede, solidos, vao, volume
 - `testes/motor/pedido`: completar, conferencia, contrato, de_pecas, figura, linha, opcao, ordem, parecidos, pergunta, plano, verbos
 - `testes/motor/versoes`: consertar, cuidados, entrega, escolher, figura, imprimir, lembrados, mostrar, pedir, problemas, seguir, sessao, trabalho
 - `testes/plugins`: teste_chanfrar, teste_inflar, teste_tombar
 - `testes/scripts`: cobertura, empacotar, entregas, fases, mapa, partes, rapido, teste_mapa, teste_partes, tudo, um_por_processo
-- `motor/tests`: casos_reais, edicao_real, fio_real, formula_real, linha_real, lista_de_areas, medidas_reais, pecas_reais, pedidos_reais, solidos_reais
+- `motor/tests`: casos_reais, edicao_real, fio_real, formula_real, linha_real, lista_de_areas, medidas_reais, pecas_reais, pedidos_reais, pincel_real, solidos_reais

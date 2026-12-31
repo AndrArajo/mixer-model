@@ -5,8 +5,10 @@ use crate::comum::{Pasta, consta, recusou};
 use motor::{
     Cena, Objeto, arquivos,
     camadas::Config,
+    conferencia::{Origem, Trava},
     formas,
     plano::Plano,
+    regiao::{Forma, Regiao},
     sessao::{Resultado, Sessao},
     trabalho::{Ficha, Trabalho},
 };
@@ -270,6 +272,38 @@ fn escultura_perto_do_encaixe_e_recusada_com_o_lugar() {
     let [a, b] = m.raio("base", [15.0, 0.0], [11.1, 15.9], 6.0);
     entre(a, 2.5 - E, 2.5);
     entre(b, 2.5 - E, 2.5);
+}
+
+/// O pincel age na casca, para na trava, e o encaixe exato volta por cima.
+#[test]
+fn na_peca_mista_o_traco_para_na_trava_e_o_encaixe_continua_exato() {
+    let mut m = mista("formula-trava");
+    let perto = json!({"tipo": "caixa", "min": [-40, 8, 7], "max": [40, 40, 9]});
+    m.certo(json!({"op": "subdividir", "objeto": "base", "zona": perto, "vezes": 4}));
+    let t = Trava {
+        area: Regiao::nova(Forma::Esfera {
+            centro: [-17.0, 15.0, 8.0],
+            raio: 3.0,
+        }),
+        por: Origem::Aprovada,
+        motivo: "ok".into(),
+        versao: "v00".into(),
+        em: String::new(),
+    };
+    m.s.gravar(None).unwrap();
+    let versao = m.s.trabalho.estado.atual.clone();
+    m.s.trabalho.travar("selo", Trava { versao, ..t }).unwrap();
+    let lisa = m.peca("base").malha.clone();
+    let pincel = json!({"raio_mm": 4, "efeito": {"tipo": "relevo", "mm": 0.4}});
+    let avisos = m.certo(json!({"op": "traco", "objeto": "base", "tracos": [
+        {"pincel": pincel, "pontos": [[-11, 15, 8], [-13, 15, 8]]}]}));
+    assert!(
+        avisos[0].contains("presos pela área travada selo"),
+        "{avisos:?}"
+    );
+    consta(&avisos, "continua exato: pinos, furos, apoio");
+    assert!(m.peca("base").malha != lisa);
+    exata(&m, 2.5, 0.3);
 }
 
 #[test]

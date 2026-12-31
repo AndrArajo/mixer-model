@@ -12,3 +12,4 @@ mod pele;
 mod recibo;
 mod selecao;
 mod terreno;
+mod travadas;

@@ -6,6 +6,7 @@ use crate::{
     Cena, Vizinhanca,
     camadas::{Config, parecido},
     encaixe::Encaixes,
+    escultura::pinceis::Pinceis,
     esquema,
     medida::Medidas,
     onde::Onde,
@@ -71,6 +72,9 @@ pub struct Contrato {
     /// Dá para pedir sem dizer a área: os campos dela já dizem.
     #[serde(default)]
     pub ja_diz_onde: bool,
+    /// Numa área travada ela para na borda e avisa, em vez de ser recusada inteira.
+    #[serde(default)]
+    pub para_na_trava: bool,
     /// Esquema JSON dos parâmetros, com os limites de cada um.
     pub parametros: Value,
 }
@@ -95,6 +99,9 @@ impl Contrato {
             nomes(serde_json::json!(self.exige)),
             self.mudanca_max_mm
         ));
+        if self.para_na_trava {
+            l.push("na área travada: para na borda e avisa quantos pontos ficaram presos".into());
+        }
         l.join("\n")
     }
 
@@ -130,6 +137,8 @@ pub struct Uso {
     pub encaixes: Encaixes,
     /// As medidas anotadas no trabalho. Fora de um trabalho, nenhuma.
     pub medidas: Medidas,
+    /// Os pincéis salvos, para o traço que diz só o nome.
+    pub pinceis: Pinceis,
 }
 
 impl Uso {
@@ -138,6 +147,7 @@ impl Uso {
             perfil: config.perfil(perfil)?,
             encaixes: config.encaixes()?,
             medidas: Medidas::new(),
+            pinceis: config.pinceis(),
         })
     }
 
@@ -158,6 +168,9 @@ pub trait Operacao: DeserializeOwned + JsonSchema + 'static {
     const MUDANCA_MAX_MM: f64;
     /// Os campos dela já dizem em que mexe: `apagar_peca objeto="base"` não precisa de área.
     const JA_DIZ_ONDE: bool = false;
+    /// Ela mesma respeita as travas de [`Onde::travas`] e avisa o que ficou preso. A conferência
+    /// continua valendo por cima.
+    const PARA_NA_TRAVA: bool = false;
 
     /// Preenche com a configuração o que o pedido não disse.
     fn configurar(&mut self, _uso: &Uso) -> Result<(), String> {
@@ -197,6 +210,16 @@ pub trait Operacao: DeserializeOwned + JsonSchema + 'static {
         self.aplicar(cena, alvo)
     }
 
+    /// Como [`Operacao::aplicar_em`], e devolve o que quem pediu precisa saber.
+    fn aplicar_avisando(
+        &self,
+        cena: &mut Cena,
+        alvo: &[usize],
+        onde: &Onde,
+    ) -> Result<Vec<String>, String> {
+        self.aplicar_em(cena, alvo, onde).map(|()| vec![])
+    }
+
     /// A mesma operação com menos força, da mais forte à mais fraca: é por aqui que se acha
     /// até onde dá. Cada uma traz só os campos que mudam.
     fn menores(&self) -> Vec<Value> {
@@ -210,7 +233,12 @@ trait Pronta {
     fn modelo(&self) -> Option<Zona>;
     fn folga(&self) -> f64;
     fn copias(&self) -> Vec<DAffine3>;
-    fn aplicar_em(&self, cena: &mut Cena, alvo: &[usize], onde: &Onde) -> Result<(), String>;
+    fn aplicar_avisando(
+        &self,
+        cena: &mut Cena,
+        alvo: &[usize],
+        onde: &Onde,
+    ) -> Result<Vec<String>, String>;
     fn menores(&self) -> Vec<Value>;
 }
 
@@ -231,8 +259,13 @@ impl<O: Operacao> Pronta for O {
         Operacao::copias(self)
     }
 
-    fn aplicar_em(&self, cena: &mut Cena, alvo: &[usize], onde: &Onde) -> Result<(), String> {
-        Operacao::aplicar_em(self, cena, alvo, onde)
+    fn aplicar_avisando(
+        &self,
+        cena: &mut Cena,
+        alvo: &[usize],
+        onde: &Onde,
+    ) -> Result<Vec<String>, String> {
+        Operacao::aplicar_avisando(self, cena, alvo, onde)
     }
 
     fn menores(&self) -> Vec<Value> {
@@ -335,8 +368,18 @@ impl Chamada<'_> {
     }
 
     pub fn aplicar_em(&self, cena: &mut Cena, alvo: &[usize], onde: &Onde) -> Result<(), String> {
+        self.aplicar_avisando(cena, alvo, onde).map(|_| ())
+    }
+
+    /// Aplica, e devolve os avisos da própria operação.
+    pub fn aplicar_avisando(
+        &self,
+        cena: &mut Cena,
+        alvo: &[usize],
+        onde: &Onde,
+    ) -> Result<Vec<String>, String> {
         match &self.feita {
-            Feita::Casa(o) => o.aplicar_em(cena, alvo, onde),
+            Feita::Casa(o) => o.aplicar_avisando(cena, alvo, onde),
             Feita::Fora(..) => Err("é de um plug-in, e só roda dentro de um trabalho".into()),
         }
     }
@@ -380,6 +423,7 @@ impl Registro {
             exige: O::EXIGE.into(),
             mudanca_max_mm: O::MUDANCA_MAX_MM,
             ja_diz_onde: O::JA_DIZ_ONDE,
+            para_na_trava: O::PARA_NA_TRAVA,
             parametros,
         };
         let montar: Montar = |v, uso| {

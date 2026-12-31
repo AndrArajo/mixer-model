@@ -1,0 +1,7 @@
+{
+  "formato": 1,
+  "pinceis": {
+    "relevo": { "raio_mm": 2.0, "efeito": { "tipo": "relevo", "mm": 0.3 } },
+    "vinco": { "raio_mm": 1.0, "efeito": { "tipo": "relevo", "mm": -0.3 }, "queda": { "curva": "aguda" }, "espacamento": 0.1 }
+  }
+}

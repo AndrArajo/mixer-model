@@ -4,7 +4,9 @@
 use crate::{
     Cena, Objeto,
     camadas::Config,
-    conferencia::{Conferencia, Copias, Regras, Trava, conferir_arranjo, conferir_copias},
+    conferencia::{
+        Conferencia, Copias, Regras, Trava, conferir_arranjo, conferir_copias, travadas,
+    },
     contrato::{Chamada, Contrato, Dado, Registro, Uso},
     esforco::Cargas,
     formula::guarda::{Guarda, cuida},
@@ -146,6 +148,8 @@ impl Contexto<'_> {
         };
         let mut atual = cena.clone();
         let mut posta = atual.toda_no_lugar();
+        // Os avisos das travas vêm antes dos outros: quem mostra corta o fim da lista.
+        let mut das_travas = Vec::new();
         for (p, chamada) in plano.operacoes.iter().zip(&chamadas) {
             let op = &p.op;
             let alvo = p.alvo(&atual)?;
@@ -186,6 +190,14 @@ impl Contexto<'_> {
             let arranjo: Vec<_> = atual.objetos.iter().map(Objeto::sem_malha).collect();
             let mut guarda = Guarda::nova(&atual);
             let mut altera = chamada.contrato.altera.clone();
+            let para = chamada.contrato.para_na_trava;
+            let travas = |cena: &Cena| {
+                if para {
+                    travadas(cena, &self.travas)
+                } else {
+                    vec![]
+                }
+            };
             let onde = if !cuida(op) && guarda.abrir(&mut atual, &alvo) {
                 let aberta = atual.toda_no_lugar();
                 // O encontro com a parte exata ganha outros triângulos.
@@ -197,15 +209,20 @@ impl Contexto<'_> {
                 }
                 let modelo = chamada.modelo().map(|z| self.guia.faces(&z, &aberta));
                 let modelo = modelo.transpose().map_err(|e| format!("{op}: {e}"))?;
-                na_casca.onde(dita).com_modelo(modelo)
+                let onde = na_casca.onde(dita).com_modelo(modelo);
+                onde.com_travas(travas(&aberta))
             } else {
-                onde
+                onde.com_travas(travas(&posta))
             };
             let feito = match chamada.de_fora() {
-                Some((p, v)) => p.mudar(&mut atual, &alvo, (&zona, &achada.zona), v, &meio),
-                None => chamada.aplicar_em(&mut atual, &alvo, &onde),
+                Some((p, v)) => {
+                    let feito = p.mudar(&mut atual, &alvo, (&zona, &achada.zona), v, &meio);
+                    feito.map(|()| vec![])
+                }
+                None => chamada.aplicar_avisando(&mut atual, &alvo, &onde),
             };
-            let feito = feito.and_then(|()| {
+            let feito = feito.and_then(|dela| {
+                das_travas.extend(dela.into_iter().map(|a| format!("{op}: {a}")));
                 let avisos = if cuida(op) {
                     guarda.contar(&atual)
                 } else {
@@ -251,6 +268,7 @@ impl Contexto<'_> {
             }
             posta = nova;
         }
+        r.avisos.splice(0..0, das_travas);
         if let Some(m) = plano.aceitar.get("parede") {
             r.avisos.push(format!("parede fina aceita: {m}"));
         }

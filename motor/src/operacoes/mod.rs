@@ -13,7 +13,7 @@ mod solido;
 // As pastas só organizam: aqui dentro cada arquivo é chamado pelo próprio nome.
 use de_fora::{entrada, logo, trocas};
 use entre_pecas::{destacar, encaixar, pecas, repartir};
-use forma::{copiar, deformar, escalar, espelhar, mover, repetir};
+use forma::{copiar, deformar, escalar, espelhar, mover, repetir, traco};
 use malha::{
     alisar, arrumar, corte, desencostar, furos, normais, refazer, sobras, subdividir_liso,
     superficie,

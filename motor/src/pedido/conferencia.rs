@@ -11,6 +11,7 @@ use crate::{
     impressao::Espessura,
     regiao::Regiao,
     textura::{Retoque, em_srgb},
+    travadas::Travada,
     zona::Alcance,
 };
 use glam::{DAffine3, DVec3};
@@ -57,6 +58,31 @@ pub struct Trava {
 pub enum Origem {
     Aprovada,
     Mao,
+}
+
+impl Trava {
+    /// Quem travou e por quê.
+    pub fn por_que(&self) -> String {
+        let por = match self.por {
+            Origem::Aprovada => "aprovada",
+            Origem::Mao => "editada à mão",
+        };
+        format!("{por}: {}", self.motivo)
+    }
+}
+
+/// As travas que se acham em `cena`, para a operação que para na borda delas. A que não se acha
+/// fica de fora daqui: quem a recusa é a conferência.
+pub fn travadas(cena: &Cena, travas: &BTreeMap<String, Trava>) -> Vec<Travada> {
+    let l = achar_travas(cena, travas).into_iter();
+    l.filter_map(|(nome, t, area)| {
+        Some(Travada {
+            nome: nome.into(),
+            por: t.por_que(),
+            area: area.ok()?,
+        })
+    })
+    .collect()
 }
 
 /// O que mudou, em números.
@@ -450,11 +476,7 @@ fn julgar_travas(
                 if n == 0 {
                     continue;
                 }
-                let por = match t.por {
-                    Origem::Aprovada => "aprovada",
-                    Origem::Mao => "editada à mão",
-                };
-                format!("mudou a {que} da área travada {nome} ({por}: {})", t.motivo)
+                format!("mudou a {que} da área travada {nome} ({})", t.por_que())
             }
             Err(e) => format!("não sei mais onde fica a área travada {nome}: {e}"),
         };

@@ -9,6 +9,7 @@ compile_error!("os arquivos são lidos direto da memória, em little-endian");
 mod area;
 pub mod arquivos;
 mod configuracao;
+pub mod escultura;
 mod externo;
 pub mod formula;
 mod geometria;
@@ -21,7 +22,7 @@ mod versoes;
 
 pub use area::{
     amostras, busca, cor, esquecida, frase, guia, lado, mapa, onde, partes, pele, recibo, regiao,
-    selecao, terreno, zona,
+    selecao, terreno, travadas, zona,
 };
 pub use arquivos::caso;
 pub use configuracao::{camadas, encaixe, perfil, regra};
@@ -52,4 +53,4 @@ pub use imagem::camera::{Camera, VISTAS};
 pub use imagem::raster::Corte;
 
 pub(crate) use geometria::grade;
-pub(crate) use imagem::{pincel, raster, textura};
+pub(crate) use imagem::{camera, pincel, raster, textura};

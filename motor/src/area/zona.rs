@@ -10,9 +10,10 @@ use crate::{
     regiao::{Forma, Regiao, Regioes, Selecao, medir},
 };
 use glam::DVec3;
+use rayon::prelude::*;
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 /// Folga em volta da zona, em mm, quando o plano não diz outra.
 pub const MARGEM: f64 = 1.0;
@@ -142,7 +143,7 @@ impl Zona {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 enum Contorno {
     Tudo,
     Esfera(DVec3, f64),
@@ -154,7 +155,7 @@ enum Contorno {
 }
 
 /// Uma área já achada na figura, que responde se um ponto está dentro.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Alcance {
     contorno: Contorno,
     peca: Option<String>,
@@ -298,6 +299,46 @@ impl Alcance {
         self.ate(peca, pontos, 0.0)
     }
 
+    /// Quantos mm cada ponto da peça está da área: zero para quem [`Alcance::dentro`] diz que é
+    /// dela, e infinito para quem está a mais de `ate`.
+    pub fn distancias(&self, peca: &str, pontos: &[DVec3], ate: f64) -> Vec<f64> {
+        if self.peca.as_deref().is_some_and(|p| p != peca) {
+            return vec![f64::INFINITY; pontos.len()];
+        }
+        let fora = |superficie: Option<Malha>, r: f64| -> Vec<f64> {
+            let Some(m) = superficie.filter(|m| !m.triangulos.is_empty()) else {
+                return vec![f64::INFINITY; pontos.len()];
+            };
+            let a = Arvore::nova(&m);
+            let mm = |p: &DVec3| a.mais_perto(*p, ate + r).map(|q| q.distancia - r);
+            let l = pontos.par_iter().map(|p| mm(p).unwrap_or(f64::INFINITY));
+            l.collect()
+        };
+        let mm: Vec<f64> = match &self.contorno {
+            Contorno::Tudo => vec![0.0; pontos.len()],
+            Contorno::Esfera(c, r) => pontos.iter().map(|p| p.distance(*c) - r).collect(),
+            Contorno::Caixa(a, b, m) => {
+                let mm = |p: &DVec3| p.distance(p.clamp(*a, *b)) - m;
+                pontos.iter().map(mm).collect()
+            }
+            Contorno::Perto(l, faces, r) => {
+                let faces = faces.iter().find(|f| f.0 == peca).map(|f| &f.1);
+                fora(Some(com_os_soltos(l, faces)), *r)
+            }
+            Contorno::Pele(l, r) => {
+                let dela = l.iter().find(|x| x.0 == peca);
+                fora(dela.map(|x| x.1[0].clone()), *r)
+            }
+        };
+        let l = mm.into_iter().zip(self.dentro(peca, pontos));
+        l.map(|(mm, dentro)| match mm.max(0.0) {
+            _ if dentro => 0.0,
+            mm if mm > ate => f64::INFINITY,
+            mm => mm,
+        })
+        .collect()
+    }
+
     /// Como [`Alcance::dentro`], para o lugar novo da superfície: no ar, a folga
     /// também vale.
     pub fn chegou(&self, peca: &str, pontos: &[DVec3]) -> Vec<bool> {
@@ -336,6 +377,23 @@ impl Alcance {
             }
         }
     }
+}
+
+/// As faces e, como triângulo sem área, cada ponto que não é canto de nenhuma delas.
+fn com_os_soltos(pontos: &[DVec3], faces: Option<&Malha>) -> Malha {
+    let mut m = faces.cloned().unwrap_or_default();
+    let cantos = m.triangulos.iter().flatten();
+    let nas_faces: HashSet<[u32; 3]> = cantos
+        .map(|&v| m.posicoes[v as usize].map(f32::to_bits))
+        .collect();
+    // Os pontos vieram de `f32`: voltam sem perder nada.
+    for p in pontos.iter().map(|p| p.as_vec3().to_array()) {
+        if !nas_faces.contains(&p.map(f32::to_bits)) {
+            m.triangulos.push([m.posicoes.len() as u32; 3]);
+            m.posicoes.push(p);
+        }
+    }
+    m
 }
 
 /// A superfície da área com a margem, medida andando por cima dela, e o resto da peça.

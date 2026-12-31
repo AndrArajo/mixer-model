@@ -4,6 +4,7 @@ use crate::{
     Cena,
     camadas::Config,
     contrato::Registro,
+    escultura::pinceis::por_extenso,
     recibo::Expectativa,
     zona::{MARGEM, Zona},
 };
@@ -115,7 +116,28 @@ impl Plano {
         if p.operacoes.is_empty() {
             return Err("o plano não tem nenhuma operação".into());
         }
+        p.pinceis_por_extenso(&config);
         Ok(p)
+    }
+
+    /// O pedido guardado leva o pincel inteiro: mudar depois o pincel salvo não muda o traço já
+    /// feito.
+    fn pinceis_por_extenso(&mut self, config: &Config) {
+        if self.operacoes.iter().all(|o| o.op != "traco") {
+            return;
+        }
+        let salvos = config.pinceis();
+        let mut v = inteiro(&self.original);
+        let escritas = v["operacoes"].as_array_mut().into_iter().flatten();
+        for (o, e) in self.operacoes.iter_mut().zip(escritas) {
+            if o.op == "traco"
+                && let Some(l) = e.get_mut("tracos")
+            {
+                por_extenso(l, &salvos);
+                o.parametros["tracos"] = l.clone();
+            }
+        }
+        self.original = v;
     }
 
     /// A configuração com o que o próprio pedido muda nela.

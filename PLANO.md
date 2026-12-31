@@ -27,6 +27,7 @@ Tamanho de cada etapa: P (pequena), M (média), G (grande). É comparação entr
 | 8B | Peças por fórmula: medida com nome, contorno, giro e rosca | G | – |
 | 8C | Testes mais rápidos: medir de novo os unitários e os gerais, e cortar a espera | M | – |
 | 9 | Escultura | G | 65% |
+| 9B | Peça por fórmula mais firme e mais dinâmica: defeitos da 0.8.1, começar do zero, texto e contraparte ligados à medida | M | – |
 | 10 | Escultura guiada por números, e plug-in de render diferencial | G | – |
 | 10B | Repositório privado: o André muda no GitHub, e o que baixa de lá passa a usar chave | P | – |
 | 11 | Textura | G | 86% |
@@ -68,6 +69,7 @@ Tamanho de cada etapa: P (pequena), M (média), G (grande). É comparação entr
 14. **A peça é conferida como vai ser impressa.** Apoio, balanço, degrau de camada e detalhe fino se medem com a peça deitada na mesa dela, com o bico e a camada do perfil, não na posição da montagem.
 15. **Impressão e configuração se mudam de fora.** Quem usa o motor troca impressora, bico, material, folga, limite e regra de impressão num arquivo do próprio projeto, sem recompilar e sem pedido de mudança aqui. O que vem no motor é só o padrão. O que não couber em arquivo entra por plug-in, também na pasta de quem usa. O que protege a malha (fechada, sem cruzamento novo, zona, trava e versões) não se desliga por configuração: só por aceite escrito, pedido a pedido.
 16. **O motor dá insumo e padrão; não faz tudo** (André, 31/12/2026). Entra aqui a peça que vários projetos e plug-ins reaproveitam: conta, medida, conferência, mapa, imagem simples, formato e contrato. O acabamento de um projeto só (arrumação, apresentação, estilo, sequência própria de trabalho) fica no projeto ou num plug-in. Antes de cada item novo, perguntar: outro projeto usaria isto igual? Se não, o motor oferece a parte comum, e o resto sai daqui.
+17. **Toda função nasce pronta para a tela e para a IA** (André, 31/12/2026), mesmo sem haver tela ainda. As duas passam pela mesma interface: um pedido em dados entra, e sai a mesma resposta; nada existe só para uma delas. Muda só o que cada uma lê primeiro: a IA, números em poucas linhas; a tela, a malha que mudou. A conta fica na biblioteca, recebe e devolve dados, e o comando é só uma casca. O que demora deve poder informar o andamento e parar no meio. A tela em si é outro projeto.
 
 ## Etapa 0: preparar, tudo dentro do Docker (M)
 
@@ -651,12 +653,22 @@ A 0.8.0 passou na conferência do projeto de geometria: 33 versões, 67 peças, 
 ## Etapa 9: escultura (G)
 
 **Motor**
-- [ ] 9.1 Pincel: raio, força, pressão da caneta, espaçamento, somar ou tirar, acumular e só faces da frente. Atualizar só a parte tocada.
-- [ ] 9.2 Queda: suave, esfera, raiz, aguda, linear, constante e curva própria, em esfera ou projetada na vista.
-- [ ] 9.3 Traço: contínuo, ponto, aerógrafo, ancorado, linha e curva, com estabilizador, tremor e tracejado.
+- [x] 9.1 Pincel: raio, força, pressão da caneta, espaçamento, somar ou tirar, acumular e só faces da frente. Atualizar só a parte tocada. Decidido:
+  - um traço é uma passada e nunca passa da altura pedida; para somar, manda-se outro traço. Só ponto e aerógrafo somam no mesmo lugar, até 10 mm por traço;
+  - o traço que encosta em área travada para na borda dela, com queda, e a resposta diz quantos pontos ficaram presos e em qual trava (escolha do André, 31/12/2026). Traço todo dentro da trava é recusado. As outras operações continuam recusando.
+- [x] 9.2 Queda: suave, esfera, raiz, aguda, linear, constante e curva própria, em esfera ou projetada na vista.
+- [x] 9.3 Traço: contínuo, ponto, aerógrafo, ancorado, linha e curva, com estabilizador, tremor e tracejado.
 - [ ] 9.4 Imagem no pincel, para carimbar poro, tecido e costura.
-- [ ] 9.5 Simetria em X, Y e Z e radial.
-- [ ] 9.6 Guardar cada traço, para desfazer, repetir e aplicar em outra versão. Salvar pincéis próprios.
+- [x] 9.5 Simetria em X, Y e Z e radial.
+- [x] 9.6 Guardar cada traço, para desfazer, repetir e aplicar em outra versão. Salvar pincéis próprios.
+
+- [ ] 9.30 **Traço ao vivo, antes dos outros pincéis (pedido do André de 31/12/2026).** A tela (etapa 13) precisa do relevo enquanto a mão se move; hoje o motor só aceita o traço inteiro.
+  - começar o traço, mandar pontos aos poucos, terminar ou cancelar. Cancelar devolve a figura idêntica; terminar vale um só desfazer;
+  - no fim, o resultado é idêntico, bit a bit, ao do mesmo traço mandado inteiro, com qualquer divisão em pedaços. Estabilizador, curva e tremor também: se um deles precisar dos pontos seguintes, o trecho ainda solto pode mudar, e a resposta diz qual é;
+  - cada pedaço, o fim, o cancelar, o desfazer e o refazer dizem quais pontos mudaram, para a tela receber só eles (13.2);
+  - trava, zona, simetria, altura máxima e recusa valem em cada pedaço. A conferência inteira e a gravação ficam para depois de soltar, sem travar o próximo traço; se reprovar, volta e avisa;
+  - sem interface gráfica: prova por teste, com traços gravados. Medir o tempo por pedaço (mediana e pior) na eudes47 e na sololeving, com raio 5 e 10 mm, com e sem simetria. Meta: até 16 ms por pedaço, 60 por segundo; se não couber, o número e o motivo;
+  - todo pincel das próximas partes nasce funcionando dos dois jeitos.
 
 **Pincéis da primeira versão**
 - [ ] 9.7 Volume: Draw, Draw Sharp, Clay, Clay Strips, Layer, Inflate, Blob e Crease.
@@ -684,6 +696,10 @@ A 0.8.0 passou na conferência do projeto de geometria: 33 versões, 67 peças, 
 
 **Escultura por comando**
 - [ ] 9.17 `pincel`, `esculpir`, `gravar`, `suavizar_cavidades`.
+  - **`esculpir` é da escultura (André, 31/12/2026).** O pedido de hoje com esse nome (8B, `por_formula.rs`) é o passo de antes: peça por fórmula não se esculpe, precisa virar triângulo primeiro (8B.11). Ele faz isso de dois jeitos: `exato=pinos,furos` vira malha só na casca e guarda os encaixes; `exato=nada` larga a fórmula inteira, que continua na versão anterior.
+  - Esse passo passa a se chamar `liberar_casca`, com os mesmos campos. As operações guardadas, `esculpir_casca` e `virar_malha`, não mudam de nome.
+  - `esculpir` numa peça que ainda é fórmula não esculpe nem converte calado: para e pergunta o que continua exato, com as duas saídas prontas. Em peça já liberada, esculpe só a casca (9.29). Em figura, esculpe direto.
+  - A 0.8.1 já saiu com o nome antigo: `esculpir peca=X exato=...` continua funcionando e avisa o nome novo. Teste para cada caso acima; atualizar manual, notas e o prompt do projeto de geometria.
 - [ ] 9.18 Roupa: `dobra_linhas`, `realcar_dobras`, `detalhes_roupa`.
 - [ ] 9.19 Copiar forma: comando `copiar-forma` e `aplicar_delta_vista`.
 - [ ] 9.20 Só se um plano antigo pedir: `aplainar_protuberancia`, já superada.
@@ -691,6 +707,37 @@ A 0.8.0 passou na conferência do projeto de geometria: 33 versões, 67 peças, 
 - [ ] 9.29 Pincel em peça mista (8B.15): a trava da parte exata vale no traço, e o encaixe sai com a mesma medida de antes.
 
 **Pronto quando:** um traço em malha de 2 milhões de triângulos responde em até 50 ms, cada pincel tem teste próprio, e você aprova o antes e depois da dobra da eudes47 v08.
+
+## Etapa 9B: peça por fórmula mais firme e mais dinâmica (M)
+
+Pedido do André de 31/12/2026, depois de usar a 0.8.1 para nascer peça sob medida num projeto FDM. Um gabarito de aro já entregue saiu por fórmula a 0,019 mm do STL original: a base funciona, e o que segue atrapalhou. Faz-se depois da etapa 9, não dentro dela.
+
+**Regras do pedido:** reproduzir cada item antes de consertar e dizer o que não for defeito. Nada se compensa do lado de quem usa. Cada item tem teste que falha antes e passa depois, e o `mixer ref` atualizado. O veredito de projeto que passa hoje no `conferir-projeto` não muda sem mostrar os números ao André antes.
+
+**Defeitos** (perfil `geo_petg`)
+- [ ] 9B.1 Passo separado é recusado, e o mesmo desenho num pedido só, com `passos=[...]`, passa. O terceiro passo diz "a figura mudou fora do lugar da fórmula em 1 pontos, como em -3.06,-14.07,0.00", na junção da aba com o anel:
+```
+construir peca=g forma=cilindro diametro=28.8 altura=3
+construir peca=g parte=aba forma=caixa largura=18 fundo=9 altura=2 y=-17.9
+construir peca=g parte=furo forma=furo diametro=25.6 altura=3
+```
+- [ ] 9B.2 Rosca como segundo passo é recusada por parede fina; num pedido só, com `passos`, é aceita. A checagem de parede tem de dar o mesmo resultado nos dois caminhos.
+  - cilindro de 26 × 8 mm e depois `parte=fio forma=rosca faz=tirar rosca=M20x1.5 folga="folga(rosca)" altura=8`: "27,9 mm² abaixo de 0.8 mm, até 0,02 mm". Com diâmetro 40 dá igual: é a ponta do fio, não a parede da peça;
+  - com `chanfro=1`, 20,6 mm². Rosca macho sobre uma base: 3,0 mm², até 0,41 mm.
+- [ ] 9B.3 Erro que não diz o que corrigir. Medida `{"valor": 9, "fonte": "usuario", "encaixe": true}` (também `padrao`, `derivada` e medida sem fonte) dá "data did not match any variant of untagged enum Cota". Dizer as fontes que valem: `medida`, `foto`, `pesquisa` e `estimada`. Procurar outros erros crus como este.
+- [ ] 9B.4 `altura` do texto é o corpo da fonte, e o manual diz "de baixo até em cima". Com DejaVu Bold, `altura=3.7817 texto=25.5` desenha dígitos de 2,86 mm; só `altura=5` dá os 3,78. Ou passa a ser a altura da letra desenhada, ou o manual diz que é o corpo. Peça já guardada não pode mudar de tamanho sozinha.
+- [ ] 9B.5 `em "zz": apagar_peca` é recusado com "apagaria a figura inteira: diga em objeto". Pelo `corrigir --op`, com `objeto`, funciona.
+- [ ] 9B.6 `mixer medida NOME` diz "nenhuma medida anotada" num trabalho com medidas de encaixe na fórmula.
+
+**Mais dinâmico**
+- [ ] 9B.7 Começar do zero: `mixer novo --nome N`, sem arquivo. Hoje se começa de um cubo de 1 mm que se apaga depois, e enquanto ele existe o `exportar` recusa, porque tomba.
+- [ ] 9B.8 Texto a partir de medida: `texto="{aro:.1f}"`. Hoje o `trocar` muda o furo, e o número gravado fica antigo.
+- [ ] 9B.9 Os mesmos nomes na linha e em `passos`. A linha usa `largura`, `fundo`, `altura` e `topo`; dentro de `passos`, a caixa é `lados:[x,y,z]` e o cone é `diametro_topo`. Os nomes antigos continuam aceitos. O erro mostra só a forma pedida, e não todas de uma vez.
+- [ ] 9B.10 Contraparte por fórmula ligada à peça: declarar o objeto real com as mesmas medidas. Um `trocar` atualiza a peça e a contraparte, e o `conferir-projeto` vale sem refazer a contraparte por fora.
+- [ ] 9B.11 STEP da peça por fórmula: ver se é viável e responder ao André. O caminho previsto é o `mixer-cad-plugin` (17.4), que não depende das etapas 11 a 16 e pode ser adiantado: aqui se confere, com três peças, se a fórmula entregue pela porta da 8B.13 basta para gravar as faces exatas, e o que faltar entra no motor.
+- [ ] 9B.12 Trazidos da 8B: 8B.17 (seguir o prompt numa cópia do projeto de geometria) e 8B.18 (aresta fina que já existia e só mudou de lugar).
+
+**Pronto quando:** cada item reproduzido tem o teste e o número de antes e depois, e o que não era defeito está explicado; o gabarito refeito em passos separados e num pedido só dá a mesma malha, a até 0,02 mm do entregue; os projetos de geometria dão no `conferir-projeto` o mesmo veredito de antes, ou a diferença foi mostrada antes; versão nova com notas e soma, publicada só com o ok do André.
 
 ## Etapa 10: escultura guiada por números (G)
 
@@ -852,7 +899,7 @@ A interface gráfica é outro projeto, em repositório próprio. Ela usa uma ver
 
 
 - [ ] 13.1 Servidor local com a sessão aberta. Tela e Claude usam as mesmas operações e o mesmo histórico.
-- [ ] 13.2 Canal rápido para a tela: mandar só o pedaço da malha que mudou.
+- [ ] 13.2 Canal rápido para a tela: mandar só o pedaço da malha que mudou. Usa o traço ao vivo (9.30).
 - [ ] 13.3 Eventos para a tela: seleção, alvo desenhado (linha, contorno ou área), progresso, cancelar, desfazer, aviso e aprovação.
 - [ ] 13.4 A tela reaproveita tudo: clicar numa parte mostra o recibo, a lista de problemas vira painel e cada pedido vira botão. Cada clique mostra a linha que ele escreveu (8.19), que dá para copiar, mudar e repetir.
 - [ ] 13.5 Ponte para o Claude (MCP, com `rmcp`), separada e opcional. Poucas ferramentas e gerais, como abrir, achar área, ver problemas, medir, ensaiar, corrigir, esculpir até o alvo, conferir e explicar uma operação. Não carregar as 99 de uma vez.
@@ -861,6 +908,13 @@ A interface gráfica é outro projeto, em repositório próprio. Ela usa uma ver
 - [ ] 13.8 Guia para escrever plug-in, com modelo pronto em Python e em Rust.
 - [ ] 13.9 Vídeo e página do modelo: comandos `video` e `vitrine`.
 - [ ] 13.10 Documento da porta, com exemplos e número de versão, para o projeto da interface gráfica começar sem ler o código do motor.
+- [ ] 13.17 **Tudo o que o motor faz, a tela também faz (pedido do André de 31/12/2026).** Lista de cada comando, operação e pedido, com o jeito de chamar pela porta. Um teste reprova o que existir só no comando; o que for mesmo só de terminal (completar com Tab, tecla) fica escrito como exceção.
+  - **uma interface só na biblioteca** (um `trait` ou equivalente, a desenhar com a skill `arquiteto-modelagem`): listar o que existe, descrever, ensaiar, fazer, acompanhar, cancelar, desfazer e perguntar. Terminal, tela, IA e script são clientes dela, e o teste compara os quatro com a mesma lista;
+  - tela e IA na mesma sessão ao mesmo tempo: cada passo guarda quem pediu, um pedido espera o outro, e a dúvida do motor vira pergunta nas duas. O que cada cliente pode fazer sozinho e o que pede a aprovação do André (aceitar fora do limite, apagar versão, exportar) vem da configuração;
+  - conta e regra moram na biblioteca: o comando e a porta só leem o pedido e mostram a resposta. O que ainda estiver no `cli` desce para o motor;
+  - o esquema de cada operação (campo, unidade, limite, opções e texto) sai pela porta, para a tela montar o formulário sozinha. Operação de plug-in aparece igual;
+  - pedido demorado não prende a tela: diz em que parte está, dá para cancelar sem estragar a figura e devolve só o que mudou. Hoje só plug-in se cancela;
+  - o que é leve o bastante aparece ao vivo enquanto se arrasta o valor (mover, girar, escala, medida de fórmula); o pesado mostra uma prévia só da área. Medir e escrever em qual grupo cada operação cai.
 
 **Porta para geradores 3D**
 

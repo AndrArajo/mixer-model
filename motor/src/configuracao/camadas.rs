@@ -6,7 +6,12 @@ use super::{
     perfil::Perfil,
     regra::{Examinador, Forca, Regra},
 };
-use crate::{arquivos::digital, esquema, figura, medir::regras};
+use crate::{
+    arquivos::digital,
+    escultura::pinceis::{self, Pinceis},
+    esquema, figura,
+    medir::regras,
+};
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 use std::{
@@ -27,16 +32,18 @@ pub const PEDIDO: &str = "pedido";
 /// Os plug-ins que olham a figura, em `regras.json`, ao lado das regras.
 pub const EXAMINADORES: [&str; 2] = ["detectores", "validadores"];
 
-const DE_FABRICA: [(&str, &str); 3] = [
+const DE_FABRICA: [(&str, &str); 4] = [
     ("perfis", include_str!("../../padroes/perfis.json")),
     ("encaixes", include_str!("../../padroes/encaixes.json")),
     ("regras", include_str!("../../padroes/regras.json")),
+    ("pinceis", include_str!("../../padroes/pinceis.json")),
 ];
 
 /// Os valores que valem agora. Nada aqui muda sozinho: outra camada dá outra `Config`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
-    /// `{padrao, perfis: {nome: campos}, encaixes, regras: {nome: campos}}`, já somado.
+    /// `{padrao, perfis: {nome: campos}, encaixes, regras: {nome: campos}, pinceis: {nome:
+    /// campos}}`, já somado.
     valores: Value,
     /// Camada que escreveu cada valor, pelo caminho dele.
     origens: BTreeMap<String, String>,
@@ -161,7 +168,7 @@ fn somar(
     }
 }
 
-/// O conteúdo de um dos três arquivos como pedaço da árvore, no formato de hoje.
+/// O conteúdo de um dos arquivos como pedaço da árvore, no formato de hoje.
 fn abrir_arquivo(nome: &str, v: Value) -> Result<Value, String> {
     let mut o = match v {
         Value::Object(o) => o,
@@ -274,10 +281,11 @@ fn problemas(v: &Value) -> Vec<String> {
             "padrao" => l.push("padrao precisa ser o nome de um perfil".into()),
             "perfis" => lista(&a.perfil, &mut l),
             "regras" => lista(&a.regra, &mut l),
+            "pinceis" => lista(pinceis::aceita(), &mut l),
             "encaixes" => parcial(v, &a.encaixes, &a.encaixes, k, &mut l),
             k if EXAMINADORES.contains(&k) => l.extend(examinadores(k, v).err()),
             _ => {
-                let existem = ["padrao", "perfis", "encaixes", "regras"].into_iter();
+                let existem = ["padrao", "perfis", "encaixes", "regras", "pinceis"].into_iter();
                 let perto = parecido(k, existem.chain(EXAMINADORES));
                 l.push(format!("não conheço {k}. {perto}"));
             }
@@ -347,7 +355,7 @@ impl Config {
             };
             for (nome, texto) in DE_FABRICA {
                 let v = serde_json::from_str(texto).map_err(|e| e.to_string());
-                // Estes três arquivos vão dentro do programa, e um teste os abre.
+                // Estes arquivos vão dentro do programa, e um teste os abre.
                 let v = v.and_then(|v| abrir_arquivo(nome, v)).unwrap_or_default();
                 somar(&mut c.valores, &v, "", "motor", &mut c.origens);
             }
@@ -374,7 +382,7 @@ impl Config {
         }
     }
 
-    /// O conteúdo de um dos arquivos da pasta (`perfis`, `encaixes` ou `regras`) como a
+    /// O conteúdo de um dos arquivos da pasta (`perfis`, `encaixes`, `regras` ou `pinceis`) como a
     /// camada seguinte.
     pub fn com_arquivo(&self, camada: &str, nome: &str, v: Value) -> Result<Self, String> {
         self.com(camada, &abrir_arquivo(nome, v)?)
@@ -442,6 +450,10 @@ impl Config {
         }
         if v.get("encaixes").is_some() {
             ruins.extend(c.encaixes().err());
+        }
+        for n in nomes("pinceis") {
+            let p = pinceis::abrir(&c.valores["pinceis"][&n]);
+            ruins.extend(p.err().map(|e| format!("pinceis.{n}: {e}")));
         }
         for n in nomes("regras") {
             let r = c.regra(&n).and_then(|r| {
@@ -596,6 +608,12 @@ impl Config {
     pub fn regras(&self) -> Result<Vec<(String, Regra)>, String> {
         let l = self.nomes("regras").into_iter();
         l.map(|n| Ok((n.clone(), self.regra(&n)?))).collect()
+    }
+
+    /// Os pincéis salvos, pelo nome.
+    pub fn pinceis(&self) -> Pinceis {
+        let o = self.valores["pinceis"].as_object().into_iter().flatten();
+        o.map(|(k, v)| (k.clone(), v.clone())).collect()
     }
 
     /// Os plug-ins que olham a figura além das regras do motor: `detectores` ou `validadores`.

@@ -182,7 +182,7 @@ fn ajuda() -> String {
         }
         let _ = writeln!(t, "  mixer {}\n      {}", c.uso, c.para);
     }
-    t + "Em qualquer comando: --config PASTA (perfis.json, encaixes.json, regras.json e plugins/)\n\
+    t + "Em qualquer comando: --config PASTA (perfis.json, encaixes.json, regras.json, pinceis.json e plugins/)\n\
          e --ajustar perfis.fdm.parede_min_mm=1.5. Sem isso vale a pasta mixer/ de onde se roda.\n\
          mixer --version   ou   mixer COMANDO --help\n\
          Saída: 0 passa, 1 não passa, 2 erro de uso ou de configuração.\n\

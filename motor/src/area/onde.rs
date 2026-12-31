@@ -4,7 +4,10 @@
 
 use crate::{
     Cena,
-    area::pele::{Faces, Pele},
+    area::{
+        pele::{Faces, Pele},
+        travadas::Travada,
+    },
     defeitos::Grupos,
 };
 use glam::DVec3;
@@ -67,6 +70,8 @@ pub struct Onde {
     volume: Option<Volume>,
     /// As faces, por peça da cena, de outra área que a operação só olha.
     modelo: Option<Vec<Faces>>,
+    /// O que está travado, para a operação que para na borda em vez de ser recusada.
+    travas: Vec<Travada>,
 }
 
 /// O peso de cada vértice e as medidas da área, em coordenadas da cena.
@@ -175,8 +180,7 @@ impl Onde {
         Self {
             pecas: Some(pecas),
             dita,
-            volume: None,
-            modelo: None,
+            ..Self::default()
         }
     }
 
@@ -197,6 +201,15 @@ impl Onde {
 
     pub fn modelo(&self) -> Option<&[Faces]> {
         self.modelo.as_deref()
+    }
+
+    /// A mesma área, com o que está travado na cena.
+    pub fn com_travas(self, travas: Vec<Travada>) -> Self {
+        Self { travas, ..self }
+    }
+
+    pub fn travas(&self) -> &[Travada] {
+        &self.travas
     }
 
     pub fn e_tudo(&self) -> bool {
