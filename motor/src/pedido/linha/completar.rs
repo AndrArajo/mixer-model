@@ -13,6 +13,7 @@ use crate::{
     frase::limpo,
 };
 use serde_json::Value;
+use std::sync::Arc;
 
 /// Os nomes que esta figura e esta configuração têm.
 #[derive(Clone, Debug, Default)]
@@ -155,7 +156,7 @@ struct Andar<'a> {
     campos: &'static [Campo],
     acao: String,
     operacao: bool,
-    esquema: Value,
+    esquema: Arc<Value>,
     usados: Vec<String>,
 }
 
@@ -173,7 +174,7 @@ impl<'a> Andar<'a> {
             campos: &CAMPOS,
             acao: String::new(),
             operacao: false,
-            esquema: Value::Null,
+            esquema: Arc::default(),
             usados: vec![],
         }
     }
@@ -201,7 +202,8 @@ impl<'a> Andar<'a> {
             Some(v) => v.parametros,
             None => r
                 .contrato(nome)
-                .map_or(Value::Null, |c| c.parametros.clone()),
+                .map_or(Value::Null, |c| c.parametros.clone())
+                .into(),
         };
         self.acao = nome.into();
         self.usados.clear();
@@ -373,7 +375,7 @@ impl<'a> Andar<'a> {
     fn sem_campos(&mut self, nome: &str) {
         self.operacao = false;
         self.acao = nome.into();
-        self.esquema = Value::Null;
+        self.esquema = Arc::default();
         self.usados.clear();
     }
 

@@ -58,6 +58,7 @@ services:
       - ./testes:/projeto/testes:ro
       - ./trabalhos:/projeto/trabalhos:ro
       - ${FATIAR:-./fatiador}:/entrada:ro
+      - cache:/cache   # o que já foi fatiado sem aviso: ver --guardar
 
 volumes:
   cache:

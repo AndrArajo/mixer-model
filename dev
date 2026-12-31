@@ -10,6 +10,8 @@ mkdir -p casos   # se o Docker criasse a pasta, ela seria do root
 ajuda() {
   cat <<'T'
 ./dev teste                     tudo: formatação, avisos, testes, licenças, casos e o tempo de cada parte
+./dev teste mudou               só as partes do teste que o que mudou no Git pode afetar, e diz o que
+                                ficou de fora; para fechar etapa, vale só o inteiro
 ./dev rapido [NOME]             para o dia a dia: formatação, avisos e os testes unitários do que mudou
                                 no Git, ou só os que têm NOME; não substitui o ./dev teste
 ./dev cobertura                 só os testes unitários, com a tabela do que falta testar
@@ -107,7 +109,7 @@ teste_mapa() {
 }
 
 # Uma parte do `./dev teste` no contêiner do motor, com a pasta dos tempos.
-no_motor() { rodar -T -v "$TEMPOS:/tempos" -e TEMPOS=/tempos motor sh testes/scripts/tudo.sh "$1" </dev/null; }
+no_motor() { rodar -T -v "$TEMPOS:/tempos" -e TEMPOS=/tempos -e PARTES="${PARTES:-}" motor sh testes/scripts/tudo.sh "$1" </dev/null; }
 
 # Quais testes unitários o `./dev rapido` roda, um por linha: o teste tem o nome do arquivo
 # que ele prova. Mudou algo que não dá para ligar a um teste, a resposta é `todos`.
@@ -162,9 +164,21 @@ case "$cmd" in
     imagem fatiador fatiador/Dockerfile; bibliotecas
     TEMPOS=$(mktemp -d); trap 'rm -rf "$TEMPOS"' EXIT
     . testes/scripts/fases.sh
+    PARTES=
+    case "${1:-}" in
+      '') ;;
+      mudou)
+        PARTES=$(git status --porcelain -uall --no-renames | cut -c4- | sh testes/scripts/partes.sh | tr '\n' ' ')
+        # `sempre` é o que roda de todo jeito: assim a lista nunca fica vazia, que é "tudo".
+        case " $PARTES" in *" tudo "*) PARTES= ;; *) PARTES="sempre $PARTES" ;; esac
+        echo "== pelo que mudou no Git: ${PARTES:-tudo}" ;;
+      *) ajuda; exit 2 ;;
+    esac
     # O Python gasta pouco: roda ao lado do que também é leve no motor. Pesado, um por vez.
-    ( fase "conversor" teste_conversor; fase "plug-ins" teste_plugins; fase "mapa" teste_mapa
-      fase "fatiador" teste_fatiador ) \
+    ( if quer conversor; then fase "conversor" teste_conversor; fi
+      if quer plug-ins; then fase "plug-ins" teste_plugins; fi
+      fase "mapa" teste_mapa; fase "partes do teste" sh testes/scripts/teste_partes.sh
+      if quer fatiador; then fase "fatiador" teste_fatiador; fi ) \
       >"$TEMPOS/python" 2>&1 & python=$!
     certo=1
     no_motor leve || certo=
@@ -173,8 +187,13 @@ case "$cmd" in
     [ -n "$certo" ] || { echo "== reprovado"; exit 1; }
     no_motor pesado
     # O que os dois modelos reais exportam, aberto e fatiado de verdade.
-    [ ! -d "$TEMPOS/entregas" ] || fase "fatiar os reais" fatiar "$TEMPOS/entregas" --camada 0.3
+    [ ! -d "$TEMPOS/entregas" ] || fase "fatiar os reais" fatiar "$TEMPOS/entregas" --camada 0.3 --guardar /cache/fatiado
     resumo
+    if [ -s "$TEMPOS/fora" ]; then
+      echo "== NÃO rodou: $(paste -sd, "$TEMPOS/fora" | sed 's/,/, /g')."
+      echo "   Isto não fecha etapa. Antes de dizer que terminou: ./dev teste"
+      echo "== o que rodou passou, em $((SECONDS / 60)) min e $((SECONDS % 60)) s"; exit 0
+    fi
     echo "== tudo passou, em $((SECONDS / 60)) min e $((SECONDS % 60)) s" ;;
   rapido)
     imagem motor Dockerfile; bibliotecas

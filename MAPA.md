@@ -320,5 +320,5 @@ O trabalho de uma figura: sessão, versões, critério, medidas e entrega.
 - `testes/motor/pedido`: completar, conferencia, contrato, de_pecas, figura, linha, opcao, ordem, parecidos, pergunta, plano, verbos
 - `testes/motor/versoes`: consertar, cuidados, entrega, escolher, figura, imprimir, lembrados, mostrar, pedir, problemas, seguir, sessao, trabalho
 - `testes/plugins`: teste_chanfrar, teste_inflar, teste_tombar
-- `testes/scripts`: cobertura, empacotar, entregas, fases, mapa, rapido, teste_mapa, tudo, um_por_processo
+- `testes/scripts`: cobertura, empacotar, entregas, fases, mapa, partes, rapido, teste_mapa, teste_partes, tudo, um_por_processo
 - `motor/tests`: casos_reais, edicao_real, fio_real, formula_real, linha_real, lista_de_areas, medidas_reais, pecas_reais, pedidos_reais, solidos_reais

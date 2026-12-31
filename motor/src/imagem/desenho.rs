@@ -78,10 +78,19 @@ pub struct Desenhista<'a> {
     corte: Option<Corte>,
 }
 
-/// O que uma luz enxerga da figura.
+/// O que uma luz enxerga da figura. A câmera dela é sempre reta, e a conta de onde o ponto cai
+/// fica pronta aqui: cada ponto da imagem pergunta a dezenas de luzes.
 struct Luz {
     camera: Camera,
     quadro: Quadro,
+    centro: DVec3,
+    direita: DVec3,
+    cima: DVec3,
+    frente: DVec3,
+    /// Pontos por mm.
+    escala: f64,
+    /// Meia largura e meia altura.
+    meio: [f64; 2],
 }
 
 impl Luz {
@@ -96,34 +105,54 @@ impl Luz {
         let mut camera = Camera::nova("luz", -para_a_luz, centro)?;
         (camera.largura, camera.altura) = (lado, lado);
         camera.mm_por_ponto = 2.0 * raio / lado as f64;
-        let quadro = rasterizar(cena, &camera, corte);
-        Ok(Self { camera, quadro })
+        Ok(Self {
+            quadro: rasterizar(cena, &camera, corte),
+            centro: camera.centro.into(),
+            direita: camera.direita.into(),
+            cima: camera.cima.into(),
+            frente: camera.frente.into(),
+            escala: 1.0 / camera.mm_por_ponto,
+            meio: [lado as f64 / 2.0; 2],
+            camera,
+        })
     }
 
-    /// De 0 (na sombra) a 1 (iluminado).
-    fn chega(&self, p: DVec3, normal: DVec3) -> f32 {
-        let t = self.camera.mm_por_ponto;
-        let Some(q) = self.camera.projetar(p + normal * (1.5 * t)) else {
-            return 1.0;
+    /// Um pouco acima da superfície, para ela não fazer sombra nela mesma.
+    fn acima(&self, p: DVec3, normal: DVec3) -> DVec3 {
+        p + normal * (1.5 * self.camera.mm_por_ponto)
+    }
+
+    /// De 0 (na sombra) a 1 (iluminado), num ponto já [`Luz::acima`]. A conta é a de
+    /// [`Camera::projetar`].
+    fn chega(&self, p: DVec3) -> f32 {
+        let v = p - self.centro;
+        let z = v.dot(self.frente) - self.camera.mm_por_ponto * 0.5;
+        let x = v.dot(self.direita) * self.escala + self.meio[0] - 0.5;
+        let y = self.meio[1] - v.dot(self.cima) * self.escala - 0.5;
+        let (l, a) = (self.quadro.largura, self.quadro.altura);
+        let livre = |i: usize| f64::from(u8::from(z <= f64::from(self.quadro.fundo[i])));
+        // Quase sempre os quatro vizinhos estão dentro, e cortar a fração já é o `floor`, que
+        // sem isso é uma chamada de função.
+        let dentro = x >= 0.0 && y >= 0.0 && x < (l - 1) as f64 && y < (a - 1) as f64;
+        let (tx, ty, [p, q, r, s]) = if dentro {
+            let (x0, y0) = (x as u32, y as u32);
+            let i = y0 as usize * l + x0 as usize;
+            let quatro = [livre(i), livre(i + 1), livre(i + l), livre(i + l + 1)];
+            (x - f64::from(x0), y - f64::from(y0), quatro)
+        } else {
+            let (x0, y0) = (x.floor(), y.floor());
+            let em = |dx: f64, dy: f64| {
+                let (x, y) = (x0 + dx, y0 + dy);
+                if x < 0.0 || y < 0.0 || x >= l as f64 || y >= a as f64 {
+                    return 1.0;
+                }
+                livre(y as usize * l + x as usize)
+            };
+            let quatro = [em(0.0, 0.0), em(1.0, 0.0), em(0.0, 1.0), em(1.0, 1.0)];
+            (x - x0, y - y0, quatro)
         };
-        let (x, y) = (q.x - 0.5, q.y - 0.5);
-        let (x0, y0) = (x.floor(), y.floor());
-        let livre = |dx: f64, dy: f64| {
-            let (x, y) = (x0 + dx, y0 + dy);
-            let (l, a) = (self.quadro.largura as f64, self.quadro.altura as f64);
-            if x < 0.0 || y < 0.0 || x >= l || y >= a {
-                return 1.0;
-            }
-            let i = y as usize * self.quadro.largura + x as usize;
-            if q.z - t * 0.5 <= f64::from(self.quadro.fundo[i]) {
-                1.0
-            } else {
-                0.0
-            }
-        };
-        let (tx, ty) = (x - x0, y - y0);
-        let cima = livre(0.0, 0.0) * (1.0 - tx) + livre(1.0, 0.0) * tx;
-        let baixo = livre(0.0, 1.0) * (1.0 - tx) + livre(1.0, 1.0) * tx;
+        let cima = p * (1.0 - tx) + q * tx;
+        let baixo = r * (1.0 - tx) + s * tx;
         (cima * (1.0 - ty) + baixo * ty) as f32
     }
 }
@@ -308,17 +337,19 @@ impl<'a> Desenhista<'a> {
             Pintura::Faces(cores) => Vec3::from(cores[o][f].map(|c| f32::from(c) / 255.0)),
         };
         let mut claro = (0.0, 0.0);
+        // As luzes do céu têm todas o mesmo tamanho: o ponto acima da superfície é um só.
+        let acima = self.ceu[0].acima(p, n);
         for l in &self.ceu {
-            let peso = -(n.dot(DVec3::from(l.camera.frente))) as f32;
+            let peso = -(n.dot(l.frente)) as f32;
             if peso > 0.0 {
-                claro.0 += peso * l.chega(p, n);
+                claro.0 += peso * l.chega(acima);
                 claro.1 += peso;
             }
         }
         let aberto = claro.0 / claro.1.max(1e-6);
-        let direta = n.dot(-DVec3::from(luz.camera.frente)).max(0.0) as f32;
+        let direta = n.dot(-luz.frente).max(0.0) as f32;
         let direta = if direta > 0.0 && !pedido.sem_sombra {
-            direta * luz.chega(p, n)
+            direta * luz.chega(luz.acima(p, n))
         } else {
             direta
         };

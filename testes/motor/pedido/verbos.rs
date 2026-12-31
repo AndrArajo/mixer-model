@@ -135,7 +135,7 @@ fn sim_nao_e_unidade_no_manual() {
         nome: "x".into(),
         descricao: String::new(),
         serve_para: vec![],
-        parametros: e,
+        parametros: e.into(),
         exemplo: "x".into(),
     };
     let certo = |t: &str| v.conferir(&json!({"oco": t}));

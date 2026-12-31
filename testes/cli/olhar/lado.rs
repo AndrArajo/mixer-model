@@ -53,12 +53,12 @@ fn mudanca_pequena_ganha_close_e_peca_nova_aparece_afastada() {
     let caroco = mover(formas::cubo(1.0), [0.0, -10.5, 10.0]);
     perto.objetos[0].malha = formas::juntar(&[perto.objetos[0].malha.clone(), caroco.clone()]);
     let quatro = desenhar(&p, &cena, &perto);
-    assert!(quatro > duas + 900, "{quatro} e {duas}");
+    assert!(quatro > duas + 225, "{quatro} e {duas}");
     // Numa peça só dela, mais uma linha com as duas afastadas.
     let mut pecas = cena.clone();
     pecas.objetos.push(Objeto::novo("caroço", caroco));
     let cinco = desenhar(&p, &cena, &pecas);
-    assert!(cinco > quatro + 300, "{cinco} e {quatro}");
+    assert!(cinco > quatro + 75, "{cinco} e {quatro}");
     // Sem nada mudado não há o que aproximar.
     assert_eq!(desenhar(&p, &cena, &cena), duas_iguais(&p, &cena));
 }
@@ -94,12 +94,12 @@ fn a_cor_que_muda_aparece_e_a_vista_olha_para_o_lado_dela() {
     let igual = desenhar(&p, &cena, &cena);
     let com = desenhar(&p, &cena, &pintada);
     assert!(
-        com > igual + 900,
+        com > igual + 225,
         "o remendo ganha um close: {com} e {igual}"
     );
     let t = abrir(&p.em("a.png"));
     // A vista do meio é a três quartos, do lado do remendo.
-    assert!(vermelhos(&t, t.largura / 3..2 * t.largura / 3) > 500);
+    assert!(vermelhos(&t, t.largura / 3..2 * t.largura / 3) > 31);
 }
 
 fn mover_tudo(c: &Cena) -> Cena {

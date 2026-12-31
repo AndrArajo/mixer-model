@@ -82,12 +82,19 @@ impl Campo {
         let sinais = Sinais::novos(m, f.passo, &lista);
         let blocos = lista.par_iter().map(|&c| {
             let linhas = sinais.no_bloco(c);
+            // De um canto para o vizinho a distância muda no máximo um passo: a busca já começa
+            // curta, e acha o mesmo ponto. A folga cobre o arredondamento da árvore.
+            let mut antes = f.alcance;
             let l = (0..NO_BLOCO).map(|i| {
                 let r = no_bloco(i);
                 let p = (c * LADO + r).as_dvec3() * f.passo;
-                let d = a
-                    .mais_perto(p, f.alcance)
-                    .map_or(f.alcance, |x| x.distancia);
+                let ate = if r.x == 0 {
+                    f.alcance
+                } else {
+                    f.alcance.min(antes + f.passo * 1.01)
+                };
+                let d = a.mais_perto(p, ate).map_or(f.alcance, |x| x.distancia);
+                antes = d;
                 // Em cima da parede de uma casca por dentro de outra também é dentro.
                 (if dentro(&linhas, r, p) {
                     -d.max(f.passo * 1e-6)

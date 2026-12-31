@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).parents[2] / "fatiador"))
 import fatiar
@@ -62,6 +63,32 @@ class Fatiar(unittest.TestCase):
         self.assertEqual((codigo, "não abriu" in tela, "não fatiou" in tela), (1, True, True))
         with self.assertRaises(SystemExit):
             rodar(self.pasta / "nada.txt")
+
+    def test_guarda_so_o_que_passou_e_so_enquanto_nada_muda(self):
+        peca, lembra = self.pasta / "bom.stl", self.pasta / "lembra"
+        cubo = caixa(0, 0, 0, 20, 20, 5)
+        stl(peca, cubo)
+
+        def vez(*mais):
+            codigo, tela = rodar(peca, "--guardar", lembra, *mais)
+            return codigo, "guardado:" in tela
+
+        self.assertEqual([vez(), vez()], [(0, False), (0, True)])
+        # Outra opção, outro fatiador e outra forma: fatia de novo.
+        self.assertEqual(vez("--camada", "0.2"), (0, False))
+        with mock.patch.object(fatiar, "versao", lambda: "outro"):
+            self.assertEqual(vez(), (0, False))
+        stl(peca, caixa(0, 0, 0, 20, 20, 6))
+        self.assertEqual(vez(), (0, False))
+        # Meia resposta não vale.
+        for f in lembra.iterdir():
+            f.write_text("[")
+        self.assertEqual(vez(), (0, False))
+        # O que reprova é refeito toda vez.
+        quantos = len(list(lembra.iterdir()))
+        stl(peca, cubo[:-1])
+        self.assertEqual([vez(), vez()], [(1, False), (1, False)])
+        self.assertEqual(len(list(lembra.iterdir())), quantos)
 
     def test_brim_por_dentro_tapa_o_furo(self):
         # Uma moldura de 20 mm com uma janela de 6 mm, e a prévia dela, a 0,5 mm por ponto.

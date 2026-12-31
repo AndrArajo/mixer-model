@@ -184,6 +184,39 @@ fn caixa(
     Some((lado(0, 0, largura)?, lado(1, y0, y1)?))
 }
 
+/// Do trecho `[x0, x1]` da linha, o que pode estar no triângulo, com um ponto de sobra em cada
+/// ponta: quem decide é a conta de [`pintar`], ponto a ponto. `uv` são as duas primeiras partes
+/// do triângulo, ainda sem dividir pela área, que variam reto com o X.
+fn na_linha([x0, x1]: [usize; 2], area: f64, uv: impl Fn(f64) -> [f64; 2]) -> [usize; 2] {
+    // Num trecho curto não compensa, e num triângulo quase sem área a conta não é firme.
+    if x1 - x0 < 8 || area.abs() < 1.0 {
+        return [x0, x1];
+    }
+    let (p0, p1) = (x0 as f64 + 0.5, x1 as f64 + 0.5);
+    let partes = |p: f64| {
+        let [u, v] = uv(p).map(|n| n / area);
+        [u, v, 1.0 - u - v]
+    };
+    let (a, b) = (partes(p0), partes(p1));
+    let (mut de, mut ate) = (p0, p1);
+    for (a, b) in a.into_iter().zip(b) {
+        // Onde esta parte passa pelo zero. Só vale quando ela muda de sinal de verdade.
+        let zero = p0 + (p1 - p0) * (a / (a - b));
+        if a < -1e-6 && b < -1e-6 {
+            return [1, 0];
+        } else if a < -1e-6 && b > 1e-6 {
+            de = de.max(zero);
+        } else if a > 1e-6 && b < -1e-6 {
+            ate = ate.min(zero);
+        }
+    }
+    if ate + 2.0 < de {
+        return [1, 0];
+    }
+    let de = (de - 1.5).max(x0 as f64) as usize;
+    [de, ((ate + 1.5) as usize).min(x1)]
+}
+
 /// Chama `ponto(x, y, profundidade, de_frente)` em cada ponto coberto.
 fn pintar(
     p: [[f32; 3]; 3],
@@ -209,12 +242,22 @@ fn pintar(
     let w = [ida(a[2]), ida(b[2]), ida(c[2])];
     // Y cresce para baixo na tela: quem está de frente gira ao contrário.
     let de_frente = area < 0.0;
+    // `u` é `gira(b, c, ..) / area` e `v`, `gira(c, a, ..) / area`. A primeira parcela de cada um
+    // vale para a linha toda.
+    let (bc, ca) = ([c[0] - b[0], c[1] - b[1]], [a[0] - c[0], a[1] - c[1]]);
     for y in y0..=y1 {
         let py = y as f64 + 0.5;
+        let (na_linha_u, na_linha_v) = (bc[0] * (py - b[1]), ca[0] * (py - c[1]));
+        let [x0, x1] = na_linha([x0, x1], area, |px| {
+            [
+                na_linha_u - bc[1] * (px - b[0]),
+                na_linha_v - ca[1] * (px - c[0]),
+            ]
+        });
         for x in x0..=x1 {
             let px = x as f64 + 0.5;
-            let u = gira(b, c, px, py) / area;
-            let v = gira(c, a, px, py) / area;
+            let u = (na_linha_u - bc[1] * (px - b[0])) / area;
+            let v = (na_linha_v - ca[1] * (px - c[0])) / area;
             let t = 1.0 - u - v;
             if u >= 0.0 && v >= 0.0 && t >= 0.0 {
                 let z = volta(w[0] * u + w[1] * v + w[2] * t);

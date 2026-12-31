@@ -31,6 +31,7 @@ Tamanho de cada etapa: P (pequena), M (média), G (grande). É comparação entr
 | 10B | Repositório privado: o André muda no GitHub, e o que baixa de lá passa a usar chave | P | – |
 | 11 | Textura | G | 86% |
 | 12 | Rosto, cabeça, corpo e cabelo, como plug-in | G | 100% |
+| 12B | Testes mais rápidos: o que faltou da 8C | P | – |
 | 13 | Porta para a tela, scripts e Claude; a tela é outro projeto | M | – |
 | 14 | Usar no trabalho real: o `imaginu-3d` baixa o motor pronto do GitHub | M | – |
 | 15 | Segunda leva da base do Blender | G | – |
@@ -579,21 +580,42 @@ Ponto de partida, na medida de 22 min e 33 s:
 | Todo o resto | menos de 25 s |
 
 **Medir**
-- [ ] 8C.1 Refazer a tabela com a máquina parada: compilar e rodar separados, memória de pico, os vinte testes mais lentos e quanto cada arquivo novo somou desde a etapa 7. Fazer uma vez com o cache quente e uma com ele frio.
-- [ ] 8C.2 Dizer, de cada teste com mais de 10 s, o que ele prova que nenhum outro prova. Repetido vira candidato a juntar; único fica.
+- [x] 8C.1 Refazer a tabela com a máquina parada: compilar e rodar separados, memória de pico, os vinte testes mais lentos e quanto cada arquivo novo somou desde a etapa 7. Fazer uma vez com o cache quente e uma com ele frio.
+- [x] 8C.2 Dizer, de cada teste com mais de 10 s, o que ele prova que nenhum outro prova. Repetido vira candidato a juntar; único fica.
+
+Medido em 30/12/2026, em segundos. "Quente" é com o cache já feito; "frio", com pasta de cache nova. As partes do fim da 8B foram medidas pela sessão daquela etapa.
+
+| Parte | Fim da 8B, quente | Antes, frio | Depois, quente |
+|---|---|---|---|
+| Unitários com cobertura | 805 | 1691 (872 compilando) | 425 a 498 |
+| Compilar as provas reais | sem medida | 807 | 0 a 39 (eram 416 com o motor mudado) |
+| Áreas reais | 49 | 76 | 83 a 89 |
+| Medidas, casos e fio | 260 | 428 | 449 a 623 |
+| Edição real | 149 | 197 | 222 a 268 |
+| Sólidos reais | 318 | 408 | 492 a 649 |
+| Entregas para o fatiador | 102 | 441 | 119 a 130 |
+| Fatiar os reais | 188 | sem medida | 2 a 3 (230 na primeira vez) |
+| Tudo | 46 min | sem medida | 36 min 41 s e 37 min 56 s |
+| Memória de pico dos programas | sem medida | 3,4 GB | 2,5 GB |
+
+A soma dos unitários, teste a teste, caiu de 2137 para 982 s, e a cobertura segue em 96,85%. Os testes novos desde a etapa 7 somavam 968 s, os maiores em `pedido::completar` (186), `ordens` (126) e `de_pecas` (84). As provas reais não ficaram mais rápidas nesta tabela: no fim da medição a máquina estava uns 40% mais lenta, e o mesmo teste, no executável antigo e no novo, foi de 59 para 81 a 85 s. A lista de todos os testes está em `trabalhos/etapa8c/`.
+
+**O que impede os 15 min:** só as provas de medidas, edição e sólidos, uma de cada vez e com a máquina boa, somam 1111 s, ou 18 min e meio. Duas ao mesmo tempo levam o mesmo tempo e passam de 3 GB. Baixar disso pede recorte (8C.6) ou operação mais rápida no motor.
 
 **Unitários**
-- [ ] 8C.3 Compilar menos: não compilar tudo de novo para a cobertura quando só um arquivo mudou, e medir se separar o motor em bibliotecas menores compensa.
-- [ ] 8C.4 Unitário com mais de 2 s: forma menor, com a tolerância encolhendo junto, ou conta feita uma vez para vários. `vao::a_fresta_fecha_ou_abre` leva 78 s na cobertura.
-- [ ] 8C.5 `./dev rapido`: meta de até 30 s para um assunto, contando a compilação.
+- [x] 8C.3 Compilar menos: não compilar tudo de novo para a cobertura quando só um arquivo mudou, e medir se separar o motor em bibliotecas menores compensa. Medido: as 12 pastas do motor se usam em círculo, e separar não compensa; o ganho veio dos perfis de compilação.
+- [ ] 8C.4 Unitário com mais de 2 s: forma menor, com a tolerância encolhendo junto, ou conta feita uma vez para vários. `vao::a_fresta_fecha_ou_abre` leva 78 s na cobertura. Em parte: os com mais de 10 s caíram de 25 para 14, e ainda há 112 com mais de 2 s; este leva 53 s. O resto foi para a 12B.
+- [ ] 8C.5 `./dev rapido`: meta de até 30 s para um assunto, contando a compilação. Em parte: função de um assunto só, 25 a 38 s (eram 434); função que o motor todo usa, 52 s (eram 383). Compilar leva 13 s, e o resto é a conferência de avisos, que divide os núcleos com os testes. O resto foi para a 12B.
 
 **Gerais, com os modelos reais**
-- [ ] 8C.6 Recorte no lugar da figura inteira onde o resto dela não muda a resposta. Fica pelo menos uma prova com cada figura inteira por assunto.
-- [ ] 8C.7 Rodar só o que a mudança pode afetar, e dizer o que ficou de fora. O `./dev teste` inteiro continua existindo e continua obrigatório para fechar etapa.
-- [ ] 8C.8 Fatiador: guardar o resultado de arquivo que não mudou, pela soma dele, pelo fatiador e pela configuração.
-- [ ] 8C.9 Operação lenta é defeito do motor, não do teste: anotar cada uma, como o `cortar_plano` em contorno grande, e acertar as que também atrasam quem usa.
+- [ ] 8C.6 Recorte no lugar da figura inteira onde o resto dela não muda a resposta. Fica pelo menos uma prova com cada figura inteira por assunto. Não feito: cada prova grande que sobrou confere algo da figura inteira, e trocar pede o ok do André. O resto foi para a 12B.
+- [x] 8C.7 Rodar só o que a mudança pode afetar, e dizer o que ficou de fora. O `./dev teste` inteiro continua existindo e continua obrigatório para fechar etapa. É o `./dev teste mudou`.
+- [x] 8C.8 Fatiador: guardar o resultado de arquivo que não mudou, pela soma dele, pelo fatiador e pela configuração.
+- [x] 8C.9 Operação lenta é defeito do motor, não do teste: anotar cada uma, como o `cortar_plano` em contorno grande, e acertar as que também atrasam quem usa. `desencostar`: 21,8 para 8,5 s na eudes47 e 29,6 para 12,3 na sololeving; `fechar_sdf` na sololeving: 14,5 para 9,8. Saída idêntica nas duas, com 1 e 3 núcleos.
 
 **Pronto quando:** o `./dev teste` inteiro leva até 15 min nesta máquina, ou está escrito o que impede, com número; `./dev rapido NOME` leva até 30 s; nenhum teste ou verificação sumiu; defeitos postos de propósito, um por assunto, continuam sendo pegos; a cobertura não caiu; e a memória de pico não passa de 3 GB.
+
+**Fechada em parte (André, 30/12/2026):** os 15 min e os 30 s em todo caso não saíram. O que falta foi para a etapa 12B, e nada mais espera por isso.
 
 ## Etapa 8D: conferência mais dinâmica, pedida pelo projeto de geometria (B)
 
@@ -805,6 +827,18 @@ São as operações próprias do IMAGINU. Usam tudo o que veio antes, mas moram 
 - [ ] 12.8 Cabelo: comando `cabelo`, `cabelo_pontas`, `cabelo_realcar`, `cabelo_varrer`, `cabelo_colorir`.
 
 **Pronto quando:** sem o plug-in, o motor passa em todos os testes; com ele, os casos reais passam e você aprova rosto, pescoço e cabelo lado a lado com a versão atual.
+
+## Etapa 12B: testes mais rápidos, o que faltou da 8C (P)
+
+A 8C baixou o `./dev teste` de 46 para 38 min e o `./dev rapido` de uns 7 min para 25 a 52 s. O André decidiu deixar o resto para cá (30/12/2026).
+
+- [ ] 12B.1 Provas reais: no fim da etapa 8, com duas por vez, medidas, edição e sólidos somaram 727 s; na 8C, uma por vez para caber em 3 GB, somaram 1111 s com a máquina boa e 1163 a 1540 s no fim do dia. Medir os dois jeitos no mesmo momento, com o pico de memória, e voltar a duas onde couber.
+- [ ] 12B.2 Unitários com mais de 2 s (resto da 8C.4) e `./dev rapido` até 30 s em todo caso (resto da 8C.5).
+- [ ] 12B.3 Recorte no lugar da figura inteira (8C.6), com o ok do André em cada prova trocada, e os três pares de testes parecidos da lista `trabalhos/etapa8c/testes_lentos.md`.
+- [ ] 12B.4 Teste que falta: duas faces de número seguido que se cruzam (`motor/src/medir/defeitos.rs`, `g > f`). Hoje nenhum acusa se o motor deixar de ver.
+- [ ] 12B.5 `./dev teste mudou` com mudança pesada, no motor e no comando; e o `./dev teste` com o cache frio.
+
+**Pronto quando:** cada item tem o número de antes e depois, nenhum teste sumiu ou afrouxou, e o que não der para baixar está escrito com o motivo.
 
 ## Etapa 13: porta para a tela, scripts e Claude (M)
 

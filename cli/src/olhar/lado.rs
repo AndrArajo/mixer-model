@@ -14,7 +14,7 @@ use motor::{
 use std::{collections::BTreeSet, path::Path};
 
 const VISTAS: usize = 3;
-const LADO: usize = 500;
+const LADO: usize = super::lado_padrao(500);
 /// Mudança menor do que esta parte da figura quase não se vê nela inteira.
 const PEQUENA: f64 = 0.25;
 /// Mudança mais longe do meio do que esta parte da figura é de um lado só.

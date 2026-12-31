@@ -5,11 +5,16 @@ Só para teste: o motor não precisa do fatiador. Uso, pelo ./dev:
 
 Reprova quando o fatiador avisa qualquer coisa, quando a malha chega aberta nele ou quando
 não sai G-code. Com --primeira, compara a primeira camada com a prévia do `mixer primeira`.
+Com --guardar PASTA, o que passou sem aviso não é fatiado de novo enquanto o arquivo, o
+fatiador, as opções e este programa forem os mesmos. O que reprovou nunca fica guardado.
 """
 
 import argparse
+import functools
+import hashlib
 import json
 import math
+import os
 import re
 import subprocess
 import sys
@@ -53,6 +58,38 @@ def reclamacoes(texto):
     """Tudo o que não é a contagem de passos nem o aviso de que terminou."""
     fora = re.compile(r"^\s*(\d+ => .*|Slicing result exported to .*|)$")
     return [l.strip() for l in texto.splitlines() if not fora.match(l)]
+
+
+@functools.cache
+def versao():
+    """O nome e o número do fatiador, que ele diz na primeira linha da ajuda."""
+    return rodar(["--help"])[1].splitlines()[0]
+
+
+def soma(arquivo, camada, mais):
+    """Um número que muda quando muda qualquer coisa de que o resultado depende."""
+    opcoes = [OPCOES | {"layer-height": str(camada)} | (mais or {}), LIGADAS, versao(),
+              Path(arquivo).suffix.lower(), Path(__file__).read_text(encoding="utf-8")]
+    h = hashlib.sha256(json.dumps(opcoes, sort_keys=True).encode())
+    with open(arquivo, "rb") as f:
+        while b := f.read(1 << 20):
+            h.update(b)
+    return h.hexdigest()
+
+
+def fatiar_ou_lembrar(pasta, arquivo, saida, camada, mais):
+    """O mesmo de `fatiar`, e se a resposta já estava guardada na `pasta`."""
+    guardado = Path(pasta) / f"{soma(arquivo, camada, mais)}.json"
+    try:
+        return [], json.loads(guardado.read_text()), True
+    except (OSError, ValueError):   # nunca foi feito, ou o arquivo se estragou
+        avisos, pecas = fatiar(arquivo, saida, camada, mais)
+    if not avisos:
+        guardado.parent.mkdir(parents=True, exist_ok=True)
+        novo = guardado.with_suffix(f".{os.getpid()}")
+        novo.write_text(json.dumps(pecas))
+        novo.replace(guardado)   # quem parar no meio não deixa meia resposta
+    return avisos, pecas, False
 
 
 def fatiar(arquivo, saida, camada=0.16, mais=None):
@@ -143,6 +180,7 @@ def main(args):
     p.add_argument("--camada", type=float, default=0.16)
     p.add_argument("--primeira", help="a prévia gravada por `mixer primeira --json`")
     p.add_argument("--brim", default="outer_only")
+    p.add_argument("--guardar", metavar="PASTA", help="lembra aqui o que passou sem aviso")
     o = p.parse_args(args)
     arquivos = []
     for a in map(Path, o.alvos):
@@ -154,20 +192,25 @@ def main(args):
     with tempfile.TemporaryDirectory() as pasta:
         def um(par):
             saida = Path(pasta) / f"{par[0]}.gcode"
-            avisos, pecas = fatiar(par[1], saida, o.camada, {"brim-type": o.brim})
-            medido = None
+            mais, medido, lembrado = {"brim-type": o.brim}, None, False
+            # A primeira camada se mede no G-code: aí é preciso fatiar mesmo.
+            if o.guardar and not o.primeira:
+                avisos, pecas, lembrado = fatiar_ou_lembrar(o.guardar, par[1], saida, o.camada, mais)
+            else:
+                avisos, pecas = fatiar(par[1], saida, o.camada, mais)
             if o.primeira and saida.is_file():
                 previa = na_mesa(json.loads(Path(o.primeira).read_text()))
                 with open(saida, encoding="utf-8") as g:
                     medido = aberto(previa, linhas(g)), previa["aberto_pct"]
             saida.unlink(missing_ok=True)
-            return avisos, pecas, medido
+            return avisos, pecas, medido, lembrado
 
         # Dois de cada vez: abrir o arquivo usa um núcleo só, e fatiar usa todos.
         with ThreadPoolExecutor(2) as dois:
-            for a, (avisos, pecas, medido) in zip(arquivos, dois.map(um, enumerate(arquivos))):
+            for a, (avisos, pecas, medido, lembrado) in zip(arquivos, dois.map(um, enumerate(arquivos))):
                 n = sum(int(m["number_of_facets"]) for m in pecas)
                 fim = "; ".join(avisos) if avisos else "abriu e fatiou sem aviso"
+                fim += " (guardado: o arquivo e o fatiador são os mesmos)" if lembrado else ""
                 print(f"{a.name}: {len(pecas)} peça(s), {n} triângulos: {fim}", flush=True)
                 ruins += bool(avisos)
                 if medido:

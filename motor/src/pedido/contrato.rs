@@ -20,6 +20,7 @@ use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
+    sync::{Arc, LazyLock},
 };
 
 /// A saída de quem pediu um plug-in que não está aqui.
@@ -253,16 +254,18 @@ pub(crate) fn mais_perto_de(parado: f64, v: f64) -> Vec<f64> {
 type Montar = fn(&Value, &Uso) -> Result<Box<dyn Pronta>, String>;
 
 /// Quem faz: o próprio motor ou um programa de fora.
+#[derive(Clone)]
 enum Quem {
     Casa(Montar),
     Fora(Box<Plugin>),
 }
 
 /// Tudo o que um plano pode usar, da casa e de fora, na ordem em que foi registrado.
+#[derive(Clone)]
 pub struct Registro {
-    operacoes: Vec<(Contrato, Quem)>,
+    operacoes: Vec<(Arc<Contrato>, Quem)>,
     /// Os pedidos simples do motor.
-    pedidos: Vec<(Verbo, Preparar)>,
+    pedidos: Arc<Vec<(Verbo, Preparar)>>,
     /// O que os plug-ins oferecem e não é operação.
     ofertas: Vec<Plugin>,
     /// Plug-in que está na pasta mas não dá para usar, e por quê.
@@ -339,16 +342,22 @@ impl Chamada<'_> {
     }
 }
 
+/// O que o motor tem de fábrica. Os esquemas não mudam enquanto o programa roda e custam
+/// caro de montar, então saem uma vez só.
+static DA_CASA: LazyLock<Registro> = LazyLock::new(|| {
+    let mut r = Registro {
+        operacoes: vec![],
+        pedidos: Arc::new(da_casa()),
+        ofertas: vec![],
+        defeitos: vec![],
+    };
+    crate::operacoes::registrar(&mut r);
+    r
+});
+
 impl Default for Registro {
     fn default() -> Self {
-        let mut r = Self {
-            operacoes: vec![],
-            pedidos: da_casa(),
-            ofertas: vec![],
-            defeitos: vec![],
-        };
-        crate::operacoes::registrar(&mut r);
-        r
+        DA_CASA.clone()
     }
 }
 
@@ -379,7 +388,8 @@ impl Registro {
             Ok(Box::new(o))
         };
         self.operacoes.retain(|o| o.0.nome != O::NOME);
-        self.operacoes.push((contrato, Quem::Casa(montar)));
+        self.operacoes
+            .push((Arc::new(contrato), Quem::Casa(montar)));
     }
 
     /// As operações do motor e tudo o que há nas pastas de plug-in da configuração.
@@ -419,7 +429,8 @@ impl Registro {
         bons.retain(|p| donos[&p.ficha.nome].len() == 1);
         for p in bons {
             if p.ficha.tipo == Tipo::Operacao {
-                self.operacoes.push((p.contrato(), Quem::Fora(Box::new(p))));
+                let c = Arc::new(p.contrato());
+                self.operacoes.push((c, Quem::Fora(Box::new(p))));
             } else {
                 self.ofertas.push(p);
             }
@@ -460,11 +471,19 @@ impl Registro {
             .collect()
     }
 
+    /// O pedido simples com este nome, se houver.
+    pub fn pedido(&self, nome: &str) -> Option<Verbo> {
+        let casa = self.pedidos.iter().find(|v| v.0.nome == nome);
+        casa.map(|v| v.0.clone())
+            .or_else(|| self.verbo_de_fora(nome).map(de_fora))
+    }
+
+    /// O mesmo. Sem ele, o erro diz o que fazer.
     pub fn verbo(&self, nome: &str) -> Result<Verbo, String> {
-        let l = self.verbos();
-        if let Some(v) = l.iter().find(|v| v.nome == nome) {
-            return Ok(v.clone());
+        if let Some(v) = self.pedido(nome) {
+            return Ok(v);
         }
+        let l = self.verbos();
         if let Some(e) = self.falta(nome) {
             return Err(e);
         }
@@ -540,10 +559,10 @@ impl Registro {
     }
 
     pub fn contratos(&self) -> impl Iterator<Item = &Contrato> {
-        self.operacoes.iter().map(|o| &o.0)
+        self.operacoes.iter().map(|o| &*o.0)
     }
 
-    fn achar(&self, nome: &str) -> Result<&(Contrato, Quem), String> {
+    fn achar(&self, nome: &str) -> Result<&(Arc<Contrato>, Quem), String> {
         let achada = self.operacoes.iter().find(|o| o.0.nome == nome);
         achada.ok_or_else(|| self.sem(nome))
     }
@@ -574,7 +593,7 @@ impl Registro {
     }
 
     pub fn contrato(&self, nome: &str) -> Result<&Contrato, String> {
-        self.achar(nome).map(|o| &o.0)
+        self.achar(nome).map(|o| &*o.0)
     }
 
     /// Confere os parâmetros contra o contrato, com os números de fábrica.

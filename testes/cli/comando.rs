@@ -356,3 +356,31 @@ fn todo_comando_tem_ajuda() {
     .1;
     assert!(t.contains("1.7"), "{t}");
 }
+
+/// Os testes de dentro do `mixer` desenham pequeno, para correr: ver `olhar::lado_padrao`. O
+/// tamanho de verdade, e o que uma mudança pequena mostra nele, se prova aqui.
+#[test]
+fn a_imagem_sem_tamanho_pedido_sai_no_tamanho_de_verdade() {
+    let p = Pasta::nova("comando-imagem");
+    let (a, t) = (p.em("a.mixer"), p.em("t"));
+    let mut c = Cena::de("cubo", formas::cubo(20.0));
+    let mut caroco = formas::cubo(1.0);
+    (caroco.posicoes.iter_mut()).for_each(|p| *p = [p[0] + 5.0, p[1] - 11.0, p[2] + 10.0]);
+    c.objetos.push(motor::Objeto::novo("caroço", caroco));
+    arquivos::gravar(&c, a.as_ref()).unwrap();
+    let tamanho = |a: &str| image::image_dimensions(a).unwrap();
+    let b = p.em("b.png");
+    let (certo, saida, erro) = mixer(&["render", &a, &b, "--vistas", "frente"]);
+    assert!(
+        certo && saida.contains("1 vista(s), 800 × 800"),
+        "{saida}{erro}"
+    );
+    assert_eq!(tamanho(&b), (800, 800));
+    assert!(mixer(&["novo", &a, "--nome", &t]).0);
+    // Só o caroço sobe: duas linhas de três vistas inteiras e mais duas de perto, de 500 cada.
+    let (c, so_ele) = (p.em("c.png"), "em \"caroço\": mover z=0.5");
+    let (certo, saida, erro) = mixer(&["linha", &t, so_ele, "--simular", "--imagem", &c]);
+    assert!(certo, "{saida}{erro}");
+    let (largura, altura) = tamanho(&c);
+    assert!(largura > 1500 && altura > 1900, "{largura} × {altura}");
+}

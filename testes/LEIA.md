@@ -5,7 +5,8 @@
 | Mexi num arquivo e quero saber se passa | `./dev rapido NOME` (parte do nome do teste ou da pasta) |
 | Mudei coisas em vários lugares | `./dev rapido` |
 | Quero ver que linha ficou sem teste | `./dev cobertura` |
-| Vou dizer que terminou | `./dev teste`, uma vez (uns 35 min) |
+| Quero mais que o `rapido`, sem rodar tudo | `./dev teste mudou`: só as partes que a mudança alcança, e diz quais ficaram de fora |
+| Vou dizer que terminou | `./dev teste`, uma vez (30 a 40 min); o `mudou` não vale para fechar etapa |
 
 No fim, `./dev rapido` e `./dev teste` dizem quanto levou cada parte.
 

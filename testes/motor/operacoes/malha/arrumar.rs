@@ -61,6 +61,67 @@ fn unir_e_limpar_fecham_a_malha_solta() {
     );
 }
 
+/// A busca de vizinhos pula direto para os cubinhos com pontos. Aqui ela é comparada com a conta
+/// que olha todos contra todos, com pontos dos dois lados do zero e em cima da divisa.
+#[test]
+fn unir_acha_os_mesmos_vizinhos_que_olhando_um_a_um() {
+    const MM: f32 = 1.5;
+    let mut n = 9_u32;
+    let mut sorteio = || {
+        n = n.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        // De meio em meio milímetro muitos pontos caem bem na divisa, e a distância, no limite.
+        ((n >> 16) % 49) as f32 * 0.5 - 12.0
+    };
+    let posicoes: Vec<[f32; 3]> = (0..900)
+        .map(|_| [sorteio(), sorteio(), sorteio()])
+        .collect();
+    let triangulos: Vec<[u32; 3]> = (0..300).map(|f| [3 * f, 3 * f + 1, 3 * f + 2]).collect();
+    // Cada ponto vai para o primeiro que ficou a até MM dele.
+    let longe = |a: usize, b: usize| {
+        let d = |k: usize| (posicoes[a][k] - posicoes[b][k]).powi(2);
+        d(0) + d(1) + d(2) > MM * MM
+    };
+    let mut ficam: Vec<usize> = vec![];
+    let para: Vec<usize> = (0..posicoes.len())
+        .map(|i| match ficam.iter().find(|&&k| !longe(i, k)) {
+            Some(&k) => k,
+            None => {
+                ficam.push(i);
+                i
+            }
+        })
+        .collect();
+    assert!((100..800).contains(&ficam.len()), "{}", ficam.len());
+    let cantos = |m: &[[f32; 3]], t: &[u32; 3]| {
+        let mut l = t.map(|v| m[v as usize].map(|x| (x * 2.0) as i32));
+        l.sort_unstable();
+        l
+    };
+    let mut certo: Vec<_> = triangulos
+        .iter()
+        .map(|t| t.map(|v| para[v as usize] as u32))
+        .filter(|[a, b, c]| a != b && b != c && a != c)
+        .map(|t| cantos(&posicoes, &t))
+        .collect();
+    let c = de(Malha {
+        posicoes: posicoes.clone(),
+        triangulos,
+        ..Malha::default()
+    });
+    let m = &fazer(&c, "unir_por_distancia", &json!({"mm": MM}))
+        .unwrap()
+        .objetos[0]
+        .malha;
+    let mut feito: Vec<_> = m
+        .triangulos
+        .iter()
+        .map(|t| cantos(&m.posicoes, t))
+        .collect();
+    certo.sort_unstable();
+    feito.sort_unstable();
+    assert_eq!(feito, certo);
+}
+
 /// Numa área, a face repetida e a do avesso que estão longe ficam como eram.
 #[test]
 fn limpar_uma_area_nao_mexe_no_resto() {

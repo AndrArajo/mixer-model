@@ -17,7 +17,7 @@ use glam::DVec3;
 use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::Arc};
 
 /// O campo que escolhe outro jeito de fazer o pedido.
 pub const COM: &str = "com";
@@ -29,7 +29,7 @@ pub struct Verbo {
     pub descricao: String,
     pub serve_para: Vec<String>,
     /// Esquema JSON dos campos, com a unidade e os limites de cada um.
-    pub parametros: Value,
+    pub parametros: Arc<Value>,
     /// O jeito de escrever, depois do nome do trabalho.
     pub exemplo: String,
 }
@@ -204,7 +204,7 @@ pub(super) fn verbo<S: Simples>() -> (Verbo, Preparar) {
         nome: S::NOME.into(),
         descricao: S::DESCRICAO.into(),
         serve_para: S::SERVE_PARA.iter().map(|t| (*t).into()).collect(),
-        parametros,
+        parametros: Arc::new(parametros),
         exemplo: S::EXEMPLO.into(),
     };
     let preparar: Preparar = |v| {
@@ -239,7 +239,7 @@ pub(super) fn de_fora(p: &Plugin) -> Verbo {
         nome: p.composto(),
         descricao: f.descricao.clone(),
         serve_para: f.serve_para.clone(),
-        parametros: e,
+        parametros: Arc::new(e),
         exemplo: format!("{} \"ÁREA\"", p.composto()),
     }
 }

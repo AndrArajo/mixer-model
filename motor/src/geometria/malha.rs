@@ -45,7 +45,13 @@ impl Malha {
     /// # Panics
     /// Se `t` ou algum índice do triângulo não existir.
     pub fn cantos(&self, t: usize) -> [[f64; 3]; 3] {
-        self.triangulos[t].map(|v| self.posicoes[v as usize].map(f64::from))
+        // É a conta mais chamada do motor: escrita assim, ela não vira chamada de função.
+        let [a, b, c] = self.triangulos[t];
+        let p = |v: u32| {
+            let [x, y, z] = self.posicoes[v as usize];
+            [f64::from(x), f64::from(y), f64::from(z)]
+        };
+        [p(a), p(b), p(c)]
     }
 
     /// Diz o primeiro defeito que impede a malha de ser usada, se houver.

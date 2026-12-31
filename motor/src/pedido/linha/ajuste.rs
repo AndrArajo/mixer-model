@@ -73,21 +73,22 @@ impl Passo {
         nomes: &Nomes,
         contas: &mut Vec<String>,
     ) -> Result<(), String> {
+        let verbo;
         let esquema = if self.operacao {
             // Quem erra o nome pode ter errado o de um pedido ou o de uma operação.
             let c = registro.contrato(&self.nome);
-            c.map_err(|e| match registro.verbo(&self.nome) {
+            &c.map_err(|e| match registro.verbo(&self.nome) {
                 Err(p) if p.contains("Quis dizer") => p,
                 _ => e,
             })?
             .parametros
-            .clone()
         } else {
-            registro.verbo(&self.nome)?.parametros
+            verbo = registro.verbo(&self.nome)?;
+            &*verbo.parametros
         };
         for (k, v) in &mut self.campos {
             let e = &esquema["properties"][k];
-            let aceita = |tipo: &str| aceita(&esquema, e, tipo);
+            let aceita = |tipo: &str| aceita(esquema, e, tipo);
             let numero = aceita("number") || aceita("integer");
             let erro = |m: String| format!("{}: {m}", self.nome);
             match v {

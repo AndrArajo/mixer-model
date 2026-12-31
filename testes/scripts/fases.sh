@@ -9,6 +9,14 @@ fase() {
   echo "$(($(date +%s) - fase_inicio)) $fase_nome" >>"$TEMPOS/fases"
 }
 
+# Se esta parte foi pedida. Sem PARTES, todas foram. Os nomes estão em partes.sh.
+quer() {
+  [ -n "${PARTES:-}" ] || return 0
+  case " $PARTES " in *" $1 "*) return 0 ;; esac
+  echo "$1" >>"$TEMPOS/fora"
+  return 1
+}
+
 resumo() {
   echo "== tempo de cada parte"
   awk '{s = $1; $1 = ""; printf "%5d s %s\n", s, $0}' "$TEMPOS/fases"

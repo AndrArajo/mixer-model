@@ -3,15 +3,50 @@
 use crate::defeitos::Grupos;
 use glam::{DVec3, I64Vec3};
 use serde::{Deserialize, Serialize};
+use std::{
+    collections::HashMap,
+    hash::{BuildHasherDefault, Hasher},
+};
 
 pub(crate) struct Grade<'a> {
     pontos: &'a [DVec3],
     lado: f64,
     /// (cubinho, ponto), em ordem.
     itens: Vec<(I64Vec3Ord, u32)>,
+    /// Onde começa e termina, em `itens`, cada coluna de cubinhos com o mesmo X e Y.
+    colunas: HashMap<[i64; 2], [u32; 2], BuildHasherDefault<Mistura>>,
 }
 
 type I64Vec3Ord = [i64; 3];
+
+/// Mistura o X e o Y de uma coluna. Só serve para achar: a ordem do mapa nunca é usada.
+#[derive(Default)]
+struct Mistura(u64);
+
+impl Hasher for Mistura {
+    fn finish(&self) -> u64 {
+        self.0 ^ self.0 >> 32
+    }
+
+    fn write(&mut self, b: &[u8]) {
+        for b in b.chunks(8) {
+            let mut n = [0; 8];
+            n[..b.len()].copy_from_slice(b);
+            self.write_u64(u64::from_le_bytes(n));
+        }
+    }
+
+    fn write_u64(&mut self, n: u64) {
+        self.0 = (self.0.rotate_left(29) ^ n).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    }
+
+    fn write_i64(&mut self, n: i64) {
+        self.write_u64(n.cast_unsigned());
+    }
+
+    // O tamanho é sempre o mesmo.
+    fn write_usize(&mut self, _: usize) {}
+}
 
 fn cubinho(p: DVec3, lado: f64) -> I64Vec3 {
     (p / lado).floor().as_i64vec3()
@@ -25,26 +60,39 @@ impl<'a> Grade<'a> {
             .map(|(i, &p)| (cubinho(p, lado).to_array(), i as u32))
             .collect();
         itens.sort_unstable();
+        let mut colunas = HashMap::default();
+        let mut de = 0;
+        for l in itens.chunk_by(|a, b| a.0[..2] == b.0[..2]) {
+            let [x, y, _] = l[0].0;
+            let ate = de + l.len() as u32;
+            colunas.insert([x, y], [de, ate]);
+            de = ate;
+        }
         Self {
             pontos,
             lado,
             itens,
+            colunas,
         }
     }
 
-    fn no_cubinho(&self, c: I64Vec3) -> &[(I64Vec3Ord, u32)] {
-        let c = c.to_array();
-        let i = self.itens.partition_point(|x| x.0 < c);
-        let n = self.itens[i..].partition_point(|x| x.0 == c);
-        &self.itens[i..i + n]
+    /// O que há numa coluna de `z - 1` a `z + 1`: na lista, um cubinho vem logo depois do outro.
+    fn na_coluna(&self, c: [i64; 2], z: i64) -> &[(I64Vec3Ord, u32)] {
+        let Some([de, ate]) = self.colunas.get(&c) else {
+            return &[];
+        };
+        let l = &self.itens[*de as usize..*ate as usize];
+        let i = l.partition_point(|x| x.0[2] < z - 1);
+        let n = l[i..].partition_point(|x| x.0[2] <= z + 1);
+        &l[i..i + n]
     }
 
-    /// Pontos até `raio` de `p`. `raio` não pode passar do lado do cubinho.
+    /// Pontos até `raio` de `p`, em ordem de cubinho. `raio` não pode passar do lado dele.
     pub fn perto(&self, p: DVec3, raio: f64) -> impl Iterator<Item = u32> + '_ {
         debug_assert!(raio <= self.lado);
-        let c = cubinho(p, self.lado);
-        em_volta().flat_map(move |d| {
-            self.no_cubinho(c + d)
+        let [x, y, z] = cubinho(p, self.lado).to_array();
+        (0..9).flat_map(move |i| {
+            self.na_coluna([x + i / 3 - 1, y + i % 3 - 1], z)
                 .iter()
                 .map(|x| x.1)
                 .filter(move |&i| self.pontos[i as usize].distance_squared(p) <= raio * raio)

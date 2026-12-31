@@ -832,3 +832,32 @@ fn secao_e_degrau_sem_o_que_medir() {
     // Longe da superfície não há perfil para medir.
     assert!(degrau(&Arvore::nova(&m), &[(DVec3::splat(90.0), DVec3::X)]).is_err());
 }
+
+/// A árvore de uma malha grande fica guardada para a próxima pergunta. Mudou um vértice que
+/// seja, é outra árvore; e a malha de antes continua respondendo como antes.
+#[test]
+fn a_arvore_guardada_nao_serve_para_outra_malha() {
+    let m = motor::formas::esfera([0.0; 3], 10.0, 5);
+    assert!(m.triangulos.len() >= 20_000, "{}", m.triangulos.len());
+    let alto = |m: &motor::Malha| {
+        let a = Arvore::nova(m);
+        a.raio(DVec3::new(0.01, 0.02, 50.0), DVec3::NEG_Z, 100.0)
+            .map(|b| b.distancia)
+    };
+    let era = alto(&m).unwrap();
+    assert!((era - 40.0).abs() < 0.05, "{era}");
+    assert_eq!(alto(&m.clone()), Some(era));
+    // A mesma esfera 30 mm para o lado: quem usasse a árvore de antes procuraria no lugar vazio.
+    let mut n = m.clone();
+    n.posicoes.iter_mut().for_each(|p| p[0] += 30.0);
+    assert_eq!(alto(&n), None);
+    let perto = Arvore::nova(&n).mais_perto(DVec3::new(30.0, 0.0, 12.0), 5.0);
+    assert!((perto.unwrap().distancia - 2.0).abs() < 0.05);
+    // Os mesmos vértices, sem as faces de cima: o raio só acha o fundo, 20 mm mais longe.
+    let mut sem = m.clone();
+    let topo = |t: &[u32; 3]| t.iter().all(|&v| m.posicoes[v as usize][2] > 9.5);
+    sem.triangulos.retain(|t| !topo(t));
+    sem.triangulos.extend([[0, 1, 2]; 1000]);
+    assert!((alto(&sem).unwrap() - 60.0).abs() < 0.05);
+    assert_eq!(alto(&m), Some(era));
+}

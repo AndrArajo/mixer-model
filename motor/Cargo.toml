@@ -31,6 +31,10 @@ lib3mf.workspace = true
 [lints]
 workspace = true
 
+# Não há teste dentro de `src`: sem isto, os avisos e a cobertura compilam a biblioteca duas vezes.
+[lib]
+test = false
+
 # Os testes unitários de tudo moram na pasta `testes`, na raiz.
 [[test]]
 name = "unidade"

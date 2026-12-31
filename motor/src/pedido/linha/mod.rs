@@ -240,7 +240,7 @@ struct Casa<'a> {
 
 impl Casa<'_> {
     fn pedido(&self, nome: &str) -> Option<Verbo> {
-        self.registro.verbo(nome).ok()
+        self.registro.pedido(nome)
     }
 
     /// O `consertar` escolhe os problemas da área, mesmo sem ter campo para ela.

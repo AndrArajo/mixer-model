@@ -11,7 +11,19 @@ saida=$(mktemp)
 # contadores de dentro dos laços e separam os testes, para não brigarem por eles.
 export RUSTFLAGS="-C llvm-args=-do-counter-promotion=true"
 export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="sh $PWD/testes/scripts/um_por_processo.sh"
-cargo llvm-cov test --offline --locked --workspace \
+# O que já está compilado serve de novo: só o arquivo que mudou se compila. Limpa tudo quando
+# muda o que daria outro executável, porque um velho, esquecido lá, entraria na conta.
+base="${CARGO_TARGET_DIR:-target}/llvm-cov-target"
+receita=$({ cat Cargo.toml motor/Cargo.toml cli/Cargo.toml Cargo.lock "$0"
+  rustc -V; cargo llvm-cov --version; echo "$RUSTFLAGS"; } | sha256sum)
+cargo llvm-cov clean --profraw-only
+if [ "$receita" != "$(cat "$base/receita" 2>/dev/null)" ]; then
+  # O `clean --workspace` do llvm-cov deixa para trás os executáveis de outra receita.
+  CARGO_TARGET_DIR="$base" cargo clean -q --offline --locked --profile cobertura -p motor -p cli
+fi
+mkdir -p "$base"
+echo "$receita" >"$base/receita"
+cargo llvm-cov test --no-clean --profile cobertura --offline --locked --workspace \
   --bins --test unidade --test comando --no-fail-fast \
   --ignore-filename-regex testes/ --show-missing-lines \
   --fail-under-lines "$MINIMO" --fail-under-file-lines "$MINIMO" >"$saida" 2>&1 \

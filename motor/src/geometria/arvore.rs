@@ -7,11 +7,59 @@ use parry3d::{
     partitioning::{Bvh, BvhBuildStrategy, BvhNode},
     query::{PointQuery, Ray},
 };
+use rayon::prelude::*;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// Vale para a malha como ela estava: mudou a malha, monte de novo.
 pub struct Arvore<'a> {
     malha: &'a Malha,
-    bvh: Bvh,
+    bvh: Arc<Bvh>,
+}
+
+/// Numa figura grande a árvore leva segundos para montar, e um pedido só pergunta várias vezes
+/// à mesma malha: antes, depois e na conferência. As últimas ficam aqui, com a marca da malha.
+static ULTIMAS: Mutex<Vec<(Marca, Arc<Bvh>)>> = Mutex::new(Vec::new());
+/// Malha menor do que isto se monta tão depressa quanto se procura.
+const GRANDE: usize = 20_000;
+/// Triângulos nas árvores guardadas, somados: uns 240 MB.
+const GUARDA: usize = 3_000_000;
+
+fn ultimas() -> MutexGuard<'static, Vec<(Marca, Arc<Bvh>)>> {
+    // Quem parou no meio não deixa a lista pela metade: ela só troca de item inteiro.
+    ULTIMAS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// O que diz que duas malhas têm a mesma árvore: quantos vértices e triângulos, e 128 bits
+/// tirados de todos eles.
+#[derive(Clone, Copy, PartialEq)]
+struct Marca {
+    vertices: usize,
+    faces: usize,
+    soma: [u64; 2],
+}
+
+impl Marca {
+    fn nova(m: &Malha) -> Self {
+        let mistura = |[a, b]: [u64; 2], n: u64| {
+            [
+                (a.rotate_left(23) ^ n).wrapping_mul(0x9E37_79B9_7F4A_7C15),
+                (b.rotate_left(41) ^ n).wrapping_mul(0xD6E8_FEB8_6659_FD93),
+            ]
+        };
+        let pedaco = |l: &[[u32; 3]]| {
+            (l.iter().flatten()).fold([1, 2], |s, &n| mistura(s, u64::from(n) + 1))
+        };
+        let pontos: &[[u32; 3]] = bytemuck::cast_slice(&m.posicoes);
+        // Em pedaços de tamanho fixo, somados na ordem: dá o mesmo com qualquer número de núcleos.
+        let l = [pontos, &m.triangulos].map(|l| l.par_chunks(1 << 16).map(pedaco));
+        let [a, b] = l.map(|l| l.collect::<Vec<_>>());
+        let l = a.iter().chain(&b).flatten();
+        Self {
+            vertices: m.posicoes.len(),
+            faces: m.triangulos.len(),
+            soma: l.fold([3, 4], |s, &n| mistura(s, n)),
+        }
+    }
 }
 
 /// Onde o raio bateu.
@@ -43,6 +91,33 @@ impl<'a> Arvore<'a> {
     /// # Panics
     /// Se a malha não passar em [`Malha::verificar`].
     pub fn nova(malha: &'a Malha) -> Self {
+        if malha.triangulos.len() < GRANDE {
+            let bvh = Arc::new(Self::montar(malha));
+            return Self { malha, bvh };
+        }
+        let marca = Marca::nova(malha);
+        let mut l = ultimas();
+        if let Some(i) = l.iter().position(|x| x.0 == marca) {
+            // Usada agora: vai para o fim da fila de sair.
+            let x = l.remove(i);
+            let bvh = x.1.clone();
+            l.push(x);
+            return Self { malha, bvh };
+        }
+        drop(l);
+        let bvh = Arc::new(Self::montar(malha));
+        if marca.faces <= GUARDA {
+            let mut l = ultimas();
+            l.retain(|x| x.0 != marca);
+            l.push((marca, bvh.clone()));
+            while l.iter().map(|x| x.0.faces).sum::<usize>() > GUARDA {
+                l.remove(0);
+            }
+        }
+        Self { malha, bvh }
+    }
+
+    fn montar(malha: &Malha) -> Bvh {
         // A busca usa f32: a folga evita perder um triângulo por arredondamento.
         let maior = malha
             .posicoes
@@ -57,10 +132,7 @@ impl<'a> Arvore<'a> {
             };
             Aabb::new(lado(f32::min, -folga).into(), lado(f32::max, folga).into())
         });
-        Self {
-            malha,
-            bvh: Bvh::from_iter(BvhBuildStrategy::Binned, caixas.enumerate()),
-        }
+        Bvh::from_iter(BvhBuildStrategy::Binned, caixas.enumerate())
     }
 
     pub fn malha(&self) -> &'a Malha {
@@ -68,7 +140,8 @@ impl<'a> Arvore<'a> {
     }
 
     pub fn cantos(&self, face: u32) -> [DVec3; 3] {
-        self.malha.cantos(face as usize).map(DVec3::from)
+        let [a, b, c] = self.malha.cantos(face as usize);
+        [a.into(), b.into(), c.into()]
     }
 
     /// Normal do triângulo pela ordem dos cantos. Sem área, devolve zero.

@@ -480,6 +480,15 @@ pub(crate) mod compacta {
     use serde::{Deserialize, Deserializer, Serializer, de::Error as _, ser::Error as _};
 
     const LETRAS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    /// Quanto vale cada byte em [`LETRAS`]. 255 não é letra dali.
+    const VALOR: [u8; 256] = {
+        let (mut v, mut i) = ([255; 256], 0);
+        while i < 64 {
+            v[LETRAS[i] as usize] = i as u8;
+            i += 1;
+        }
+        v
+    };
     const TAMANHO: usize = 21;
     /// O ponto fica em milésimos de mm.
     pub const FINO: f64 = 1000.0;
@@ -537,7 +546,11 @@ pub(crate) mod compacta {
         for c in t.as_bytes().chunks(4) {
             let mut n = 0_u32;
             for l in c {
-                n = n << 6 | LETRAS.iter().position(|x| x == l)? as u32;
+                let v = VALOR[usize::from(*l)];
+                if v > 63 {
+                    return None;
+                }
+                n = n << 6 | u32::from(v);
             }
             n <<= 6 * (4 - c.len());
             b.extend(&n.to_be_bytes()[1..c.len()]);
