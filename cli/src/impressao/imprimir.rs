@@ -114,6 +114,12 @@ pub fn primeira(args: &[&str]) -> Result<String, Falha> {
     let arquivo = arquivo_de(alvo)?;
     let u = uso_de(&arquivo, o.valor("perfil"))?;
     let cena = Figura::abrir(&arquivo, o.valor("peca"))?.cena;
+    if let Some(r) = cena.objetos.iter().find(|x| x.e_real()) {
+        return Err(Falha::Erro(format!(
+            "{} é um objeto real: não se imprime",
+            r.nome
+        )));
+    }
     let (mut l, mut telas) = (Vec::new(), Vec::new());
     for ob in &cena.objetos {
         let m = motor::camada::deitar(&ob.malha, ob.mesa.as_ref());

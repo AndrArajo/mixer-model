@@ -137,6 +137,23 @@ impl Amostras {
         }
     }
 
+    /// Se a peça já estava na figura de onde as amostras saíram.
+    pub(crate) fn conhece(&self, peca: &str) -> bool {
+        self.do_comeco().any(|p| p == peca)
+    }
+
+    /// Se alguma peça daquela figura não está mais nesta, ou está com outro nome.
+    pub(crate) fn falta_alguma(&self, cena: &Cena) -> bool {
+        let tem = |n: &str| cena.objetos.iter().any(|o| o.nome == n);
+        self.do_comeco().any(|p| !tem(p))
+    }
+
+    /// As peças da figura de onde as amostras saíram.
+    fn do_comeco(&self) -> impl Iterator<Item = &str> {
+        let l = self.pecas.iter().filter(|p| !self.depois.contains(p));
+        l.map(String::as_str)
+    }
+
     pub fn quantas(&self) -> usize {
         self.lista.len()
     }
@@ -308,9 +325,8 @@ impl Amostras {
 
     /// Se alguma peça entrou ou saiu desde que a figura foi dividida.
     fn outras_pecas(&self, cena: &Cena) -> bool {
-        let antes = self.pecas.iter().filter(|p| !self.depois.contains(p));
-        let agora = cena.objetos.iter().map(|o| &o.nome);
-        antes.collect::<BTreeSet<_>>() != agora.collect()
+        let agora = cena.objetos.iter().map(|o| o.nome.as_str());
+        self.do_comeco().collect::<BTreeSet<_>>() != agora.collect()
     }
 
     /// As faces de quem tem o rótulo 1, que é como uma área guarda o que é dela.

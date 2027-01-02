@@ -4,15 +4,23 @@
 //! Uma peça é uma fila de passos: cada um põe, tira ou cruza uma forma. Todo número pode ser
 //! uma conta com o nome das medidas, como `tubo + 2 * folga(deslizante)`.
 
+pub mod apelidos;
 pub mod contas;
 pub mod contorno;
+pub mod fora_da_caixa;
 pub mod formas;
 pub mod gerar;
 pub(crate) mod guarda;
 pub mod letras;
+mod levadas;
+pub(crate) mod lisa;
+pub mod lista;
 pub mod mista;
+mod modelo;
 pub(crate) mod mudar;
 pub(crate) mod na_pele;
+pub(crate) mod qual_peca;
+pub mod real;
 pub mod rosca;
 
 use crate::{
@@ -27,6 +35,7 @@ pub use contas::Valores;
 pub use contorno::{Contorno, Curva, Ponto};
 pub use gerar::Gerada;
 pub use letras::Letra;
+pub use real::Real;
 
 /// Erro máximo entre a fórmula e os triângulos, em mm, para quem não disser outro.
 pub const ERRO: f64 = 0.01;
@@ -36,7 +45,7 @@ pub const ERRO: f64 = 0.01;
 #[serde(untagged)]
 pub enum Num {
     Valor(f64),
-    Conta(String),
+    Conta(#[schemars(extend("quer" = "uma conta entre aspas"))] String),
 }
 
 impl Default for Num {
@@ -68,6 +77,7 @@ pub enum Cota {
 /// De onde veio o número e se alguém confirmou, como nas medidas do trabalho.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(extend("exemplo" = r#"{"valor": 25.5, "fonte": "medida", "encaixe": true}"#))]
 pub struct ComOrigem {
     /// O número em mm ou a conta.
     pub valor: Num,
@@ -128,6 +138,7 @@ fn sem_nada(l: &[Num; 3]) -> bool {
 /// Uma forma posta no lugar.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(transform = apelidos::no_passo)]
 pub struct Passo {
     /// Como a pessoa chama esta parte: "furo", "pino". É por ele que se diz o que é exato.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -186,6 +197,7 @@ pub struct Repetir {
 /// Z = 0, com o meio em X = 0 e Y = 0, menos as que dizem os próprios pontos.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "tipo", rename_all = "snake_case", deny_unknown_fields)]
+#[schemars(transform = apelidos::nas_formas)]
 pub enum Forma {
     Caixa {
         lados: [Num; 3],
@@ -225,7 +237,10 @@ pub enum Forma {
         diametro: Option<Num>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         raio: Option<Num>,
-        altura: Num,
+        /// Sem ela, atravessa a peça inteira, para os dois lados da posição, e continua
+        /// atravessando quando a peça muda.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        altura: Option<Num>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         canto_topo: Option<Num>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -254,9 +269,10 @@ pub enum Forma {
         raio: Option<Num>,
     },
     Anel {
-        /// Do meio até o centro do tubo.
+        /// Do meio até o centro do tubo. `diametro`, no lugar dele, é o dobro.
         raio: Num,
-        /// Raio do tubo.
+        /// Raio do tubo. No pedido `construir` com `forma=anel`, `tubo` é a grossura, o dobro
+        /// deste.
         tubo: Num,
     },
     /// Um tubo que segue uma linha.
@@ -272,15 +288,26 @@ pub enum Forma {
         volta: bool,
     },
     Texto {
-        #[schemars(length(min = 1, max = 60))]
+        /// Até 60 letras. Uma medida entre chaves entra como número, com ponto: `{aro}`,
+        /// `{aro:.1f}` ou `{aro + 2 * folga(pino):.2f}`. Para a chave de verdade, `{{` e `}}`.
+        #[schemars(length(min = 1, max = 600))]
         texto: String,
-        /// O corpo da letra, em mm: o tamanho da fonte.
-        altura: Num,
+        /// O corpo da fonte, em mm, e não a altura do que se vê: um número costuma sair com uns
+        /// 3/4 dele. Diga este ou `altura_letra`, um dos dois.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        altura: Option<Num>,
+        /// A altura do texto desenhado, de baixo até em cima, em mm: com o mesmo número, "25.5" e
+        /// "gol" saem com corpos diferentes.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        altura_letra: Option<Num>,
         /// Quanto a letra tem de fundo.
         espessura: Num,
         /// Arquivo `.ttf` ou `.otf`. Sem ele, a letra do motor.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         fonte: Option<String>,
+        /// O texto tem medida entre chaves. O motor marca sozinho quando a peça é feita.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        preenche: bool,
     },
     /// Um contorno esticado para cima.
     Esticar {
@@ -417,6 +444,10 @@ pub struct Formula {
     /// Peça mista: quanto em volta da parte exata também não se mexe.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub margem_mm: Option<f64>,
+    /// Isto é o objeto real em que outra peça encaixa, e não se imprime. Só o motor escreve.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(skip)]
+    pub real: Option<Real>,
 }
 
 impl Formula {
@@ -430,6 +461,7 @@ impl Formula {
             lugar: None,
             exatos: vec![],
             margem_mm: None,
+            real: None,
         }
     }
 

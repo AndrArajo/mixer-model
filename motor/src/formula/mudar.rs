@@ -1,11 +1,11 @@
 //! Trocar medida, levar a peça de um lugar para outro e dizer em mm o que mudou.
 
-use super::{Formula, Num, Valores, mista};
+use super::{Formula, Num, Valores, apelidos::Ditos, mista};
 use crate::{Malha, Material, Objeto, camadas::parecido, contrato::Uso};
 use glam::{DAffine3, DMat3, DVec3};
 use std::collections::BTreeMap;
 
-fn mm(v: f64) -> String {
+pub(super) fn mm(v: f64) -> String {
     let t = format!("{v:.3}");
     let t = t.trim_end_matches('0').trim_end_matches('.');
     if t == "-0" {
@@ -18,11 +18,30 @@ fn mm(v: f64) -> String {
 impl Formula {
     /// Lê a fórmula que alguém escreveu: só `passos` é preciso.
     pub fn escrita(texto: &str) -> Result<Self, String> {
-        let f: Self = serde_json::from_str(texto).map_err(|e| format!("fórmula: {e}"))?;
+        Self::com_ditos(texto).map(|x| x.0)
+    }
+
+    /// O mesmo, com os nomes da linha que a pessoa usou, para os erros que vierem depois.
+    pub fn com_ditos(texto: &str) -> Result<(Self, Ditos), String> {
+        let ler = || -> Result<(Self, Ditos), String> {
+            let mut v = serde_json::from_str(texto).map_err(|e| e.to_string())?;
+            let d = Ditos::nos_passos(&mut v)?;
+            // Sem nome da linha, vale o texto como veio: o erro diz o lugar nele.
+            let f = if d.nenhum() {
+                serde_json::from_str(texto)
+            } else {
+                serde_json::from_value(v)
+            };
+            Ok((f.map_err(|e| e.to_string())?, d))
+        };
+        let (f, d) = ler().map_err(|e| format!("fórmula: {e}"))?;
+        if f.real.is_some() {
+            return Err("fórmula: o objeto real se faz com contraparte_de, no construir".into());
+        }
         if f.passos.is_empty() {
             return Err("fórmula: falta dizer os passos".into());
         }
-        Ok(f)
+        Ok((f, d))
     }
 
     /// Troca medidas pelo nome. A que não existe é recusada, com a parecida.
@@ -119,13 +138,13 @@ pub(crate) fn rigido(a: &Malha, b: &Malha) -> Option<DAffine3> {
 
 impl Objeto {
     /// Troca a fórmula inteira por `nova` e refaz a peça. A casca já esculpida não pode mudar:
-    /// o motor não estica escultura sozinho.
+    /// o motor não estica escultura sozinho. Devolve em quantas partes a peça saiu.
     pub(crate) fn com_formula(
         &mut self,
         mut nova: Formula,
         uso: &Uso,
         materiais: &mut Vec<Material>,
-    ) -> Result<(), String> {
+    ) -> Result<usize, String> {
         let Some(antes) = &self.formula else {
             return Err(format!("{} não é uma peça por fórmula", self.nome));
         };
@@ -144,22 +163,37 @@ impl Objeto {
         }
         self.formula = Some(Box::new(nova));
         let r = self.refazer(materiais);
-        r.map(|_| ()).map_err(|e| format!("{}: {e}", self.nome))
+        r.map_err(|e| format!("{}: {e}", self.nome))
     }
 
     /// Refaz a malha pela fórmula e pela casca guardadas. Contorno pintado põe a cor dele em
-    /// `materiais`. Devolve as medidas que valeram.
-    pub(crate) fn refazer(&mut self, materiais: &mut Vec<Material>) -> Result<Valores, String> {
+    /// `materiais`. Devolve em quantas partes ela saiu; com casca, que não se sabe, é 1.
+    pub(crate) fn refazer(&mut self, materiais: &mut Vec<Material>) -> Result<usize, String> {
         let Some(f) = &self.formula else {
             return Err(format!("{} não é uma peça por fórmula", self.nome));
         };
         let v = Valores::novos(f)?;
+        self.refazer_com(&v, materiais)
+    }
+
+    /// Como [`Objeto::refazer`], com as medidas dadas.
+    pub(super) fn refazer_com(
+        &mut self,
+        v: &Valores,
+        materiais: &mut Vec<Material>,
+    ) -> Result<usize, String> {
+        let Some(f) = &self.formula else {
+            return Err(format!("{} não é uma peça por fórmula", self.nome));
+        };
+        let mut partes = 1;
         if let Some(casca) = &self.casca {
-            let o = mista::montar(casca, f, &v, materiais)?;
+            let o = mista::montar(casca, f, v, materiais)?;
             self.malha = o.malha;
             self.arestas_vivas = o.arestas_vivas;
         } else {
-            let mut m = f.gerar()?.malha;
+            let g = f.gerar_com(v.clone())?;
+            partes = g.partes;
+            let mut m = g.malha;
             // Peça nova numa cena pintada usa um material só: ele continua.
             if let Some(&cor) = self.malha.material.first() {
                 m.material = vec![cor; m.triangulos.len()];
@@ -167,7 +201,7 @@ impl Objeto {
             self.malha = m;
             self.arestas_vivas.clear();
         }
-        Ok(v)
+        Ok(partes)
     }
 
     /// Anota na fórmula que a peça foi para outro lugar, casca junto.

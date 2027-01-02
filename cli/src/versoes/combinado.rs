@@ -66,11 +66,15 @@ pub fn aceitar_zona(args: &[&str]) -> Result<String, String> {
 }
 
 pub fn medida(args: &[&str]) -> Result<String, String> {
-    const USO: &str = "medida NOME                          lista\n     \
+    const USO: &str = "medida NOME [--todas]                lista, com as das peças por fórmula\n     \
          mixer medida NOME MEDIDA VALOR --fonte medida|foto|pesquisa|estimada [--encaixe] [--confirmada] [--nota T]\n     \
          mixer medida NOME MEDIDA confirmar\n     \
          mixer medida NOME MEDIDA calcular altura|largura|profundidade [--encaixe]";
-    let o = Opcoes::ler(args, &["fonte", "nota"], &["encaixe", "confirmada"])?;
+    let o = Opcoes::ler(
+        args,
+        &["fonte", "nota"],
+        &["encaixe", "confirmada", "todas"],
+    )?;
     let linha = |n: &str, m: &Medida| {
         format!(
             "{n}: {} mm, {}, {}{}",
@@ -94,8 +98,25 @@ pub fn medida(args: &[&str]) -> Result<String, String> {
     };
     let (nome, m, t) = match o.livres[..] {
         [alvo] => {
-            let l = olhar(alvo)?.0.medidas()?;
-            let l: Vec<String> = l.iter().map(|(n, m)| linha(n, m)).collect();
+            /// Quantas linhas a resposta curta tem, e quantas delas são sempre das peças.
+            const CABEM: usize = 10;
+            const DAS_PECAS: usize = 3;
+            let (t, versao) = olhar(alvo)?;
+            let anotadas = t.medidas()?;
+            let mut l: Vec<String> = anotadas.iter().map(|(n, m)| linha(n, m)).collect();
+            let pecas = t.cena_ou_vazia(&versao)?.medidas_das_pecas(&anotadas)?;
+            let mut cabem = CABEM.saturating_sub(l.len()).max(DAS_PECAS);
+            if o.tem("todas") || pecas.len() <= cabem {
+                cabem = pecas.len();
+            } else {
+                // A última linha diz quantas faltam.
+                cabem -= 1;
+            }
+            l.extend(pecas.iter().take(cabem).map(|m| m.em_texto()));
+            if pecas.len() > cabem {
+                let faltam = pecas.len() - cabem;
+                l.push(format!("e mais {faltam} das peças por fórmula (--todas)"));
+            }
             return Ok(if l.is_empty() {
                 "nenhuma medida anotada".into()
             } else {
@@ -104,8 +125,14 @@ pub fn medida(args: &[&str]) -> Result<String, String> {
         }
         [alvo, nome, "confirmar"] => {
             let t = abrir(alvo)?;
-            let m = t.medidas()?.remove(nome);
-            let m = m.ok_or(format!("não há a medida {nome}"))?;
+            let mut anotadas = t.medidas()?;
+            let Some(m) = anotadas.remove(nome) else {
+                let pecas = t
+                    .cena_ou_vazia(&t.estado.atual)?
+                    .medidas_das_pecas(&anotadas)?;
+                let dela = pecas.iter().find(|m| m.nome == nome);
+                return Err(dela.map_or(format!("não há a medida {nome}"), |m| m.como_confirmar()));
+            };
             (
                 nome,
                 Medida {

@@ -1,10 +1,14 @@
 //! A cena: as peças, com lugar, pai, materiais e imagens.
 
-use crate::{Malha, formula::Formula, operacoes::com_modificadores};
+use crate::{
+    Malha,
+    formula::{Formula, lisa::ComFio},
+    operacoes::com_modificadores,
+};
 use glam::{DAffine3, DQuat, DVec3};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{borrow::Cow, collections::HashSet};
+use std::{borrow::Cow, collections::HashSet, sync::Arc};
 
 /// Tudo que um arquivo guarda: peças, materiais e imagens.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -52,6 +56,13 @@ pub struct Objeto {
     /// arquivo guarda como mais um objeto.
     #[serde(skip)]
     pub casca: Option<Box<Objeto>>,
+    /// Na cena já no lugar, em que a fórmula não vai: é o objeto real em que outra peça encaixa.
+    /// Na guardada quem diz é a fórmula. Ver [`Objeto::e_real`].
+    #[serde(skip)]
+    pub real: bool,
+    /// Na cena já no lugar, como refazer a peça sem o fio das roscas, para medir a parede.
+    #[serde(skip)]
+    pub com_fio: Option<Arc<ComFio>>,
 }
 
 /// O lado da peça que fica na mesa da impressora, nas medidas da própria peça.
@@ -128,6 +139,8 @@ impl Objeto {
             soltas: false,
             formula: None,
             casca: None,
+            real: false,
+            com_fio: None,
         }
     }
 
@@ -142,6 +155,7 @@ impl Objeto {
             modificadores: self.modificadores.clone(),
             formula: self.formula.clone(),
             casca: None,
+            com_fio: None,
             ..*self
         }
     }
@@ -333,30 +347,35 @@ impl Cena {
     /// Se a cena não passar em [`Cena::verificar`].
     #[allow(clippy::cast_possible_truncation)]
     pub fn malha_no_lugar(&self, objeto: usize) -> Malha {
-        let mut m = self.objetos[objeto].malha.clone();
-        let matriz = self.matriz(objeto);
-        if matriz == DAffine3::IDENTITY {
-            return m;
-        }
-        for p in &mut m.posicoes {
-            let q = matriz.transform_point3(DVec3::from_array(p.map(f64::from)));
-            *p = q.to_array().map(|c| c as f32);
-        }
-        if matriz.matrix3.determinant() < 0.0 {
-            // Espelhar vira a peça do avesso; trocar dois cantos desvira.
-            m.triangulos.iter_mut().for_each(|t| t.swap(1, 2));
-            m.uv.iter_mut().for_each(|t| t.swap(1, 2));
-        }
+        self.levar_ao_lugar(objeto, self.objetos[objeto].malha.clone())
+    }
+
+    /// Leva para o lugar da peça uma malha que está nas medidas dela.
+    pub(crate) fn levar_ao_lugar(&self, objeto: usize, mut m: Malha) -> Malha {
+        levar_malha(&self.matriz(objeto), &mut m);
         m
     }
 
     /// Só as peças visíveis e com triângulos, cada uma já no lugar dela. É a
-    /// figura que se mede e se desenha.
+    /// figura que se mede, se desenha e se imprime: o objeto real em que ela encaixa fica fora.
     ///
     /// # Panics
     /// Se a cena não passar em [`Cena::verificar`].
     #[must_use]
-    pub fn no_lugar(mut self) -> Self {
+    pub fn no_lugar(self) -> Self {
+        let mut c = self.no_lugar_com_reais();
+        c.largar_reais();
+        c
+    }
+
+    /// Como [`Cena::no_lugar`], com os objetos reais, marcados.
+    ///
+    /// # Panics
+    /// Se a cena não passar em [`Cena::verificar`].
+    #[must_use]
+    pub fn no_lugar_com_reais(mut self) -> Self {
+        // A pilha já aplicada muda a peça depois da fórmula: o fio dela não sai refazendo a conta.
+        let com_pilha: Vec<bool> = (self.objetos.iter()).map(Objeto::tem_modificador).collect();
         if let Ok(Cow::Owned(pronta)) = com_modificadores(&self) {
             self = pronta;
         }
@@ -371,11 +390,18 @@ impl Cena {
             } else {
                 self.malha_no_lugar(i)
             };
+            let real = self.objetos[i].e_real();
+            let matriz = self.matriz(i);
+            let tira = !real && com_pilha.get(i) == Some(&false);
             pecas.push(Objeto {
+                com_fio: tira
+                    .then(|| ComFio::tirar(&mut self.objetos[i], matriz))
+                    .flatten(),
                 sombra: self.objetos[i].sombra,
                 arestas_vivas: self.objetos[i].arestas_vivas.clone(),
-                mesa: self.objetos[i].mesa.map(|x| x.levada(&self.matriz(i))),
+                mesa: self.objetos[i].mesa.map(|x| x.levada(&matriz)),
                 soltas: self.objetos[i].soltas,
+                real,
                 ..Objeto::novo(self.objetos[i].nome.clone(), malha)
             });
         }
@@ -404,6 +430,7 @@ impl Cena {
             travado: self.objetos[i].travado,
             mesa: self.objetos[i].mesa.map(|x| x.levada(&self.matriz(i))),
             soltas: self.objetos[i].soltas,
+            real: self.objetos[i].e_real(),
             ..Objeto::novo(self.objetos[i].nome.clone(), self.malha_no_lugar(i))
         };
         Self {
@@ -474,6 +501,9 @@ impl Cena {
 
     /// Acha a peça pelo nome inteiro ou pelo fim dele, depois do ponto.
     pub fn peca(&self, nome: &str) -> Result<usize, String> {
+        if self.objetos.is_empty() {
+            return Err(crate::arquivos::SEM_PECA.into());
+        }
         let serve = |n: &str| n == nome || n.strip_suffix(nome).is_some_and(|r| r.ends_with('.'));
         let exata = self.objetos.iter().position(|o| o.nome == nome);
         let achadas: Vec<usize> = (0..self.objetos.len())
@@ -511,5 +541,21 @@ impl Cena {
             .map(|i| format!("{nome}.{i:03}"))
             .find(|n| !usado(n))
             .expect("sempre há um número livre")
+    }
+}
+
+/// Põe a malha onde `matriz` manda.
+pub(crate) fn levar_malha(matriz: &DAffine3, m: &mut Malha) {
+    if *matriz == DAffine3::IDENTITY {
+        return;
+    }
+    for p in &mut m.posicoes {
+        let q = matriz.transform_point3(DVec3::from_array(p.map(f64::from)));
+        *p = q.to_array().map(|c| c as f32);
+    }
+    if matriz.matrix3.determinant() < 0.0 {
+        // Espelhar vira a peça do avesso; trocar dois cantos desvira.
+        m.triangulos.iter_mut().for_each(|t| t.swap(1, 2));
+        m.uv.iter_mut().for_each(|t| t.swap(1, 2));
     }
 }

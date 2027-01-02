@@ -59,12 +59,16 @@ pub fn cortar(mut l: Vec<String>, cabem: usize) -> String {
 }
 
 /// Junta as peças de vários arquivos numa cena só: cada um pode ter vindo de um desenho.
-fn abrir_varios(arquivos: &[&str]) -> Result<(String, Cena), String> {
+fn abrir_varios(arquivos: &[&str], reais: bool) -> Result<(String, Cena), String> {
     let mut todas = Cena::default();
     let mut primeiro = None;
     for a in arquivos {
         let a = arquivo_de(a)?;
-        let f = Figura::abrir(&a, None)?;
+        let f = if reais {
+            Figura::abrir_com_reais(&a, None)?
+        } else {
+            Figura::abrir(&a, None)?
+        };
         let nome = Path::new(&a)
             .file_stem()
             .map_or("peça".into(), |n| n.to_string_lossy());
@@ -99,7 +103,7 @@ pub fn conferir_pecas(args: &[&str]) -> Result<String, Falha> {
     if arqs.is_empty() || pecas.len() == 1 || pecas.len() > 2 {
         return uso(USO);
     }
-    let (arquivo, cena) = abrir_varios(&arqs)?;
+    let (arquivo, cena) = abrir_varios(&arqs, !pecas.is_empty())?;
     let u = uso_de(&arquivo, o.valor("perfil"))?;
     let espera = Espera {
         tipo: o.valor("tipo").unwrap_or(&u.encaixes.padrao).into(),
@@ -203,7 +207,7 @@ pub fn montagem(args: &[&str]) -> Result<String, Falha> {
              [--peca A --caminho \"X,Y,Z;X,Y,Z\"] \
              [--passo MM | --giro GRAUS] [--centro X,Y,Z] [--mao direita|esquerda]");
     }
-    let (arquivo, cena) = abrir_varios(&arqs)?;
+    let (arquivo, cena) = abrir_varios(&arqs, false)?;
     let c = uso_de(&arquivo, o.valor("perfil"))?.encaixes.conferir;
     let eixo = eixo(&o)?;
     let todas: Vec<usize> = (0..cena.objetos.len())
@@ -526,11 +530,14 @@ pub fn livre(args: &[&str]) -> Result<String, String> {
         [nome, qual] => {
             let t = abrir(nome)?;
             let formula = o.valor("formula").map(|f| -> Result<_, String> {
-                let mut f = Formula::escrita(f)?;
+                let (mut f, ditos) = Formula::com_ditos(f)?;
                 let mut uso = Uso::novo(&t.config, &t.ficha.perfil)?;
                 uso.medidas = t.medidas()?;
+                f.marcar_textos(None)?;
                 f.abastecer(&uso)?;
                 f.ler_letras()?;
+                // A conta que não fecha se diz agora, com os nomes que a pessoa escreveu.
+                f.gerar().map_err(|e| ditos.no_erro(e))?;
                 Ok(Box::new(f))
             });
             let formula = formula.transpose()?;

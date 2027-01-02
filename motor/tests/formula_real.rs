@@ -165,6 +165,101 @@ fn a_eudes47_ganha_base_e_troca_de_diametro_sem_mudar() {
     assert!((d - maior - 10.0).abs() < 0.02, "diâmetro {d}");
 }
 
+/// Um furo sem altura, reto e outro torto, atravessa a figura toda, e só a coluna dele muda.
+#[test]
+fn o_furo_sem_altura_atravessa_as_duas_figuras() {
+    for versao in ["eudes47_v06", "sololeving_v215"] {
+        let Some(c) = cena(versao) else { return };
+        let t = Instant::now();
+        // A peça mais trabalhada: na sololeving, é a personagem.
+        let maior = c.objetos.iter().max_by_key(|o| o.malha.triangulos.len());
+        let nome = maior.unwrap().nome.clone();
+        let c = so(&c, &[&nome]);
+        let d = c.malha_no_lugar(0).medir();
+        let em = (DVec3::from(d.minimo) + DVec3::from(d.maximo)) / 2.0;
+        let mut o = Oficina::nova(&format!("vaza-{versao}"), &c, None);
+        let furo = |nome: &str, giro: f64| {
+            json!({"nome": nome, "faz": "tirar", "forma": {"tipo": "furo", "diametro": 3},
+                "giro": [90, 0, giro], "posicao": em.to_array()})
+        };
+        let mut v = json!({"op": "juntar_formula", "peca": nome,
+            "passos": [furo("reto", 0.0), furo("torto", 35.0)]})
+        .plano();
+        v["aceitar"] = json!({"parede": "prova do furo"});
+        o.corrigir(&v);
+        let depois = o.s.cena().objetos[0].clone();
+        assert!(depois.casca.as_ref().unwrap().malha == c.objetos[0].malha);
+        assert!(fechada(&depois.malha));
+        let m = o.s.cena().malha_no_lugar(0);
+        let era = c.malha_no_lugar(0);
+        let (a, velha) = (Arvore::nova(&m), Arvore::nova(&era));
+        let eixos = [0.0, 35_f64].map(|g| {
+            let (s, c) = g.to_radians().sin_cos();
+            DVec3::new(s, -c, 0.0)
+        });
+        for e in eixos {
+            let livre = |k: i32| {
+                let p = em + e * f64::from(k) * 0.25;
+                !a.dentro(p) && a.mais_perto(p, 1.4).is_none()
+            };
+            assert!((-1200..=1200).all(livre), "{versao}: fechado em {e}");
+        }
+        let longe = |p: DVec3| {
+            let r = |e: &DVec3| (p - em - *e * (p - em).dot(*e)).length();
+            eixos.iter().all(|e| r(e) > 1.6)
+        };
+        let l = m.posicoes.iter().map(|p| DVec3::from(p.map(f64::from)));
+        let andou = l.filter(|p| longe(*p) && velha.mais_perto(*p, 1e-3).is_none());
+        assert_eq!(andou.count(), 0, "{versao}: mudou fora da coluna");
+        guardar(&format!("{versao}_vazada"), o.s.cena());
+        println!("{versao}: {:.0} s", t.elapsed().as_secs_f64());
+    }
+}
+
+/// O número gravado embaixo da base segue o diâmetro dela, e a figura fica como era.
+#[test]
+fn o_numero_gravado_na_base_da_eudes47_segue_a_medida() {
+    let Some(c) = cena("eudes47_v06") else { return };
+    let t = Instant::now();
+    let nome = c.objetos[0].nome.clone();
+    let d = c.malha_no_lugar(0).medir();
+    let meio = |k: usize| (d.minimo[k] + d.maximo[k]) / 2.0;
+    let lado = (d.maximo[0] - d.minimo[0]).max(d.maximo[1] - d.minimo[1]);
+    let (z, maior) = (d.minimo[2], (lado * 1.3).round());
+    let mut o = Oficina::nova("numero", &c, None);
+    o.corrigir(&json!({"op": "juntar_formula", "peca": nome,
+        "medidas": {"diametro": maior}, "passos": [
+            {"nome": "base", "posicao": [meio(0), meio(1), z - 3.0],
+             "forma": {"tipo": "cilindro", "diametro": "diametro", "altura": 4}},
+            {"nome": "numero", "faz": "tirar", "posicao": [meio(0), meio(1), z - 3.0],
+             "forma": {"tipo": "texto", "texto": "{diametro:.1f}", "altura_letra": 6, "espessura": 0.6}},
+        ]})
+    .plano());
+    let antes = o.s.cena().objetos[0].clone();
+    let novo = maior + 7.5;
+    o.corrigir(&json!({"op": "trocar_medida", "medidas": {"diametro": novo}}).plano());
+    let depois = o.s.cena().objetos[0].clone();
+    // Só o fundo do número está nesta altura: "149.0" tem 6 mm de alto, e "156.5" também.
+    let fundo = |m: &Malha| {
+        let l = m
+            .posicoes
+            .iter()
+            .filter(|p| (f64::from(p[2]) - z + 2.4).abs() < 1e-4);
+        let l: Vec<f64> = l.map(|p| f64::from(p[1])).collect();
+        let alto = l.iter().copied().fold(f64::NEG_INFINITY, f64::max)
+            - l.iter().copied().fold(f64::INFINITY, f64::min);
+        assert!((alto - 6.0).abs() < 0.01, "número com {alto} mm");
+        l
+    };
+    assert!(fundo(&antes.malha) != fundo(&depois.malha));
+    assert!(fechada(&depois.malha));
+    assert!(depois.casca.as_ref().unwrap().malha == c.objetos[0].malha);
+    let alto = z as f32 + 1.01;
+    assert!(acima(&c.objetos[0].malha, alto) == acima(&depois.malha, alto));
+    guardar("eudes47_numero", o.s.cena());
+    println!("{maior} para {novo}: {:.0} s", t.elapsed().as_secs_f64());
+}
+
 /// Marca uma área por um pedido simples e devolve a figura.
 fn contornar(o: &mut Oficina, area: (DVec3, f64), pedido: Value) {
     let nome = "alvo".to_owned();
@@ -284,4 +379,76 @@ fn contorno_da_sobrancelha_da_eudes47() {
                "altura": 0.6, "profundidade": 0.1, "giro": 17}),
         [0.2, 0.25],
     );
+}
+
+/// O objeto real entra no trabalho sem mudar a figura nem um byte do que se imprime, e as duas
+/// mudam com a medida.
+#[test]
+fn a_contraparte_nao_muda_as_figuras_nem_o_que_se_imprime() {
+    for versao in ["eudes47_v06", "sololeving_v215"] {
+        let Some(c) = cena(versao) else { return };
+        let t = Instant::now();
+        let maior = c.objetos.iter().max_by_key(|o| o.malha.triangulos.len());
+        let nome = maior.unwrap().nome.clone();
+        let c = so(&c, &[&nome]);
+        let d = c.malha_no_lugar(0).medir();
+        let meio = |k: usize| (d.minimo[k] + d.maximo[k]) / 2.0;
+        let lado = (d.maximo[0] - d.minimo[0]).max(d.maximo[1] - d.minimo[1]);
+        let em = |z: f64| json!([meio(0), meio(1), z]);
+        let z = d.minimo[2];
+        let mut o = Oficina::nova(&format!("real-{versao}"), &c, None);
+        o.corrigir(
+            &json!({"op": "juntar_formula", "peca": nome,
+            "medidas": {"diametro": (lado * 1.1).round(), "pino": 8}, "passos": [
+                {"nome": "base", "posicao": em(z - 7.0),
+                 "forma": {"tipo": "cilindro", "diametro": "diametro", "altura": 8}},
+                {"nome": "furo", "faz": "tirar", "posicao": em(z - 7.0),
+                 "forma": {"tipo": "furo", "diametro": "pino + 2 * folga(pino)", "altura": 5}},
+            ]})
+            .plano(),
+        );
+        let sem = o.s.cena().clone();
+        o.corrigir(
+            &json!({"op": "peca_formula", "nome": "pino real", "contraparte_de": nome,
+            "passos": [{"posicao": em(z - 10.0),
+                "forma": {"tipo": "cilindro", "diametro": "pino", "altura": 7.5}}]})
+            .plano(),
+        );
+        let com = o.s.cena().clone();
+        assert!(com.tem_real() && com.objetos[0] == sem.objetos[0]);
+        assert!(com.clone().no_lugar() == sem.clone().no_lugar());
+        let gravada = |c: &Cena, n: &str| {
+            let a = o.pasta.join(n);
+            motor::arquivos::gravar(c, &a).unwrap();
+            std::fs::read(a).unwrap()
+        };
+        assert!(
+            gravada(&sem, "sem.stl") == gravada(&com, "com.stl"),
+            "{versao}"
+        );
+        let encaixa = |c: &Cena| {
+            let u = uso();
+            let espera = Espera {
+                tipo: "pino".into(),
+                eixo: Some(DVec3::Z),
+            };
+            let par = [c.peca(&nome).unwrap(), c.peca("pino real").unwrap()];
+            let e = conferir(c, par, &espera, &u.encaixes, &u.perfil).unwrap();
+            assert!(e.motivos.is_empty(), "{versao}: {}", e.em_texto());
+        };
+        encaixa(&com);
+        let r = o.corrigir(
+            &json!({"op": "trocar_medida", "peca": nome, "medidas": {"pino": 9}}).plano(),
+        );
+        assert!(
+            r.avisos
+                .iter()
+                .any(|a| a.contains("pino real: pino: de 8 para 9 mm")),
+            "{:?}",
+            r.avisos
+        );
+        encaixa(o.s.cena());
+        guardar(&format!("{versao}_contraparte"), o.s.cena());
+        println!("{versao}: {:.0} s", t.elapsed().as_secs_f64());
+    }
 }

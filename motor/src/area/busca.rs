@@ -143,7 +143,13 @@ impl<'a, 'c> Busca<'a, 'c> {
 
     fn tentar(&self, texto: &str) -> Result<(Area, No), Parada> {
         let no = ler(texto, &self.vocabulario())?;
-        let area = self.area(&no)?;
+        let mut area = self.area(&no)?;
+        // O objeto real só entra na área de quem o chama pelo nome.
+        for (o, l) in self.t.cena.objetos.iter().zip(&mut area) {
+            if o.e_real() && !no.cita(&o.nome) {
+                l.fill(false);
+            }
+        }
         if !area.iter().flatten().any(|f| *f) {
             return Err(format!("não sobrou nada: {no}").into());
         }

@@ -713,7 +713,7 @@ pub fn comparar(f: &Figura, o: &Olhar) -> Vec<Item> {
 
 /// Quantas peças saem. Onde cortar é escolha de quem fez a figura, então aqui só se diz.
 fn das_pecas(n: usize, posta: &Cena) -> Item {
-    let tem = posta.objetos.len();
+    let tem = posta.objetos.iter().filter(|o| !o.e_real()).count();
     let pede = format!("peças {n}");
     Item {
         regra: pede.clone(),

@@ -5,15 +5,18 @@ use crate::config::config_de;
 use crate::config::trabalho_de;
 use motor::{
     Cena, Mesa,
+    aceitos::resolver_parede,
     analise::{self, Detalhe, Relatorio},
     arquivos,
     camadas::Config,
     exame::{Exame, examinadores},
     guia::Guia,
+    imprimir::diagnosticar,
     mapa::Mapa,
     plugin::Autorizacao,
+    problemas::Lista,
     regiao::{Regiao, Regioes, Selecao, ler_regioes},
-    trabalho::gravar_json,
+    trabalho::{Trabalho, gravar_json},
 };
 use std::{
     fs::{self, File},
@@ -27,13 +30,23 @@ pub struct Figura {
 }
 
 impl Figura {
-    /// Só as peças visíveis, já no lugar. `pecas` escolhe por nome, com vírgula.
+    /// Só as peças visíveis, já no lugar. `pecas` escolhe por nome, com vírgula. O objeto real,
+    /// que não se imprime, só vem quando é chamado pelo nome.
     pub fn abrir(arquivo: &str, pecas: Option<&str>) -> Result<Self, String> {
+        Self::abrir_com(arquivo, pecas, false)
+    }
+
+    /// Como [`Figura::abrir`], com os objetos reais, para desenhar.
+    pub fn abrir_com_reais(arquivo: &str, pecas: Option<&str>) -> Result<Self, String> {
+        Self::abrir_com(arquivo, pecas, true)
+    }
+
+    fn abrir_com(arquivo: &str, pecas: Option<&str>, reais: bool) -> Result<Self, String> {
         let lida = arquivos::ler(Path::new(arquivo), None)?;
         for a in &lida.avisos {
             eprintln!("aviso: {a}");
         }
-        let mut cena = lida.cena.no_lugar();
+        let mut cena = lida.cena.no_lugar_com_reais();
         if let Some(pecas) = pecas {
             let nomes: Vec<String> = cena.objetos.iter().map(|o| o.nome.clone()).collect();
             let mut ficam = Vec::new();
@@ -45,6 +58,8 @@ impl Figura {
                 ficam.push(nomes[achou].clone());
             }
             cena.objetos.retain(|o| ficam.contains(&o.nome));
+        } else if !reais {
+            cena.objetos.retain(|o| !o.e_real());
         }
         if cena.objetos.is_empty() {
             return Err(format!("{arquivo}: nenhuma peça visível com triângulos"));
@@ -225,6 +240,37 @@ pub fn analise_autorizada(
     autorizado: Autorizacao,
 ) -> Result<Analise, String> {
     analise_no_lado(arquivo, perfil, config, autorizado, &Avulsa::default())
+}
+
+/// Mede as versões que foram feitas aceitando parede fina e que ninguém analisou ainda, e aceita
+/// a parede delas. Sem isso não dá para dizer se ela piorou depois.
+pub fn resolver_paredes(
+    t: &Path,
+    quais: &[(String, String)],
+    perfil: &str,
+    config: &Config,
+    autorizado: Autorizacao,
+) -> Result<(), String> {
+    for (versao, arquivo) in quais {
+        let r = analise_autorizada(arquivo, perfil, config, autorizado)?.relatorio;
+        let achados = diagnosticar(&r, &config.perfil(perfil)?, usize::MAX);
+        let lista = Lista::ler(t)?;
+        let l = lista.seguinte(versao, perfil, achados);
+        lista.com_os_de(&l).gravar(t)?;
+        resolver_parede(t, &l, &r)?;
+    }
+    Ok(())
+}
+
+/// As versões de que esta veio, sem ela, que [`resolver_paredes`] tem de medir.
+pub fn paredes_de_antes(t: &Trabalho, versao: &str) -> Result<Vec<(String, String)>, String> {
+    let l = t.paredes_a_resolver(versao)?.into_iter();
+    l.filter(|v| v != versao)
+        .map(|v| {
+            let a = t.arquivo(&v)?.to_string_lossy().into();
+            Ok((v, a))
+        })
+        .collect()
 }
 
 /// O que muda na análise de um arquivo que não é de trabalho nenhum.

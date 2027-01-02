@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
+// `calculada` só o motor escreve: o erro não a oferece.
+#[schemars(extend("quais" = r#""medida", "foto", "pesquisa" ou "estimada""#))]
 pub enum Fonte {
     /// Você mediu, com paquímetro ou régua.
     Medida,

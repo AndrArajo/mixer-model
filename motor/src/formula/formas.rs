@@ -3,8 +3,10 @@
 
 use super::{
     Contorno, Curva, Forma, Num, Valores,
+    contas::MAIOR,
     contorno::{Laco, conferir, dobro_da_area, lados, recuar},
-    letras, rosca,
+    letras::{self, Tamanho},
+    modelo, rosca,
 };
 use crate::prontas;
 use glam::{DVec2, DVec3};
@@ -13,6 +15,10 @@ use std::{
     collections::HashMap,
     f64::consts::{FRAC_PI_2, TAU},
 };
+
+/// Até onde vai, para cada lado da posição, o furo sem altura. Em mm: mais do que cabe entre a
+/// posição mais longe e a outra ponta da maior peça.
+const ALEM: f64 = 4.0 * MAIOR;
 
 /// Pontos e triângulos de um sólido, ainda sem conta com os outros.
 #[derive(Clone, Debug, Default)]
@@ -382,6 +388,21 @@ pub(crate) fn fazer(f: &Forma, j: &Jeito) -> Result<Manifold, String> {
             chanfro_base,
         } => {
             let r = j.raio(diametro.as_ref(), raio.as_ref(), "")?;
+            let fora = [circulo(r, lados(r, TAU, !j.cheio, j.erro), j.cheio)];
+            let Some(altura) = altura else {
+                if [canto_topo, canto_base, chanfro_topo, chanfro_base]
+                    .iter()
+                    .any(|c| c.is_some())
+                {
+                    return Err(format!(
+                        "{}: com canto ou chanfro, o furo precisa de altura: é ela que diz onde \
+                         fica a boca",
+                        j.onde
+                    ));
+                }
+                let s = camadas(&[(fora.to_vec(), -ALEM), (fora.to_vec(), ALEM)])?;
+                return fechado(&s, &j.onde);
+            };
             let topo = ponta(
                 j,
                 (canto_topo.as_ref(), chanfro_topo.as_ref()),
@@ -394,7 +415,6 @@ pub(crate) fn fazer(f: &Forma, j: &Jeito) -> Result<Manifold, String> {
                 "base",
                 true,
             )?;
-            let fora = [circulo(r, lados(r, TAU, !j.cheio, j.erro), j.cheio)];
             esticar(
                 j,
                 &fora,
@@ -492,12 +512,24 @@ pub(crate) fn fazer(f: &Forma, j: &Jeito) -> Result<Manifold, String> {
         Forma::Texto {
             texto,
             altura,
+            altura_letra,
             espessura,
             fonte,
+            preenche,
         } => {
+            let tamanho = match (altura, altura_letra) {
+                (Some(n), None) => Tamanho::Corpo(j.positivo("altura", n)?),
+                (None, Some(n)) => Tamanho::Desenho(j.positivo("altura_letra", n)?),
+                _ => return Err(format!("{}: {}", j.onde, letras::UM_DOS_DOIS)),
+            };
+            let cheio = if *preenche {
+                modelo::preencher(texto, j.v).map_err(|e| format!("{}: {e}", j.onde))?
+            } else {
+                texto.clone()
+            };
             let l = letras::lacos(
-                texto,
-                j.positivo("altura", altura)?,
+                &cheio,
+                tamanho,
                 fonte.as_deref().map(|f| (f, j.letras.get(f))),
                 j.erro,
             )

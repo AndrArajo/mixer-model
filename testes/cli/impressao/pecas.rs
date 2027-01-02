@@ -303,6 +303,18 @@ fn zona_livre_vale_para_toda_operacao() {
         "invadiu a zona livre chapeu",
     );
     recusa(livre(&[&t, "x", "--formula", "{"]), "");
+    // Com os nomes da linha dá a mesma zona, e o erro fala com eles.
+    let cone = |topo: &str| {
+        format!(
+            r#"{{"passos": [{{"z": 20.5, "forma": {{"tipo": "cone", "diametro": 40, "topo": {topo}, "altura": 20}}}}]}}"#
+        )
+    };
+    livre(&[&t, "chapeu", "--formula", &cone("30")]).unwrap();
+    recusa(
+        corrigir(&[&t, "--op", op, "--zona", "tudo"]),
+        "invadiu a zona livre chapeu",
+    );
+    recusa(livre(&[&t, "x", "--formula", &cone("-1")]), "topo = -1 mm");
     livre(&[&t, "chapeu", "--tirar"]).unwrap();
     diz(&crescer(&t, 1.2), &["v01"]);
     recusa(livre(&[&t, "x"]), "diga o lugar");

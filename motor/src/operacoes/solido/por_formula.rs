@@ -3,18 +3,20 @@
 
 use crate::operacoes::registro::operacao;
 use crate::{
-    Cena, Malha, Material, Objeto,
+    Arvore, Cena, Malha, Material, Objeto,
     contrato::{Dado, Operacao, Uso},
-    formula::{Cota, Faz, Formula, Num, Passo, Valores, gerar::Bloco, mista},
+    formula::{
+        Cota, Faz, Formula, Num, Passo, Valores,
+        fora_da_caixa::mudou_onde,
+        gerar::{Bloco, em_obra},
+        mista,
+    },
     zona::Zona,
 };
-use glam::{DAffine3, DVec3};
+use glam::DVec3;
 use schemars::JsonSchema;
 use serde::Deserialize;
-use std::{
-    cmp::Ordering,
-    collections::{BTreeMap, HashSet},
-};
+use std::collections::BTreeMap;
 
 /// Folga da zona em volta do que a fórmula põe ou tira, em mm: a emenda mexe um nada em volta.
 const EM_VOLTA: f64 = 0.5;
@@ -45,13 +47,53 @@ pub struct PecaFormula {
     /// A peça é feita de partes soltas de propósito, como um jogo de pinos.
     #[serde(default)]
     pub soltas: bool,
+    /// A peça de que esta é a contraparte, o objeto real em que ela encaixa. As medidas dela
+    /// valem aqui pelo nome, as duas mudam juntas, e o objeto real não vai para a impressora.
+    #[serde(default)]
+    pub contraparte_de: Option<String>,
     #[serde(skip)]
     #[schemars(skip)]
-    formula: Option<Formula>,
+    pronta: Option<(Formula, Uso)>,
+}
+
+impl PecaFormula {
+    /// O objeto real nas medidas da peça `de`, no lugar em que ela está.
+    fn real(&self, cena: &Cena, de: &str, (f, uso): (Formula, &Uso)) -> Result<Objeto, String> {
+        if self.posicao != [0.0; 3] {
+            return Err("a contraparte fica onde a peça dela está: diga x, y e z no passo".into());
+        }
+        let (i, dela) = cena.dona(de)?;
+        let dona = &cena.objetos[i];
+        let mut f = Formula {
+            lugar: dona.formula.as_ref().and_then(|f| f.lugar),
+            ..f
+        };
+        f.herdar(&dona.nome, &dela)?;
+        let mut f = pronta(f, uso)?;
+        f.so_o_que_usa();
+        let mut o = Objeto::novo("", inteira(&f, self.soltas)?.malha);
+        o.formula = Some(Box::new(f));
+        o.no_lugar_de(dona);
+        Ok(o)
+    }
+}
+
+/// Parte sem nome ganha um; a de nome só com espaço é engano.
+fn partes_com_nome(l: &[Passo]) -> Result<(), String> {
+    match l
+        .iter()
+        .position(|p| !p.nome.is_empty() && p.nome.trim().is_empty())
+    {
+        None => Ok(()),
+        Some(i) => Err(format!(
+            "passos[{i}].nome está em branco: escreva um, como \"nome\": \"furo\", ou tire o campo"
+        )),
+    }
 }
 
 /// Junta medidas, folgas e letras à fórmula.
 fn pronta(mut f: Formula, uso: &Uso) -> Result<Formula, String> {
+    f.marcar_textos(None)?;
     f.abastecer(uso)?;
     f.ler_letras()?;
     Valores::novos(&f)?;
@@ -62,13 +104,30 @@ fn pronta(mut f: Formula, uso: &Uso) -> Result<Formula, String> {
 fn inteira(f: &Formula, soltas: bool) -> Result<crate::formula::Gerada, String> {
     let g = f.gerar()?;
     if g.partes > 1 && !soltas {
-        return Err(format!(
-            "a peça saiu em {} partes soltas: alguma não encosta no resto. Se é de propósito, \
-             use soltas = true",
-            g.partes
+        return Err(em_pedacos(
+            g.partes,
+            "diga soltas=sim, ou \"soltas\": true na operação",
         ));
     }
     Ok(g)
+}
+
+fn em_pedacos(partes: usize, saida: &str) -> String {
+    format!(
+        "a peça saiu em {partes} partes soltas: alguma não encosta no resto. Se é de propósito, \
+         {saida}"
+    )
+}
+
+/// Recusa a mudança que soltou uma parte. A peça que já estava em pedaços pode continuar.
+fn soltou(o: &Objeto, partes: usize, antes: Option<&Formula>) -> Result<(), String> {
+    if partes > 1 && !o.soltas {
+        let era = antes.map_or(Ok(1), |f| f.gerar().map(|g| g.partes))?;
+        if partes > era {
+            return Err(em_pedacos(partes, "a peça tem de nascer com soltas=sim"));
+        }
+    }
+    Ok(())
 }
 
 operacao! {
@@ -81,12 +140,21 @@ operacao! {
     const JA_DIZ_ONDE: bool = true;
 
     fn configurar(&mut self, uso: &Uso) -> Result<(), String> {
+        if self.nome.trim().is_empty() {
+            return Err("a peça precisa de um nome, como \"nome\": \"base\"".into());
+        }
+        partes_com_nome(&self.passos)?;
         let f = Formula {
             medidas: self.medidas.clone(),
             erro_mm: self.erro_mm,
             ..Formula::nova(self.passos.clone())
         };
-        self.formula = Some(pronta(f, uso)?);
+        let f = match self.contraparte_de {
+            // As medidas que faltam estão na peça, que só se vê na hora de aplicar.
+            Some(_) => f,
+            None => pronta(f, uso)?,
+        };
+        self.pronta = Some((f, uso.clone()));
         Ok(())
     }
 
@@ -95,18 +163,23 @@ operacao! {
     }
 
     fn aplicar(&self, cena: &mut Cena, _alvo: &[usize]) -> Result<(), String> {
-        let f = self.formula.clone().ok_or("a fórmula não foi preparada")?;
-        let mut malha = inteira(&f, self.soltas)?.malha;
+        let (f, uso) = self.pronta.clone().ok_or("a fórmula não foi preparada")?;
+        let mut o = if let Some(de) = &self.contraparte_de {
+            self.real(cena, de, (f, &uso))?
+        } else {
+            Objeto {
+                posicao: self.posicao,
+                malha: inteira(&f, self.soltas)?.malha,
+                formula: Some(Box::new(f)),
+                ..Objeto::novo("", Malha::default())
+            }
+        };
         if let Some(m) = cena.neutro() {
-            malha.material = vec![m; malha.triangulos.len()];
+            o.malha.material = vec![m; o.malha.triangulos.len()];
         }
-        let nome = cena.nome_livre(&self.nome);
-        cena.objetos.push(Objeto {
-            posicao: self.posicao,
-            soltas: self.soltas,
-            formula: Some(Box::new(f)),
-            ..Objeto::novo(nome, malha)
-        });
+        o.nome = cena.nome_livre(&self.nome);
+        o.soltas = self.soltas;
+        cena.objetos.push(o);
         Ok(())
     }
 }
@@ -128,11 +201,59 @@ pub struct JuntarFormula {
     pub erro_mm: f64,
     #[serde(skip)]
     #[schemars(skip)]
-    pronta: Option<(Formula, [DVec3; 2])>,
+    pronta: Option<(Formula, Lugar)>,
     /// Quais passos vieram sem nome: o nome final depende do que a peça já tem.
     #[serde(skip)]
     #[schemars(skip)]
     sem_nome: Vec<usize>,
+}
+
+/// Onde a fórmula mexe na peça.
+#[derive(Clone, Debug)]
+struct Lugar {
+    /// Em volta do que tem fim.
+    caixa: [DVec3; 2],
+    /// Os furos que atravessam. Uma caixa em volta de um deles inclinado seria a figura toda.
+    sem_fim: Vec<Malha>,
+}
+
+impl Lugar {
+    fn novo(f: &Formula) -> Result<Self, String> {
+        let v = Valores::novos(f)?;
+        let so = |sem_fim: bool| Formula {
+            exatos: (f.passos.iter().filter(|p| p.sem_fim() == sem_fim))
+                .map(|p| p.nome.clone())
+                .collect(),
+            ..f.clone()
+        };
+        let (mut min, mut max) = (DVec3::INFINITY, DVec3::NEG_INFINITY);
+        for b in so(false).blocos(&v)? {
+            let (a, b) = match b {
+                // O que fica de fora dela sai: a mudança é na peça toda.
+                Bloco::Solido(Faz::Cruzar, _) => (DVec3::splat(-1000.0), DVec3::splat(1000.0)),
+                Bloco::Solido(_, m) => {
+                    let c = m.bounding_box().ok_or("a fórmula não tem volume")?;
+                    (c.min().into(), c.max().into())
+                }
+                Bloco::Pele(m) => {
+                    let (meio, r) = m.bola();
+                    (meio - DVec3::splat(r), meio + DVec3::splat(r))
+                }
+            };
+            (min, max) = (min.min(a), max.max(b));
+        }
+        let mut sem_fim = Vec::new();
+        for b in so(true).blocos(&v)? {
+            if let Bloco::Solido(_, m) = b {
+                sem_fim.push(em_obra(&m, f.lasca())?.malha());
+            }
+        }
+        let folga = DVec3::splat(EM_VOLTA);
+        Ok(Self {
+            caixa: [min - folga, max + folga],
+            sem_fim,
+        })
+    }
 }
 
 /// Todo passo exato precisa de nome, e um só de cada.
@@ -165,6 +286,7 @@ operacao! {
     const JA_DIZ_ONDE: bool = true;
 
     fn configurar(&mut self, uso: &Uso) -> Result<(), String> {
+        partes_com_nome(&self.passos)?;
         let l = self.passos.iter().enumerate();
         self.sem_nome = l.filter(|x| x.1.nome.is_empty()).map(|x| x.0).collect();
         batizar(&mut self.passos, &[])?;
@@ -175,25 +297,8 @@ operacao! {
             ..Formula::nova(self.passos.clone())
         };
         let f = pronta(f, uso)?;
-        let v = Valores::novos(&f)?;
-        let (mut min, mut max) = (DVec3::INFINITY, DVec3::NEG_INFINITY);
-        for b in f.blocos(&v)? {
-            let (a, b) = match b {
-                // O que fica de fora dela sai: a mudança é na peça toda.
-                Bloco::Solido(Faz::Cruzar, _) => (DVec3::splat(-1000.0), DVec3::splat(1000.0)),
-                Bloco::Solido(_, m) => {
-                    let c = m.bounding_box().ok_or("a fórmula não tem volume")?;
-                    (c.min().into(), c.max().into())
-                }
-                Bloco::Pele(m) => {
-                    let (meio, r) = m.bola();
-                    (meio - DVec3::splat(r), meio + DVec3::splat(r))
-                }
-            };
-            (min, max) = (min.min(a), max.max(b));
-        }
-        let folga = DVec3::splat(EM_VOLTA);
-        self.pronta = Some((f, [min - folga, max + folga]));
+        let lugar = Lugar::novo(&f)?;
+        self.pronta = Some((f, lugar));
         Ok(())
     }
 
@@ -204,12 +309,16 @@ operacao! {
     }
 
     fn aplicar(&self, cena: &mut Cena, _alvo: &[usize]) -> Result<(), String> {
-        let (nova, caixa) = self.pronta.clone().ok_or("a fórmula não foi preparada")?;
+        let (nova, lugar) = self.pronta.clone().ok_or("a fórmula não foi preparada")?;
         let i = cena.peca(&self.peca)?;
+        let real_de = cena.objetos[i].real_de().map(str::to_owned);
+        let dona = real_de.map(|de| cena.dona(&de).map(|d| (de, d.1)));
+        let dona = dona.transpose()?;
         let m = cena.matriz(i);
         let volta = (m != glam::DAffine3::IDENTITY).then(|| m.inverse().to_cols_array());
         let o = &mut cena.objetos[i];
         let antes = o.malha.clone();
+        let era = o.formula.clone();
         if o.tem_modificador() {
             return Err(format!("{} tem modificadores ligados: aplique antes", o.nome));
         }
@@ -252,47 +361,35 @@ operacao! {
                     f.letras.entry(fonte).or_default().extend(l);
                 }
                 f.erro_mm = f.erro_mm.min(self.erro_mm);
+                if let Some((de, dela)) = &dona {
+                    f.herdar(de, dela)?;
+                    f.so_o_que_usa();
+                }
             }
         }
-        o.refazer(&mut cena.materiais)?;
-        so_na_caixa([&antes, &o.malha], &m, caixa).map_err(|e| format!("{}: {e}", o.nome))
-    }
-}
-
-/// Fora da caixa da fórmula, nenhum vértice da peça pode sumir nem aparecer.
-fn so_na_caixa(
-    [a, b]: [&Malha; 2],
-    lugar: &DAffine3,
-    [min, max]: [DVec3; 2],
-) -> Result<(), String> {
-    let de = |m: &Malha| -> HashSet<[u32; 3]> {
-        m.posicoes.iter().map(|p| p.map(f32::to_bits)).collect()
-    };
-    let (x, y) = (de(a), de(b));
-    let fora = |p: &[u32; 3]| {
-        let p = lugar.transform_point3(DVec3::from(p.map(|c| f64::from(f32::from_bits(c)))));
-        (p.cmplt(min).any() || p.cmpgt(max).any()).then_some(p)
-    };
-    let mut l: Vec<DVec3> = x.symmetric_difference(&y).filter_map(fora).collect();
-    l.sort_by(|p, q| {
-        p.to_array()
-            .partial_cmp(&q.to_array())
-            .unwrap_or(Ordering::Equal)
-    });
-    match l.first() {
-        None => Ok(()),
-        Some(p) => Err(format!(
-            "a figura mudou fora do lugar da fórmula em {} pontos, como em {}",
-            l.len(),
-            mista::em_texto(*p)
-        )),
+        let partes = o.refazer(&mut cena.materiais)?;
+        soltou(o, partes, era.as_deref()).map_err(|e| format!("{}: {e}", o.nome))?;
+        let furos: Vec<Arvore> = lugar.sem_fim.iter().map(Arvore::nova).collect();
+        let [min, max] = lugar.caixa;
+        let fora = |p: DVec3| {
+            let no_furo = |a: &Arvore| a.dentro(p) || a.mais_perto(p, EM_VOLTA).is_some();
+            (p.cmplt(min).any() || p.cmpgt(max).any()) && !furos.iter().any(no_furo)
+        };
+        match mudou_onde([&antes, &o.malha], &m, &fora) {
+            None => Ok(()),
+            Some((n, p)) => Err(format!(
+                "{}: a figura mudou fora do lugar da fórmula em {n} pontos, como em {}",
+                o.nome,
+                mista::em_texto(p)
+            )),
+        }
     }
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TrocarMedida {
-    /// Em que peça. Sem dizer, em todas as que têm a medida.
+    /// Em que peça. Sem dizer, em todas as que têm a medida, se nelas o valor de hoje é o mesmo.
     #[serde(default)]
     pub peca: Option<String>,
     /// O valor novo de cada uma: um número ou uma conta. Vazio, só traz do perfil as folgas de
@@ -313,6 +410,13 @@ impl TrocarMedida {
             return Err(format!("{} não é uma peça por fórmula", o.nome));
         };
         let mut f = antes.clone();
+        let nomes = self.medidas.keys().chain(&self.confirmar);
+        if let Some((n, de)) = nomes.filter_map(|n| Some((n, f.dona_de(n)?))).next() {
+            return Err(format!(
+                "{n} é medida de {de}, e {} só a usa: troque com \"peca\": {de:?}",
+                o.nome
+            ));
+        }
         f.trocar(&self.medidas)
             .map_err(|e| format!("{}: {e}", o.nome))?;
         for n in &self.confirmar {
@@ -327,7 +431,8 @@ impl TrocarMedida {
             }
         }
         let uso = self.uso.as_ref().ok_or("falta o perfil")?;
-        o.com_formula(*f, uso, materiais)
+        let partes = o.com_formula(*f, uso, materiais)?;
+        soltou(o, partes, Some(&antes)).map_err(|e| format!("{}: {e}", o.nome))
     }
 }
 
@@ -353,12 +458,12 @@ operacao! {
         let quais: Vec<usize> = match &self.peca {
             Some(p) => vec![cena.peca(p)?],
             None => {
-                let nomes = || self.medidas.keys().chain(&self.confirmar);
-                let tem = |o: &Objeto| {
-                    let f = o.formula.as_ref();
-                    f.is_some_and(|f| nomes().all(|n| f.medidas.contains_key(n)))
-                };
-                (0..cena.objetos.len()).filter(|&i| tem(&cena.objetos[i])).collect()
+                let nomes: Vec<&String> = self.medidas.keys().chain(&self.confirmar).collect();
+                let l = cena.com_as_medidas(&nomes);
+                if let Some(d) = cena.discordam(&l, self.medidas.keys())? {
+                    return Err(d.na_operacao());
+                }
+                l
             }
         };
         if quais.is_empty() {
@@ -418,6 +523,9 @@ operacao! {
         let Some(f) = &mut o.formula else {
             return Err(format!("{} já é malha: esculpa direto", o.nome));
         };
+        if let Some(r) = &f.real {
+            return Err(format!("{} é o objeto real de {}: não se esculpe", o.nome, r.de));
+        }
         if o.casca.is_some() {
             return Err(format!(
                 "{} já tem a casca livre. Exato: {}",
@@ -479,6 +587,13 @@ operacao! {
     fn aplicar(&self, cena: &mut Cena, _alvo: &[usize]) -> Result<(), String> {
         let i = cena.peca(&self.peca)?;
         let o = &mut cena.objetos[i];
+        if let Some(de) = o.real_de() {
+            return Err(format!(
+                "{} é o objeto real de {de}, e sem a fórmula não mudaria junto: apague e traga \
+                 como outra peça",
+                o.nome
+            ));
+        }
         if o.formula.take().is_none() {
             return Err(format!("{} já é malha", o.nome));
         }

@@ -698,6 +698,10 @@ impl Leitor<'_> {
             let l = v.nomes.iter();
             l.map(|(n, lado)| (n.as_str(), *lado, niveis(n))).collect()
         };
+        if let Some((no, n)) = self.peca_dita(&ditas(l.len()), &nomes) {
+            self.i = l[n - 1].1;
+            return Ok(Some(no));
+        }
         for n in (1..=l.len()).rev() {
             let ditas = ditas(n);
             let bate = |niveis: &[Vec<String>]| niveis.iter().flatten().eq(&ditas);
@@ -782,6 +786,28 @@ impl Leitor<'_> {
         let fim = l[quanto.count().max(1) - 1].1;
         let dito = &self.texto[self.l[self.i].1..self.l[fim - 1].2];
         Err(self.nao_conheco(dito).into())
+    }
+
+    /// `peça zz` é a peça zz, e quantas palavras isso leva. O que se chama assim por inteiro
+    /// vence.
+    fn peca_dita(&self, ditas: &[&str], nomes: &[Conhecido]) -> Option<(No, usize)> {
+        let ["peca", resto @ ..] = ditas else {
+            return None;
+        };
+        let e_ela = |p: &str, dita: &str| {
+            let p = limpo(p);
+            p == dita || p.rsplit('.').next() == Some(dita)
+        };
+        let v = self.v;
+        (1..=resto.len()).rev().find_map(|n| {
+            let (dita, inteira) = (resto[..n].join(" "), ditas[..=n].join(" "));
+            let peca = v.pecas.iter().find(|p| e_ela(p, &dita))?;
+            let area = |x: &Conhecido| x.2.iter().any(|n| n.join(" ") == inteira);
+            let outra = nomes.iter().any(area)
+                || v.regioes.iter().any(|r| limpo(r) == inteira)
+                || v.pecas.iter().any(|p| e_ela(p, &inteira));
+            (!outra).then(|| (No::Peca(peca.clone()), n + 1))
+        })
     }
 
     /// Entre vários nomes, o do lado que o pedido diz logo depois; senão, pergunta.

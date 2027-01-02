@@ -8,6 +8,7 @@ use crate::{
     contrato::Dado,
     defeitos::{AREA_NULA, Cascas, Defeitos, Grupos, Papel},
     formas,
+    formula::mista::espalhar,
     impressao::Espessura,
     regiao::Regiao,
     textura::{Retoque, em_srgb},
@@ -17,7 +18,10 @@ use crate::{
 use glam::{DAffine3, DVec3};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, BTreeSet, btree_map::Entry},
+};
 
 /// Andou menos do que isto, em mm: é conta arredondada, não mudança.
 pub const PARADO: f64 = 1e-3;
@@ -30,6 +34,11 @@ const CUNHA: f64 = std::f64::consts::FRAC_1_SQRT_2;
 const LASCA: f64 = 0.1;
 /// Área de parede afinada, ou de face esmagada, que já recusa, em mm².
 pub(crate) const AREA_RUIM: f64 = 1.0;
+
+/// Para ver se uma face veio inteira de outro lugar, o lado maior dela se divide em tantas
+/// partes, nenhuma menor do que `PASSO` mm.
+const PARTES: f64 = 24.0;
+const PASSO: f64 = 0.05;
 
 /// O que a mudança precisa respeitar.
 pub struct Regras<'a> {
@@ -228,6 +237,39 @@ fn julgar_peca(
 /// Onde cada peça, pelo nome, ganhou cópias inteiras dela mesma.
 pub type Copias = BTreeMap<String, Vec<DAffine3>>;
 
+/// Como se mede a parede de uma peça por fórmula que mudou.
+#[derive(Clone, Debug, Default)]
+pub struct Lisa {
+    /// As malhas de antes e de depois com a rosca lisa. `None` é a malha de verdade.
+    pub malhas: [Option<Malha>; 2],
+    /// A peça é toda por fórmula: a beira de um furo também conta, e o veredito é o mesmo num
+    /// pedido só e em passos separados. Na figura, só conta o que saiu da superfície dela.
+    pub inteira: bool,
+    /// As partes que a mudança só levou de um lugar para outro.
+    pub levadas: Vec<Levada>,
+}
+
+/// Uma parte igual à que já havia, em outro lugar.
+#[derive(Clone, Debug)]
+pub struct Levada {
+    /// A superfície dela onde está agora.
+    pub forma: Malha,
+    /// Do lugar de agora para o de antes.
+    pub volta: DAffine3,
+}
+
+/// O que se sabe de uma peça ao julgar a forma dela.
+#[derive(Clone, Copy)]
+struct Dela<'a> {
+    peca: &'a str,
+    copias: &'a [DAffine3],
+    inteira: bool,
+    levadas: &'a [Levada],
+}
+
+/// Pelo nome da peça. A peça nova que está aqui também tem a parede medida.
+pub type Lisas = BTreeMap<String, Lisa>;
+
 /// `antes` e `depois` vêm de [`Cena::toda_no_lugar`].
 pub fn conferir(antes: &Cena, depois: &Cena, regras: &Regras) -> Conferencia {
     conferir_copias(antes, depois, regras, &Copias::new())
@@ -239,6 +281,16 @@ pub fn conferir_copias(
     depois: &Cena,
     regras: &Regras,
     copias: &Copias,
+) -> Conferencia {
+    conferir_com(antes, depois, regras, (copias, &Lisas::new()))
+}
+
+/// Como [`conferir_copias`], sabendo com que malha se mede a parede das peças por fórmula.
+pub fn conferir_com(
+    antes: &Cena,
+    depois: &Cena,
+    regras: &Regras,
+    (copias, lisas): (&Copias, &Lisas),
 ) -> Conferencia {
     let mut c = Conferencia::default();
     if let Err(e) = depois.verificar() {
@@ -269,6 +321,21 @@ pub fn conferir_copias(
     for peca in &na | &nb {
         let acha = |cena: &Cena| cena.objetos.iter().position(|o| o.nome == peca);
         let (ia, ib) = (acha(antes), acha(depois));
+        let dos_dois = [
+            ia.map(|i| &antes.objetos[i]),
+            ib.map(|i| &depois.objetos[i]),
+        ];
+        // O objeto real não se imprime: nele só se diz se mudou.
+        if dos_dois.iter().flatten().any(|o| o.e_real()) {
+            if let [Some(a), Some(b)] = dos_dois {
+                if a.malha == b.malha {
+                    continue;
+                }
+                c.mudanca.pecas.push(peca);
+            }
+            c.mudanca.vertices += dos_dois[1].map_or(0, |o| o.malha.posicoes.len());
+            continue;
+        }
         if mexe_nas_pecas && (ia.is_none() || ib.is_none()) {
             let dos_dois = (
                 ia.map(|i| &antes.objetos[i]),
@@ -280,6 +347,16 @@ pub fn conferir_copias(
                 juntas(depois, &nb)
             };
             julgar_peca(&peca, dos_dois, &resto, (regras, &travas), &mut c);
+            if let (Some(l), None, Some(o)) = (lisas.get(&peca), ia, dos_dois.1) {
+                let b = l.malhas[1].as_ref().unwrap_or(&o.malha);
+                let dela = Dela {
+                    peca: &peca,
+                    copias: &[],
+                    inteira: l.inteira,
+                    levadas: &[],
+                };
+                julgar_lisa(dela, (&vazia, b), regras, &mut c);
+            }
             continue;
         }
         let a = ia.map_or(&vazia, |i| &antes.objetos[i].malha);
@@ -347,7 +424,25 @@ pub fn conferir_copias(
                 &mut c.motivos,
             );
             let copias = copias.get(&peca).map_or(&[][..], Vec::as_slice);
-            julgar_forma((&peca, copias), (a, b), &d, regras, &mut c);
+            let lisa = lisas.get(&peca);
+            let dela = Dela {
+                peca: &peca,
+                copias,
+                inteira: lisa.is_some_and(|l| l.inteira),
+                levadas: lisa.map_or(&[], |l| &l.levadas),
+            };
+            match lisa.map(|l| &l.malhas) {
+                Some([x, y]) if x.is_some() || y.is_some() => {
+                    let sem_parede = Regras {
+                        parede_min_mm: None,
+                        ..*regras
+                    };
+                    julgar_forma(dela, (a, b), &d, &sem_parede, &mut c);
+                    let par = (x.as_ref().unwrap_or(a), y.as_ref().unwrap_or(b));
+                    julgar_lisa(dela, par, regras, &mut c);
+                }
+                _ => julgar_forma(dela, (a, b), &d, regras, &mut c),
+            }
         }
         if !cor.is_empty() {
             c.mudanca.faces_com_outra_cor += cor.len();
@@ -443,15 +538,22 @@ fn xyz(p: DVec3) -> String {
 }
 
 fn medir(cena: &Cena) -> (DVec3, DVec3, f64) {
-    let l = cena.objetos.iter().map(|o| o.malha.medir());
+    let l = cena.objetos.iter().filter(|o| !o.e_real());
+    let l = l.map(|o| o.malha.medir());
     let vazia = (DVec3::INFINITY, DVec3::NEG_INFINITY, 0.0);
-    l.fold(vazia, |s, m| {
+    let l = l.fold(vazia, |s, m| {
         (
             s.0.min(m.minimo.into()),
             s.1.max(m.maximo.into()),
             s.2 + m.volume,
         )
-    })
+    });
+    // Sem nenhuma peça, o tamanho é zero, e não infinito.
+    if l.0.x > l.1.x {
+        (DVec3::ZERO, DVec3::ZERO, 0.0)
+    } else {
+        l
+    }
 }
 
 type Travadas<'a> = Vec<(&'a str, &'a Trava, Result<Alcance, String>)>;
@@ -568,12 +670,13 @@ fn julgar_lugar(
 }
 
 fn julgar_forma(
-    (peca, copias): (&str, &[DAffine3]),
+    dela: Dela,
     (a, b): (&Malha, &Malha),
     d: &Diferenca,
     regras: &Regras,
     c: &mut Conferencia,
 ) {
+    let Dela { peca, inteira, .. } = dela;
     let mut abriu = None;
     let mut recusa = |t: String| c.motivos.push(format!("{peca}: {t}"));
     if d.andou() && !regras.altera.contains(&Dado::Forma) {
@@ -648,10 +751,57 @@ fn julgar_forma(
         }
         antes = Some((t, k));
     }
-    let Some(minimo) = regras.parede_min_mm else {
+    if let Some(minimo) = regras.parede_min_mm {
+        let depois = Espessura::nova(&arvore, &cascas);
+        let vertices = quais_medir(d, b, inteira);
+        julgar_parede(
+            dela,
+            (a, b),
+            (d, &vertices, &depois),
+            antes,
+            (regras, minimo),
+            c,
+        );
+    }
+}
+
+/// Os vértices de `b` em que se mede a parede.
+fn quais_medir<'a>(d: &'a Diferenca, b: &Malha, inteira: bool) -> Cow<'a, [u32]> {
+    if inteira {
+        Cow::Owned(d.com_a_beira(b))
+    } else {
+        Cow::Borrowed(&d.vertices)
+    }
+}
+
+/// A parede de `b`, quando ela não é a malha que se imprime.
+fn julgar_lisa(dela: Dela, (a, b): (&Malha, &Malha), regras: &Regras, c: &mut Conferencia) {
+    let Some(minimo) = regras.parede_min_mm.filter(|_| a != b) else {
         return;
     };
+    let (d, arvore) = (Diferenca::nova(a, b), Arvore::nova(b));
+    let cascas = Cascas::nova(&arvore);
     let depois = Espessura::nova(&arvore, &cascas);
+    julgar_parede(
+        dela,
+        (a, b),
+        (&d, &quais_medir(&d, b, dela.inteira), &depois),
+        None,
+        (regras, minimo),
+        c,
+    );
+}
+
+/// O que ficou mais fino do que `minimo` e não era.
+fn julgar_parede<'a>(
+    dela: Dela,
+    (a, b): (&'a Malha, &'a Malha),
+    (d, vertices, depois): (&Diferenca, &[u32], &Espessura),
+    mut antes: Option<(Arvore<'a>, Cascas)>,
+    (regras, minimo): (&Regras, f64),
+    c: &mut Conferencia,
+) {
+    let peca = dela.peca;
     let separa = !d.mesma_ligacao && regras.altera.contains(&Dado::Corte);
     if separa {
         let (t, k) = antes.get_or_insert_with(|| {
@@ -659,13 +809,13 @@ fn julgar_forma(
             let k = Cascas::nova(&t);
             (t, k)
         });
-        let (lasca, beira) = rente_ao_corte((t, k), b, d, &depois, minimo);
-        lasca.into_iter().for_each(&mut recusa);
+        let (lasca, beira) = rente_ao_corte((t, k), b, d, depois, minimo);
+        let l = lasca.into_iter();
+        c.motivos.extend(l.map(|t| format!("{peca}: {t}")));
         c.avisos.extend(beira.map(|t| format!("{peca}: {t}")));
     }
     let mut recusa = |t: String| c.motivos.push(format!("{peca}: {t}"));
-    let finos: Vec<(u32, f64)> = d
-        .vertices
+    let finos: Vec<(u32, f64)> = vertices
         .par_iter()
         .filter_map(|&v| Some((v, depois.no_vertice(v).filter(|t| *t < minimo)?)))
         .collect();
@@ -679,7 +829,7 @@ fn julgar_forma(
         (t, k)
     });
     let era = Espessura::nova(&t, &k);
-    let voltas: Vec<DAffine3> = copias.iter().map(DAffine3::inverse).collect();
+    let voltas: Vec<DAffine3> = dela.copias.iter().map(DAffine3::inverse).collect();
     let afinou: BTreeMap<u32, f64> = finos
         .into_par_iter()
         .filter(|&(v, agora)| {
@@ -730,21 +880,83 @@ fn julgar_forma(
         .collect::<Vec<_>>()
         .into_iter()
         .collect();
-    if let Some(t) = quanto_afinou(b, &afinou, minimo) {
+    let ja_era = so_andou(dela.levadas, b, &afinou, depois, (&t, &k, &era));
+    let conta = |f: usize, v: u32| !ja_era.contains(&(f, v));
+    if let Some(t) = quanto_afinou_onde(b, &afinou, minimo, &conta) {
         recusa(format!("afinou a parede: {t}"));
     }
+}
+
+/// Os cantos finos, por face e vértice, que são a parede de antes levada para outro lugar. O
+/// vértice tem de estar numa parte que só andou e já ser fino no lugar de onde veio; e a face
+/// inteira tem de vir da superfície de antes, pelo mesmo movimento: o que cresceu ou apareceu
+/// não vem.
+fn so_andou(
+    levadas: &[Levada],
+    b: &Malha,
+    afinou: &BTreeMap<u32, f64>,
+    depois: &Espessura,
+    (t, k, era): (&Arvore, &Cascas, &Espessura),
+) -> BTreeSet<(usize, u32)> {
+    let mut l = BTreeSet::new();
+    if levadas.is_empty() || afinou.is_empty() {
+        return l;
+    }
+    let faces: Vec<(usize, u32)> = (b.triangulos.iter().enumerate())
+        .flat_map(|(f, x)| x.map(|v| (f, v)))
+        .filter(|x| afinou.contains_key(&x.1))
+        .collect();
+    for parte in levadas {
+        let forma = Arvore::nova(&parte.forma);
+        let volta = |p: DVec3| parte.volta.transform_point3(p);
+        let ja_fino = |v: u32, mm: f64| {
+            let p = ponto(b, v);
+            forma.mais_perto(p, PARADO)?;
+            let q = t.mais_perto(volta(p), PARADO)?;
+            let n = parte.volta.transform_vector3(depois.normal(v)?).normalize();
+            let antes = era.em(q.ponto, n, k.da_face[q.face as usize])?;
+            Some(mm >= antes - AFINOU)
+        };
+        let vieram: BTreeSet<u32> = (afinou.par_iter())
+            .filter(|(v, mm)| ja_fino(**v, **mm).unwrap_or(false))
+            .map(|x| *x.0)
+            .collect();
+        let veio_inteira = |f: usize| {
+            let c = b.cantos(f).map(DVec3::from);
+            let [p, q, r] = c;
+            let maior = p.distance(q).max(q.distance(r)).max(r.distance(p));
+            espalhar(c, (maior / PARTES).max(PASSO))
+                .all(|p| t.mais_perto(volta(p), PARADO).is_some())
+        };
+        l.par_extend(
+            (faces.par_iter().copied()).filter(|x| vieram.contains(&x.1) && veio_inteira(x.0)),
+        );
+    }
+    l
 }
 
 /// `ficou fino demais para imprimir: 12.0 mm² abaixo de 1.2 mm, até 0.40 mm em x,y,z`,
 /// quando a área já pesa.
 fn quanto_afinou(b: &Malha, afinou: &BTreeMap<u32, f64>, minimo: f64) -> Option<String> {
-    let area: f64 = (0..b.triangulos.len())
-        .map(|f| {
-            let n = b.triangulos[f].iter();
-            tamanho(b, f) / 3.0 * n.filter(|v| afinou.contains_key(v)).count() as f64
-        })
-        .sum();
-    let (&v, mm) = afinou.iter().min_by(|x, y| x.1.total_cmp(y.1))?;
+    quanto_afinou_onde(b, afinou, minimo, &|_, _| true)
+}
+
+/// Só com os cantos, por face e vértice, em que `conta`.
+fn quanto_afinou_onde(
+    b: &Malha,
+    afinou: &BTreeMap<u32, f64>,
+    minimo: f64,
+    conta: &dyn Fn(usize, u32) -> bool,
+) -> Option<String> {
+    let mut contam = BTreeSet::new();
+    let mut area = 0.0;
+    for (f, t) in b.triangulos.iter().enumerate() {
+        let l = t.iter().filter(|v| afinou.contains_key(v) && conta(f, **v));
+        let n = l.map(|v| contam.insert(*v)).count();
+        area += tamanho(b, f) / 3.0 * n as f64;
+    }
+    let l = afinou.iter().filter(|x| contam.contains(x.0));
+    let (&v, mm) = l.min_by(|x, y| x.1.total_cmp(y.1))?;
     (area > AREA_RUIM).then(|| {
         let onde = xyz(ponto(b, v));
         format!(

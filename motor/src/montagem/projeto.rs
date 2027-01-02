@@ -20,11 +20,15 @@ use crate::{
     plugin::Autorizacao,
     regra::Forca,
     regras::fora_do_limite,
+    trabalho::Trabalho,
 };
 use glam::{DQuat, DVec3, EulerRot};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, path::Path};
+use std::{
+    collections::{BTreeMap, btree_map::Entry},
+    path::Path,
+};
 
 /// O formato que este motor lê.
 pub const FORMATO: u32 = 1;
@@ -48,16 +52,32 @@ pub struct Projeto {
     pub encaixes: Vec<Encaixe>,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Modelo {
-    pub stl: String,
+    #[serde(default)]
+    pub stl: Option<String>,
+    /// No lugar de `stl`: a pasta de um trabalho, a peça dele e, se não for a de agora, a versão.
+    #[serde(default)]
+    pub trabalho: Option<String>,
+    #[serde(default)]
+    pub peca: Option<String>,
+    #[serde(default)]
+    pub versao: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PecaDoProjeto {
-    pub stl: String,
+    #[serde(default)]
+    pub stl: Option<String>,
+    /// No lugar de `stl`: a pasta de um trabalho, a peça dele e, se não for a de agora, a versão.
+    #[serde(default)]
+    pub trabalho: Option<String>,
+    #[serde(default)]
+    pub peca: Option<String>,
+    #[serde(default)]
+    pub versao: Option<String>,
     #[serde(default)]
     pub perfil: Option<String>,
     /// Só serve quando um único perfil tem este material.
@@ -116,6 +136,9 @@ pub struct Conferido {
     pub zonas: Vec<ZonaConferida>,
     /// Tudo o que impede e o que avisa, o que impede primeiro.
     pub problemas: Vec<Achado>,
+    /// A versão lida de cada peça que veio de um trabalho.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub lidas: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -178,6 +201,9 @@ impl Projeto {
                 "{n} está em pecas e em contrapartes: use nomes diferentes"
             ));
         }
+        for (grupo, n, m) in self.modelos() {
+            m.verificar().map_err(|e| format!("{grupo}.{n}: {e}"))?;
+        }
         for (n, p) in &self.pecas {
             if p.graus.is_some() && p.lado.is_some() {
                 return Err(format!("pecas.{n}: diga graus ou lado, e não os dois"));
@@ -222,7 +248,60 @@ impl Projeto {
     }
 }
 
+/// De onde vem uma malha do projeto.
+struct De<'a> {
+    stl: &'a Option<String>,
+    trabalho: &'a Option<String>,
+    peca: &'a Option<String>,
+    versao: &'a Option<String>,
+}
+
+macro_rules! de {
+    ($x:expr) => {
+        De {
+            stl: &$x.stl,
+            trabalho: &$x.trabalho,
+            peca: &$x.peca,
+            versao: &$x.versao,
+        }
+    };
+}
+
+impl De<'_> {
+    fn verificar(&self) -> Result<(), String> {
+        match (self.stl, self.trabalho) {
+            (Some(_), None) if self.peca.is_some() || self.versao.is_some() => {
+                Err("peca e versao são de quem diz trabalho, e aqui há stl".into())
+            }
+            (Some(_), None) => Ok(()),
+            (Some(_), Some(_)) => Err("diga stl ou trabalho, e não os dois".into()),
+            (None, Some(_)) if self.peca.is_none() => {
+                Err("falta peca: qual peça do trabalho".into())
+            }
+            (None, Some(_)) => Ok(()),
+            (None, None) => Err("falta stl, ou trabalho e peca".into()),
+        }
+    }
+}
+
+impl Projeto {
+    /// Cada malha que o projeto cita, com o grupo e o nome.
+    fn modelos(&self) -> impl Iterator<Item = (&'static str, &String, De<'_>)> {
+        let pecas = self.pecas.iter().map(|(n, x)| ("pecas", n, de!(x)));
+        let outras = self.contrapartes.iter();
+        let outras = outras.map(|(n, x)| ("contrapartes", n, de!(x)));
+        let zonas = self.zonas_livres.iter();
+        pecas
+            .chain(outras)
+            .chain(zonas.map(|(n, x)| (ZONAS, n, de!(x))))
+    }
+}
+
 impl PecaDoProjeto {
+    fn diz_o_lado(&self) -> bool {
+        self.lado.is_some() || self.graus.is_some()
+    }
+
     /// A face que vai para a mesa. Sem ninguém dizer, é a de baixo.
     pub fn mesa(&self) -> Mesa {
         let baixo = DVec3::NEG_Z;
@@ -272,8 +351,17 @@ fn perfil_da(p: &Projeto, nome: &str, c: &Config) -> Result<String, String> {
     }
 }
 
+const ZONAS: &str = "zonas_livres";
+
 /// As malhas do projeto, cada uma lida uma vez.
-pub struct Malhas(BTreeMap<String, Malha>);
+#[derive(Default)]
+pub struct Malhas {
+    malhas: BTreeMap<String, Malha>,
+    /// O lado da mesa guardado na peça de um trabalho. Vale se o projeto não disser outro.
+    mesas: BTreeMap<String, Mesa>,
+    /// De que versão veio cada malha de um trabalho.
+    pub lidas: BTreeMap<String, String>,
+}
 
 /// Zona e peça podem ter o mesmo nome: a zona fica guardada com outro.
 fn da_zona(nome: &str) -> String {
@@ -283,35 +371,75 @@ fn da_zona(nome: &str) -> String {
 impl Malhas {
     /// Lê tudo o que o projeto cita, a partir de `pasta`.
     pub fn abrir(p: &Projeto, pasta: &Path) -> Result<Self, String> {
-        let pecas = p.pecas.iter().map(|(n, x)| (n.clone(), &x.stl));
-        let outras = p.contrapartes.iter().map(|(n, x)| (n.clone(), &x.stl));
-        let zonas = p.zonas_livres.iter().map(|(n, x)| (da_zona(n), &x.stl));
-        let mut l = BTreeMap::new();
-        for (nome, stl) in pecas.chain(outras).chain(zonas) {
+        let mut l = Self::default();
+        // Várias peças do mesmo trabalho leem a figura uma vez só.
+        let mut cenas: BTreeMap<_, (String, Cena)> = BTreeMap::new();
+        for (grupo, nome, de) in p.modelos() {
+            let nome = if grupo == ZONAS {
+                da_zona(nome)
+            } else {
+                nome.clone()
+            };
+            if let (Some(t), Some(peca)) = (de.trabalho, de.peca) {
+                let (v, cena) = match cenas.entry((t, de.versao)) {
+                    Entry::Occupied(x) => x.into_mut(),
+                    Entry::Vacant(x) => {
+                        let lida = do_trabalho(&pasta.join(t), de.versao.as_deref());
+                        x.insert(lida.map_err(|e| format!("{nome}: {e}"))?)
+                    }
+                };
+                let i = cena
+                    .peca(peca)
+                    .map_err(|e| format!("{nome}: {t}/{v}: {e}"))?;
+                let o = &cena.objetos[i];
+                l.malhas.insert(nome.clone(), o.malha.clone());
+                l.mesas.extend(o.mesa.map(|m| (nome.clone(), m)));
+                l.lidas.insert(nome, format!("{t}/{v}, peça {}", o.nome));
+                continue;
+            }
+            let Some(stl) = de.stl else { continue };
             let cena = arquivos::ler(&pasta.join(stl), None)?.cena.no_lugar();
             let mut o = cena.objetos.into_iter();
             let (Some(um), None) = (o.next(), o.next()) else {
                 return Err(format!("{nome}: {stl} precisa ter uma peça só, visível"));
             };
-            l.insert(nome, um.malha);
+            l.malhas.insert(nome, um.malha);
         }
-        Ok(Self(l))
+        Ok(l)
     }
 
     /// A malha de uma peça ou contraparte.
     pub fn pegar(&self, nome: &str) -> Result<&Malha, String> {
-        let m = self.0.get(nome);
+        let m = self.malhas.get(nome);
         m.ok_or_else(|| format!("não achei a malha de {nome}"))
     }
 
     pub fn trocar(&mut self, nome: &str, malha: Malha) {
-        self.0.insert(nome.into(), malha);
+        self.malhas.insert(nome.into(), malha);
     }
 
     /// Com as malhas já na memória; a de uma zona leva `zona livre ` antes do nome.
     pub fn com(l: impl IntoIterator<Item = (String, Malha)>) -> Self {
-        Self(l.into_iter().collect())
+        Self {
+            malhas: l.into_iter().collect(),
+            ..Self::default()
+        }
     }
+}
+
+/// A versão e as peças dela como vão para a impressão, com os objetos reais, no lugar em que
+/// estão umas para as outras.
+fn do_trabalho(pasta: &Path, versao: Option<&str>) -> Result<(String, Cena), String> {
+    let t = Trabalho::olhar(pasta)?;
+    let v = versao.unwrap_or(&t.estado.atual).to_owned();
+    if let Some(motivo) = t.descarte(&v) {
+        return Err(format!(
+            "{}: a {v} foi descartada ({motivo})",
+            pasta.display()
+        ));
+    }
+    let cena = t.cena(&v)?.no_lugar_com_reais();
+    Ok((v, cena))
 }
 
 /// O que vale para uma peça.
@@ -433,7 +561,8 @@ pub fn conferir_projeto(
         });
         let roscas = Roscas::from([(nome.clone(), roscas.collect())]);
         let mut cena = Cena::de(nome, malha(nome)?.clone());
-        let mesa = dela.mesa();
+        let guardada = malhas.mesas.get(nome).filter(|_| !dela.diz_o_lado());
+        let mesa = guardada.copied().unwrap_or_else(|| dela.mesa());
         cena.objetos[0].mesa = Some(mesa);
         let exame = Exame {
             config: &u.config,
@@ -586,5 +715,6 @@ pub fn conferir_projeto(
         encaixes,
         zonas: zonas.into_iter().map(|z| z.1).collect(),
         problemas,
+        lidas: malhas.lidas.clone(),
     })
 }

@@ -126,15 +126,23 @@ A porta para programas de fora, que recebem insumos e só propõem.
 
 A peça por fórmula: formas, medidas com nome e contas, que só viram triângulos na hora de juntar, conferir ou exportar.
 
+- `apelidos.rs`: Os nomes da linha dentro de `passos`: `topo` é o `diametro_topo` do cone, e `x` é o primeiro número de `posicao`.
 - `contas.rs`: As medidas da fórmula: cada nome vira um número, e o que não dá certo é recusado aqui, com o nome e o motivo.
 - `contorno.rs`: Contorno plano feito de linhas e arcos, com furos, e a troca dos arcos por lados retos com o erro sempre para o lado da folga.
+- `fora_da_caixa.rs`: O que uma parte por fórmula mudou longe dela: refazer a peça pode trocar os triângulos em volta, mas fora da caixa da parte a superfície tem de ser a mesma.
 - `formas.rs`: Cada forma da fórmula vira um sólido fechado de triângulos, com conta em `f64`.
 - `gerar.rs`: Da fórmula aos triângulos: cada passo vai para o lugar dele e entra na conta, em `f64`.
 - `guarda.rs`: O que acontece com a peça por fórmula quando uma operação de malha passa por ela: levada de lugar, a fórmula vai junto; esculpida, só na casca da peça mista.
 - `letras.rs`: As letras de um arquivo de fonte viram contornos, guardados na própria fórmula: a peça se refaz igual em outra máquina, sem o arquivo.
+- `levadas.rs`: As partes que uma troca de medida só levou de um lugar para outro: a mesma forma, sem mudar nada nela.
+- `lisa.rs`: A peça com cada rosca trocada por um cilindro liso, só para medir a parede: a ponta do fio acaba em nada, e não é a parede da peça.
+- `lista.rs`: As medidas das peças por fórmula de uma figura, uma a uma: quanto valem, de que conta saem, de onde vieram e se alguém confirmou.
 - `mista.rs`: A peça mista: a casca é malha, e se esculpe; os passos exatos entram por último, por cima dela.
+- `modelo.rs`: O texto com medidas dentro: `{aro:.1f}` vira 25.5, e trocar a medida refaz as letras.
 - `mudar.rs`: Trocar medida, levar a peça de um lugar para outro e dizer em mm o que mudou.
 - `na_pele.rs`: O contorno deitado na pele curva da figura: sulco, relevo ou só pintura.
+- `qual_peca.rs`: Trocar uma medida sem dizer a peça: vale para todas as que a têm, se nelas o valor é o mesmo.
+- `real.rs`: O objeto real em que uma peça encaixa, a contraparte dela, guardado no mesmo trabalho: usa as medidas da peça pelo nome, muda e anda junto com ela, e nunca vai para a impressora.
 - `rosca.rs`: A rosca: uma barra com o perfil básico de 60 graus.
 
 ## `motor/src/geometria`
@@ -315,21 +323,21 @@ O trabalho de uma figura: sessão, versões, critério, medidas e entrega.
 - `testes/cli/apoio`: config, figura, opcoes, saida
 - `testes/cli/areas`: area, regiao, selecionar
 - `testes/cli/fora`: insumos, plugin
-- `testes/cli/impressao`: entrega, imprimir, pecas, projeto
+- `testes/cli/impressao`: entrega, imprimir, parede_aceita, pecas, projeto
 - `testes/cli/olhar`: lado, medir, ver, vitrine
 - `testes/cli/pedidos`: arquivo, fechar, linha, ordens, pedir, problemas, terminal, treino, variar
 - `testes/cli/saber`: diario, manual
-- `testes/cli/versoes`: combinado, julgar, sessao, trabalho
+- `testes/cli/versoes`: combinado, do_zero, julgar, sessao, trabalho
 - `testes/conversor`: teste_converter, teste_referencia
 - `testes/fatiador`: teste_fatiar
 - `testes/motor`: main
 - `testes/motor/apoio`: boneco, oficina
-- `testes/motor/area`: amostras, busca, cor, frase, guia, lado, mapa, partes, pele, recibo, selecao, terreno, travadas
+- `testes/motor/area`: amostras, busca, cor, frase, guia, lado, mapa, partes, peca_inteira, pele, recibo, selecao, terreno, travadas
 - `testes/motor/arquivos`: caso, formatos
 - `testes/motor/configuracao`: camadas, presos
 - `testes/motor/escultura`: barro, blocos, borda, caminho, queda, simetria, tracar
 - `testes/motor/externo`: esforco, examinador, ficha, insumos, plugin
-- `testes/motor/formula`: contas, contorno, fora, formas, gerar, letras, na_pele, pedidos, recusas, rosca, usar
+- `testes/motor/formula`: apelidos, contas, contorno, dois_caminhos, fina_que_anda, fora, formas, furo_que_atravessa, gerar, letras, lista, modelo, na_pele, parede_sem_fio, pedidos, qual_peca, real, recusas, rosca, usar
 - `testes/motor/geometria`: biblioteca_externa, cruzar, espelho, formas, malha, obra, pintura, poligono, recorte
 - `testes/motor/imagem`: etiquetas, vistas
 - `testes/motor/medir`: camada, defeitos, fisica, impressao, medidas, primeira, regras
@@ -341,7 +349,7 @@ O trabalho de uma figura: sessão, versões, critério, medidas e entrega.
 - `testes/motor/operacoes/malha`: alisar, arrumar, corte, desencostar, furos, refazer, superficie
 - `testes/motor/operacoes/solido`: criar, parede, solidos, vao, volume
 - `testes/motor/pedido`: completar, conferencia, contrato, de_pecas, figura, linha, opcao, ordem, parecidos, pergunta, plano, verbos
-- `testes/motor/versoes`: consertar, cuidados, entrega, escolher, figura, imprimir, lembrados, mostrar, pedir, problemas, seguir, sessao, trabalho
+- `testes/motor/versoes`: consertar, cuidados, do_zero, entrega, escolher, figura, imprimir, lembrados, mostrar, pedir, problemas, seguir, sessao, trabalho
 - `testes/plugins`: teste_chanfrar, teste_inflar, teste_tombar
 - `testes/scripts`: cobertura, empacotar, entregas, fases, mapa, partes, rapido, teste_mapa, teste_partes, tudo, um_por_processo
 - `motor/tests`: casos_reais, edicao_real, fio_real, formula_real, linha_real, lista_de_areas, medidas_reais, pecas_reais, pedidos_reais, pincel_real, solidos_reais

@@ -106,7 +106,10 @@ pub fn mudou(c: &Conferencia) -> String {
         return "nada mudou".into();
     }
     let mut l = Vec::new();
-    if m.vertices > 0 {
+    // Peça nova não andou: dizer onde seria inventar um lugar.
+    if m.vertices > 0 && m.maior_mm == 0.0 {
+        l.push(format!("{} vértices", m.vertices));
+    } else if m.vertices > 0 {
         let [x, y, z] = m.onde;
         l.push(format!(
             "{} vértices, até {:.2} mm em {x:.1},{y:.1},{z:.1} ({})",
@@ -179,10 +182,18 @@ pub fn avisar(t: &Trabalho) {
 
 pub fn novo(args: &[&str], cima: Option<Cima>) -> Result<String, String> {
     let o = Opcoes::ler(args, &["nome", "altura", "estilo", "perfil"], &[])?;
-    let (&[entrada], Some(nome)) = (&o.livres[..], o.valor("nome")) else {
-        return uso("novo ENTRADA --nome NOME [--altura MM] [--perfil P] [--estilo E]");
+    let (&([] | [_]), Some(nome)) = (&o.livres[..], o.valor("nome")) else {
+        return uso("novo [ENTRADA] --nome NOME [--altura MM] [--perfil P] [--estilo E]");
     };
+    let entrada = o.livres.first().copied();
     let altura: Option<f64> = o.numero("altura")?;
+    if entrada.is_none() && altura.is_some() {
+        return Err(
+            "--altura muda o tamanho de um arquivo, e não veio nenhum: a altura da peça se diz \
+             no pedido construir"
+                .into(),
+        );
+    }
     if altura.is_some_and(|a| !(1.0..=1000.0).contains(&a)) {
         return Err("--altura vai de 1 a 1000 mm".into());
     }
@@ -191,15 +202,24 @@ pub fn novo(args: &[&str], cima: Option<Cima>) -> Result<String, String> {
     if versao.is_some() || curto.is_empty() {
         return Err(format!("{nome} não serve de nome"));
     }
-    let lida = arquivos::ler(Path::new(entrada), cima)?;
+    let lida = entrada.map(|e| arquivos::ler(Path::new(e), cima));
+    let lida = lida.transpose()?;
     let config = ativa()?;
     let ficha = Ficha {
         nome: curto.into(),
-        entrada: entrada.into(),
+        entrada: entrada.unwrap_or_default().into(),
         perfil: (o.valor("perfil").map(str::to_owned)).unwrap_or_else(|| config.perfil_padrao()),
         estilo: o.valor("estilo").unwrap_or_default().into(),
         criterio: Default::default(),
         criado_em: String::new(),
+    };
+    let Some(lida) = lida else {
+        let t = Trabalho::criar_vazio(&pasta, ficha, &config)?;
+        return Ok(format!(
+            "trabalho {} criado, v00 sem nenhuma peça\npróximo: mixer linha {nome} 'construir \
+             peca=base forma=cilindro diametro=60 altura=4'",
+            t.ficha.nome
+        ));
     };
     let t = Trabalho::criar_com(&pasta, ficha, &lida.cena, &config)?;
     let mut s = format!(
@@ -226,7 +246,11 @@ pub fn novo(args: &[&str], cima: Option<Cima>) -> Result<String, String> {
     Ok(s)
 }
 
+/// Zero e zero quando não há peça.
 pub fn alturas(cena: &Cena) -> (f64, f64) {
+    if cena.triangulos() == 0 {
+        return (0.0, 0.0);
+    }
     let l = cena.malhas().map(motor::Malha::medir);
     l.fold((f64::INFINITY, f64::NEG_INFINITY), |s, m| {
         (s.0.min(m.minimo[2]), s.1.max(m.maximo[2]))

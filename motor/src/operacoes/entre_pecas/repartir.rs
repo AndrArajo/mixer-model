@@ -361,6 +361,7 @@ operacao! {
     }
 
     const JA_DIZ_ONDE: bool = true;
+    const PECA_INTEIRA: bool = true;
 
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)

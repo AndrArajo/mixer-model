@@ -45,6 +45,10 @@ pub fn conferir(args: &[&str]) -> Result<String, Falha> {
         r.zonas.len(),
         r.problemas.len() - ruins
     )];
+    if !r.lidas.is_empty() {
+        let lidas = r.lidas.iter().map(|(n, v)| format!("{n} de {v}"));
+        l.push(format!("lido: {}", lidas.collect::<Vec<_>>().join("; ")));
+    }
     l.push(cortar(r.problemas.iter().map(uma_linha).collect(), CABEM));
     let t = l.join("\n").trim_end().to_owned();
     if r.passa { Ok(t) } else { Err(Falha::Nao(t)) }

@@ -1,7 +1,7 @@
 //! As medidas da fórmula: cada nome vira um número, e o que não dá certo é recusado aqui, com
 //! o nome e o motivo.
 
-use super::{Formula, Num};
+use super::{Formula, Num, modelo};
 use crate::{camadas::parecido, contrato::Uso, linha::Conta, medida::Medidas};
 use std::collections::BTreeMap;
 
@@ -13,6 +13,8 @@ pub const MAIOR: f64 = 1000.0;
 pub struct Valores {
     pub medidas: BTreeMap<String, f64>,
     folgas: BTreeMap<String, f64>,
+    /// Cada rosca vira o cilindro liso dela: é assim que se mede a parede.
+    pub(super) sem_fio: bool,
 }
 
 /// O tipo de encaixe em `folga(deslizante)`.
@@ -40,6 +42,7 @@ impl Valores {
         let mut v = Self {
             medidas: BTreeMap::new(),
             folgas: f.folgas.clone(),
+            sem_fio: false,
         };
         for nome in f.medidas.keys() {
             if !matches!(Conta::ler(nome), Ok(Conta::Nome(n)) if n == *nome) || nome.contains('"') {
@@ -51,6 +54,14 @@ impl Valores {
             v.fazer(f, nome, &mut vec![])?;
         }
         Ok(v)
+    }
+
+    /// As mesmas medidas, com cada rosca lisa.
+    pub(super) fn sem_fio(self) -> Self {
+        Self {
+            sem_fio: true,
+            ..self
+        }
     }
 
     /// Quanto valeu a folga de cada tipo de encaixe.
@@ -98,7 +109,7 @@ impl Valores {
         format!("não há a medida {nome}. {perto}")
     }
 
-    fn conta(&self, c: &Conta) -> Result<f64, String> {
+    pub(super) fn conta(&self, c: &Conta) -> Result<f64, String> {
         c.valor(&|n| {
             if let Some(t) = tipo_da_folga(n) {
                 let v = self.folgas.get(t).copied();
@@ -166,14 +177,21 @@ impl Formula {
             match v {
                 serde_json::Value::String(t) => l.push(t.clone()),
                 serde_json::Value::Array(x) => x.iter().for_each(|v| andar(v, l)),
-                serde_json::Value::Object(o) => o
-                    .iter()
-                    // Nestes campos o texto não é conta.
-                    .filter(|(k, _)| {
-                        !["nome", "texto", "fonte", "tipo", "norma", "nota", "faz"]
-                            .contains(&k.as_str())
-                    })
-                    .for_each(|(_, v)| andar(v, l)),
+                serde_json::Value::Object(o) => {
+                    // O texto só tem conta entre as chaves.
+                    if o.get("preenche").is_some_and(|p| *p == true)
+                        && let Some(t) = o.get("texto").and_then(|t| t.as_str())
+                    {
+                        l.extend(modelo::contas(t));
+                    }
+                    o.iter()
+                        // Nestes campos o texto não é conta.
+                        .filter(|(k, _)| {
+                            !["nome", "texto", "fonte", "tipo", "norma", "nota", "faz"]
+                                .contains(&k.as_str())
+                        })
+                        .for_each(|(_, v)| andar(v, l));
+                }
                 _ => {}
             }
         }

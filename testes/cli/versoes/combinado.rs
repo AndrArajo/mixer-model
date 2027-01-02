@@ -77,3 +77,59 @@ fn medida_com_origem_bloqueia_ou_libera_a_exportacao() {
     );
     recusa(exportar(&[]), "uso: mixer exportar");
 }
+
+#[test]
+fn medida_mostra_tambem_as_das_pecas_por_formula() {
+    let p = Pasta::nova("t-medida-formula");
+    let t = boneco(&p);
+    let op = r#"{"op": "peca_formula", "nome": "suporte", "medidas": {"altura": 8,
+        "tubo": {"valor": 4, "fonte": "pesquisa", "encaixe": true}, "corpo": "tubo + 6"},
+        "passos": [{"nome": "corpo", "forma": {"tipo": "cilindro", "diametro": "corpo",
+        "altura": "altura"}}], "posicao": [100, 0, 0]}"#;
+    corrigir(&[&t, "--op", op]).unwrap();
+    let das_pecas = "suporte: altura: 8 mm, sem origem\n\
+                     suporte: corpo: 10 mm = tubo + 6\n\
+                     suporte: tubo: 4 mm, achada em pesquisa, sem confirmar, de encaixe";
+    assert_eq!(medida(&[&t]).unwrap(), das_pecas);
+    // A versão pedida é a que vale.
+    assert_eq!(
+        medida(&[&format!("{t}/v00")]).unwrap(),
+        "nenhuma medida anotada"
+    );
+    // As do trabalho vêm primeiro, como sempre foram.
+    medida(&[&t, "pino", "6,2", "--fonte", "foto"]).unwrap();
+    let r = medida(&[&t]).unwrap();
+    assert_eq!(
+        r,
+        format!("pino: 6.2 mm, tirada de foto, sem confirmar\n{das_pecas}")
+    );
+    // Confirmar a que só existe na peça diz o pedido certo, e ele funciona.
+    recusa(
+        medida(&[&t, "tubo", "confirmar"]),
+        "`trocar peca=\"suporte\" confirmar=tubo`",
+    );
+    recusa(medida(&[&t, "altura", "confirmar"]), "não tem origem");
+    recusa(medida(&[&t, "outra", "confirmar"]), "não há a medida outra");
+    crate::linha::linha(&[&t, "trocar peca=\"suporte\" confirmar=tubo"]).unwrap();
+    diz(
+        &medida(&[&t]).unwrap(),
+        &["achada em pesquisa, confirmada, de encaixe"],
+    );
+}
+
+#[test]
+fn muitas_medidas_dao_uma_resposta_curta() {
+    let p = Pasta::nova("t-medida-muitas");
+    let t = boneco(&p);
+    let l: Vec<String> = (10..30).map(|i| format!("\"m{i}\": {i}")).collect();
+    let op = format!(
+        r#"{{"op": "peca_formula", "nome": "s", "medidas": {{{}}}, "passos": [{{"nome": "c",
+        "forma": {{"tipo": "cilindro", "diametro": 9, "altura": 5}}}}], "posicao": [100, 0, 0]}}"#,
+        l.join(", ")
+    );
+    corrigir(&[&t, "--op", &op]).unwrap();
+    let r = medida(&[&t]).unwrap();
+    assert_eq!(r.lines().count(), 10);
+    diz(&r, &["s: m18", "e mais 11 das peças por fórmula (--todas)"]);
+    assert_eq!(medida(&[&t, "--todas"]).unwrap().lines().count(), 20);
+}

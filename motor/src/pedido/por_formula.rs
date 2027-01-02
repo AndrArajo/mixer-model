@@ -7,12 +7,15 @@ use super::{
 };
 use crate::{
     camadas::parecido,
-    formula::{Cota, Curva, Faz, Num, Passo, mudar::unidade, na_pele::assentar},
+    formula::{
+        Cota, Curva, Faz, Num, Passo, apelidos::Ditos, letras::UM_DOS_DOIS, mudar::unidade,
+        na_pele::assentar,
+    },
     zona::Zona,
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 
 /// A forma pronta de um pedido curto.
@@ -42,8 +45,14 @@ pub struct Construir {
     pub forma: Option<Molde>,
     /// Cada medida é um número em mm, ou uma conta com o nome de outra: "tubo + 2 * folga(pino)".
     pub diametro: Option<Num>,
-    /// Altura, de baixo até em cima.
+    /// No lugar do diâmetro, nas formas redondas.
+    pub raio: Option<Num>,
+    /// Altura, de baixo até em cima. No texto é o corpo da fonte, e a letra costuma sair menor: para
+    /// a altura do que se vê, use altura_letra. Sem ela, o furo atravessa a peça inteira.
     pub altura: Option<Num>,
+    /// Altura do texto desenhado, de baixo até em cima, no lugar de `altura`: "25.5" e "gol" saem
+    /// com corpos diferentes.
+    pub altura_letra: Option<Num>,
     /// Largura da caixa.
     pub largura: Option<Num>,
     /// O fundo da caixa. Sem dizer, igual à largura.
@@ -64,7 +73,8 @@ pub struct Construir {
     pub passo: Option<Num>,
     /// Folga da rosca, por lado.
     pub folga: Option<Num>,
-    /// O que se escreve, com a forma texto.
+    /// O que se escreve, com a forma texto. Uma medida entre chaves entra como número e muda com
+    /// ela: "{aro:.1f}".
     pub texto: Option<String>,
     /// Quanto o texto tem de fundo.
     pub espessura: Option<Num>,
@@ -78,6 +88,12 @@ pub struct Construir {
     pub z: Option<Num>,
     /// Quantas cópias em roda, em volta do 0,0. O x diz a que distância.
     pub vezes: Option<Num>,
+    /// A peça nova é feita de partes soltas de propósito, como um texto ou um jogo de pinos.
+    #[serde(default)]
+    pub soltas: bool,
+    /// A peça nova é a contraparte desta, o objeto real em que ela encaixa. Usa as medidas dela
+    /// pelo nome, muda junto e não vai para a impressora.
+    pub contraparte_de: Option<String>,
     /// No lugar da forma pronta: medidas com nome, em JSON.
     #[serde(default)]
     pub medidas: BTreeMap<String, Cota>,
@@ -116,49 +132,73 @@ fn prefixo(parte: &str) -> String {
     format!("{t}_")
 }
 
+/// O nome que não diz nada é recusado: ele é o que se escreve depois para mudar a peça.
+fn com_nome(campo: &str, que: &str, nome: &str) -> Result<(), String> {
+    if nome.contains(char::is_alphanumeric) {
+        return Ok(());
+    }
+    Err(format!(
+        "{que} precisa de um nome, com letra ou número: {campo}"
+    ))
+}
+
 impl Construir {
-    /// Os campos de cada forma: o nome no pedido, o nome na forma e se não pode faltar.
-    fn campos(molde: Molde) -> &'static [(&'static str, &'static str, bool)] {
+    /// Os campos de cada forma, na ordem em que se dizem, e se não podem faltar. Os que têm outro
+    /// nome na forma são trocados em `apelidos.rs`, como nos passos.
+    fn campos(molde: Molde) -> &'static [(&'static str, bool)] {
         match molde {
             Molde::Caixa => &[
-                ("canto", "canto", false),
-                ("chanfro", "chanfro_topo", false),
+                ("largura", true),
+                ("fundo", false),
+                ("altura", true),
+                ("canto", false),
+                ("chanfro", false),
             ],
             Molde::Cilindro => &[
-                ("diametro", "diametro", true),
-                ("altura", "altura", true),
-                ("furo", "furo", false),
-                ("canto", "canto_topo", false),
-                ("chanfro", "chanfro_topo", false),
+                ("diametro", true),
+                ("raio", true),
+                ("altura", true),
+                ("furo", false),
+                ("canto", false),
+                ("chanfro", false),
             ],
+            // Sem altura, ele atravessa.
             Molde::Furo => &[
-                ("diametro", "diametro", true),
-                ("altura", "altura", true),
-                ("canto", "canto_topo", false),
-                ("chanfro", "chanfro_topo", false),
+                ("diametro", true),
+                ("raio", true),
+                ("altura", false),
+                ("canto", false),
+                ("chanfro", false),
             ],
             Molde::Cone => &[
-                ("diametro", "diametro", true),
-                ("topo", "diametro_topo", false),
-                ("altura", "altura", true),
+                ("diametro", true),
+                ("raio", true),
+                ("topo", false),
+                ("altura", true),
             ],
-            Molde::Esfera => &[("diametro", "diametro", true)],
-            Molde::Anel => &[("diametro", "raio", true), ("tubo", "tubo", true)],
+            Molde::Esfera => &[("diametro", true), ("raio", true)],
+            Molde::Anel => &[("diametro", true), ("raio", true), ("tubo", true)],
             Molde::Rosca => &[
-                ("diametro", "diametro", false),
-                ("passo", "passo", false),
-                ("altura", "comprimento", true),
-                ("folga", "folga", false),
-                ("chanfro", "entrada_topo", false),
+                ("diametro", false),
+                ("passo", false),
+                ("altura", true),
+                ("folga", false),
+                ("chanfro", false),
             ],
-            Molde::Texto => &[("altura", "altura", true), ("espessura", "espessura", true)],
+            Molde::Texto => &[
+                ("altura", false),
+                ("altura_letra", false),
+                ("espessura", true),
+            ],
         }
     }
 
-    fn numeros(&self) -> [(&'static str, &Option<Num>); 12] {
+    fn numeros(&self) -> [(&'static str, &Option<Num>); 14] {
         [
             ("diametro", &self.diametro),
+            ("raio", &self.raio),
             ("altura", &self.altura),
+            ("altura_letra", &self.altura_letra),
             ("largura", &self.largura),
             ("fundo", &self.fundo),
             ("furo", &self.furo),
@@ -176,32 +216,40 @@ impl Construir {
     fn passo_pronto(&self, molde: Molde, m: &mut Nomeadas) -> Result<Value, String> {
         let nome = json!(format!("{molde:?}").to_lowercase());
         let diz = nome.as_str().unwrap_or_default().to_owned();
-        let mut forma = json!({"tipo": nome});
-        let mut usados = vec![];
         let falta = |c: &str| format!("para {diz}, diga {c}");
-        if molde == Molde::Caixa {
-            let largura = self.largura.as_ref().ok_or_else(|| falta("largura"))?;
-            let x = m.por("largura", largura);
-            let y = self.fundo.as_ref().map_or(x.clone(), |v| m.por("fundo", v));
-            let z = m.por(
-                "altura",
-                self.altura.as_ref().ok_or_else(|| falta("altura"))?,
-            );
-            forma["lados"] = json!([x, y, z]);
-            usados.extend(["largura", "fundo", "altura"]);
+        if molde == Molde::Texto && self.altura.is_some() == self.altura_letra.is_some() {
+            return Err(format!("para {diz}, {UM_DOS_DOIS}"));
         }
         let numeros = self.numeros();
-        let valor = |c: &str| numeros.iter().find(|n| n.0 == c).and_then(|n| n.1.as_ref());
-        for (campo, na_forma, precisa) in Self::campos(molde) {
-            usados.push(campo);
-            match valor(campo) {
-                // O anel se diz pelo diâmetro, e a forma quer o raio.
-                Some(v) if molde == Molde::Anel => {
+        let campos = Self::campos(molde);
+        if let Some((n, _)) =
+            (numeros.iter()).find(|n| n.1.is_some() && !campos.iter().any(|c| c.0 == n.0))
+        {
+            let l: Vec<&str> = campos.iter().map(|c| c.0).collect();
+            return Err(format!("{n} não serve para {diz}. Use: {}", l.join(", ")));
+        }
+        let redonda = campos.iter().any(|c| c.0 == "raio");
+        if redonda && self.diametro.is_some() == self.raio.is_some() {
+            let e = falta("diametro ou raio");
+            return Err(if self.raio.is_some() {
+                format!("{e}, um dos dois")
+            } else {
+                e
+            });
+        }
+        let mut forma = json!({"tipo": nome});
+        for (campo, precisa) in campos {
+            let valor = numeros.iter().find(|n| n.0 == *campo);
+            match valor.and_then(|n| n.1.as_ref()) {
+                // Aqui o tubo do anel é a grossura, e na forma, o raio.
+                Some(v) if *campo == "tubo" => {
                     let n = m.por(campo, v);
-                    forma[na_forma] = json!(format!("{} / 2", n.as_str().unwrap_or_default()));
+                    forma[campo] = json!(format!("{} / 2", n.as_str().unwrap_or_default()));
                 }
-                Some(v) => forma[na_forma] = m.por(campo, v),
-                None if *precisa => return Err(falta(campo)),
+                Some(v) => forma[campo] = m.por(campo, v),
+                None if *precisa && !["diametro", "raio"].contains(campo) => {
+                    return Err(falta(campo));
+                }
                 None => {}
             }
         }
@@ -216,42 +264,31 @@ impl Construir {
             };
             match v {
                 Some(_) if !serve => return Err(format!("{campo} não serve para {diz}")),
-                Some(v) if campo == "rosca" => forma["norma"] = json!(v),
                 Some(v) => forma[campo] = json!(v),
                 None if campo == "texto" && serve => return Err(falta(campo)),
                 None => {}
             }
-        }
-        if let Some((n, _)) = numeros
-            .iter()
-            .find(|n| n.1.is_some() && !usados.contains(&n.0))
-        {
-            return Err(format!(
-                "{n} não serve para {diz}. Use: {}",
-                usados.join(", ")
-            ));
         }
         let faz = match (self.faz, molde) {
             (Some(f), _) => json!(f),
             (None, Molde::Furo) => json!(Faz::Tirar),
             (None, _) => json!(Faz::Unir),
         };
-        let mut lugar = |c: &str, v: &Option<Num>| v.as_ref().map_or(json!(0.0), |v| m.por(c, v));
-        let posicao = [
-            lugar("x", &self.x),
-            lugar("y", &self.y),
-            lugar("z", &self.z),
-        ];
-        let mut p = json!({
-            "nome": self.parte.as_deref().unwrap_or("corpo"),
-            "faz": faz, "forma": forma, "posicao": posicao,
-        });
-        if let Some(v) = &self.vezes {
-            let v = m.por("vezes", v);
-            let gira = format!("360 / {}", v.as_str().unwrap_or_default());
-            p["repetir"] = json!({"vezes": v, "gira": gira});
+        let mut p = Map::new();
+        p.insert(
+            "nome".into(),
+            json!(self.parte.as_deref().unwrap_or("corpo")),
+        );
+        p.insert("faz".into(), faz);
+        p.insert("forma".into(), forma);
+        for (c, v) in [("x", &self.x), ("y", &self.y), ("z", &self.z)] {
+            p.insert(c.into(), v.as_ref().map_or(json!(0.0), |v| m.por(c, v)));
         }
-        Ok(p)
+        if let Some(v) = &self.vezes {
+            p.insert("vezes".into(), m.por("vezes", v));
+        }
+        Ditos::default().passo(&mut p, "a forma")?;
+        Ok(Value::Object(p))
     }
 }
 
@@ -271,10 +308,29 @@ simples! {
     "construir peca=base forma=cilindro diametro=60 altura=4";
 
     fn montar(&self, m: &Mesa) -> Result<Montado, Recusa> {
-        let mut nomes = Nomeadas {
-            antes: self.parte.as_deref().map(prefixo).unwrap_or_default(),
-            l: self.medidas.clone(),
+        com_nome("peca=base", "a peça", &self.peca)?;
+        if let Some(p) = &self.parte {
+            com_nome("parte=pino", "a parte", p)?;
+            if self.soltas {
+                let t = "soltas só vale na peça nova: a parte que entra numa peça tem de encostar nela";
+                return Err(t.into());
+            }
+            if self.contraparte_de.is_some() {
+                let t = "contraparte_de só vale na peça nova: a parte segue a peça em que entra";
+                return Err(t.into());
+            }
+        }
+        let ja = m.cena.peca(&self.peca);
+        let dona = match (&self.contraparte_de, &ja) {
+            (Some(de), _) => Some(de.as_str()),
+            (None, Ok(i)) => m.cena.objetos[*i].real_de(),
+            _ => None,
         };
+        let dona = dona.map(|de| m.cena.dona(de)).transpose()?;
+        // No objeto real cada medida leva o nome dele: as sem isso são da peça.
+        let mut antes = if dona.is_some() { prefixo(&self.peca) } else { String::new() };
+        antes += &self.parte.as_deref().map(prefixo).unwrap_or_default();
+        let mut nomes = Nomeadas { antes, l: self.medidas.clone() };
         let passos = match (self.forma, &self.passos[..]) {
             (Some(f), []) => vec![self.passo_pronto(f, &mut nomes)?],
             (None, l @ [_, ..]) => {
@@ -288,7 +344,6 @@ simples! {
         let mut valores: Vec<String> = (nomes.l.iter())
             .map(|(n, c)| em_texto(n, c.num()))
             .collect();
-        let ja = m.cena.peca(&self.peca);
         let op = if let Some(parte) = &self.parte {
             let o = &m.cena.objetos[ja?];
             // A conta pode usar as medidas que a peça já tem.
@@ -296,6 +351,10 @@ simples! {
                 for (n, c) in &f.medidas {
                     nomes.l.entry(n.clone()).or_insert_with(|| c.clone());
                 }
+            }
+            for (n, v) in dona.iter().flat_map(|d| &d.1) {
+                let c = || Cota::So(Num::Valor(*v));
+                nomes.l.entry(n.clone()).or_insert_with(c);
             }
             valores.insert(0, format!("{parte} em {}", o.nome));
             json!({"op": "juntar_formula", "peca": o.nome, "medidas": nomes.l, "passos": passos})
@@ -309,7 +368,18 @@ simples! {
                     ],
                 });
             }
-            json!({"op": "peca_formula", "nome": self.peca, "medidas": nomes.l, "passos": passos})
+            let mut op = json!({
+                "op": "peca_formula", "nome": self.peca, "medidas": nomes.l, "passos": passos,
+            });
+            if self.soltas {
+                op["soltas"] = json!(true);
+            }
+            if let Some((i, _)) = dona {
+                let de = &m.cena.objetos[i].nome;
+                op["contraparte_de"] = json!(de);
+                valores.insert(0, format!("objeto real de {de}, não vai para a impressora"));
+            }
+            op
         };
         Ok(Montado {
             plano: Some(json!({"operacoes": [op]})),
@@ -322,7 +392,7 @@ simples! {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Trocar {
-    /// Em que peça. Sem dizer, em todas as que têm a medida.
+    /// Em que peça. Sem dizer, em todas as que têm a medida, se nelas o valor de hoje é o mesmo.
     pub peca: Option<String>,
     /// O nome da medida. Sem ela, só traz do perfil as folgas de agora.
     pub medida: Option<String>,
@@ -369,13 +439,28 @@ simples! {
             }
         }
         for n in l.keys().chain(&self.confirmar) {
-            if !quais.iter().any(|q| q.1.medidas.contains_key(n)) {
+            if !quais.iter().any(|q| q.1.tem_propria(n)) {
+                if let Some((nome, de)) = quais.iter().find_map(|q| Some((q.0, q.1.dona_de(n)?))) {
+                    return Err(Recusa {
+                        motivo: format!("{n} é medida de {de}, e {nome} só a usa: troque nela, e as \
+                                         duas mudam"),
+                        saidas: vec![format!("peca={de}")],
+                    });
+                }
                 let tem = quais.iter().flat_map(|q| q.1.medidas.keys());
                 let mut tem: Vec<&str> = tem.map(String::as_str).collect();
                 tem.sort_unstable();
                 tem.dedup();
                 let perto = parecido(n, tem.into_iter());
                 return Err(format!("não há a medida {n}. {perto}").into());
+            }
+        }
+        if self.peca.is_none() {
+            let nomes: Vec<&String> = l.keys().chain(&self.confirmar).collect();
+            if let Some(d) = m.cena.discordam(&m.cena.com_as_medidas(&nomes), l.keys())? {
+                let saidas = d.saidas();
+                let motivo = d.motivo;
+                return Err(Recusa { motivo, saidas });
             }
         }
         let mut op = json!({"op": "trocar_medida", "medidas": l});
@@ -538,6 +623,7 @@ simples! {
 
     fn montar(&self, m: &Mesa) -> Result<Montado, Recusa> {
         let nome = self.nome.clone().unwrap_or_else(|| "contorno".into());
+        com_nome("nome=contorno", "o contorno", &nome)?;
         let mut nomes = Nomeadas { antes: prefixo(&nome), l: self.medidas.clone() };
         let curva = json!(self.curva(&mut nomes)?);
         let largura = nomes.por("largura", &self.largura);

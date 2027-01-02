@@ -38,6 +38,24 @@ pub struct Leitura {
 /// STL, OBJ e PLY não dizem qual eixo é o de cima. Sem `cima`, vale o costume:
 /// Y no OBJ e Z nos outros dois.
 pub fn ler(caminho: &Path, cima: Option<Cima>) -> Result<Leitura, String> {
+    let l = ler_ou_vazia(caminho, cima)?;
+    if l.cena.triangulos() == 0 {
+        let porque = if l.cena.objetos.is_empty() && extensao(caminho) == "mixer" {
+            SEM_PECA
+        } else {
+            "não tem nenhum triângulo"
+        };
+        return Err(format!("{}: {porque}", caminho.display()));
+    }
+    Ok(l)
+}
+
+/// O que dizer quando um comando precisa de peça e o trabalho não tem nenhuma.
+pub const SEM_PECA: &str = "o trabalho ainda não tem peça. Faça a primeira com o pedido \
+                            `construir peca=base forma=cilindro diametro=60 altura=4`";
+
+/// Como [`ler`], aceitando a figura sem peça de um trabalho que começou do zero.
+pub fn ler_ou_vazia(caminho: &Path, cima: Option<Cima>) -> Result<Leitura, String> {
     let erro = |e: String| format!("{}: {e}", caminho.display());
     if caminho.is_dir() {
         let cena = caso::abrir_versao(caminho)?;
@@ -75,9 +93,6 @@ pub fn ler(caminho: &Path, cima: Option<Cima>) -> Result<Leitura, String> {
         }
     }
     cena.verificar().map_err(erro)?;
-    if cena.triangulos() == 0 {
-        return Err(erro("não tem nenhum triângulo".into()));
-    }
     Ok(Leitura { cena, avisos })
 }
 
@@ -85,6 +100,9 @@ pub fn ler(caminho: &Path, cima: Option<Cima>) -> Result<Leitura, String> {
 pub fn gravar_3mf(cena: &Cena, caminho: &Path, x: &tmf::Extras) -> Result<(), String> {
     let erro = |e: String| format!("{}: {e}", caminho.display());
     cena.verificar().map_err(erro)?;
+    if cena.tem_real() {
+        return gravar_3mf(&cena.sem_reais(), caminho, x);
+    }
     let pronta = crate::operacoes::com_modificadores(cena).map_err(erro)?;
     salvar(caminho, |w| tmf::gravar(&pronta, w, x))
 }
@@ -98,6 +116,8 @@ pub fn gravar(cena: &Cena, caminho: &Path) -> Result<Vec<String>, String> {
     // O que cada formato guarda, além da forma.
     let guarda: &[Dado] = match extensao.as_str() {
         "mixer" => return salvar(caminho, |w| mixer::gravar(cena, w)).map(|()| vec![]),
+        // Os outros são para imprimir ou mostrar, e o objeto real não se imprime.
+        _ if cena.tem_real() => return gravar(&cena.sem_reais(), caminho),
         // Os outros formatos não têm pilha: o que está ligado sai já feito.
         _ if cena.objetos.iter().any(crate::Objeto::tem_modificador) => {
             let pronta = crate::operacoes::com_modificadores(cena).map_err(erro)?;

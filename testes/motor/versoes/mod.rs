@@ -2,6 +2,7 @@
 
 mod consertar;
 mod cuidados;
+mod do_zero;
 mod entrega;
 mod escolher;
 mod figura;

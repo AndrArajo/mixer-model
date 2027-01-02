@@ -62,13 +62,14 @@ macro_rules! medidas {
     };
 }
 
-/// Todas, na ordem em que o relatório as mostra.
-/// As que só um projeto mede: é ele que diz com que contraparte a peça se rosqueia, e onde.
+/// As que um arquivo solto não tem: quem diz onde a rosca fica é o projeto, pela contraparte, ou a
+/// fórmula da peça.
 pub const SO_COM_A_ROSCA: [&str; 2] = [
     "parede_abaixo_do_minimo_fora_da_rosca_pct",
     "parede_abaixo_do_recomendado_fora_da_rosca_pct",
 ];
 
+/// Todas, na ordem em que o relatório as mostra.
 pub const MEDIDAS: [Medida; 36] = medidas! {
     IMPEDE "furos" "furos na malha";
     IMPEDE "arestas_ruins" "arestas com 3 faces ou mais, ou viradas";
@@ -94,8 +95,8 @@ pub const MEDIDAS: [Medida; 36] = medidas! {
     MENOR_NA_AREA "fio_mm" "o fio ou a ponta mais fina";
     UMA "parede_abaixo_do_minimo_pct" "parte da área com parede abaixo da mínima do perfil";
     UMA "parede_abaixo_do_recomendado_pct" "parte da área com parede abaixo da recomendada do perfil";
-    UMA "parede_abaixo_do_minimo_fora_da_rosca_pct" "a mesma parte abaixo da mínima, sem contar a volta das roscas do projeto";
-    UMA "parede_abaixo_do_recomendado_fora_da_rosca_pct" "a mesma parte abaixo da recomendada, sem contar a volta das roscas do projeto";
+    UMA "parede_abaixo_do_minimo_fora_da_rosca_pct" "a mesma parte abaixo da mínima, sem contar o fio das roscas";
+    UMA "parede_abaixo_do_recomendado_fora_da_rosca_pct" "a mesma parte abaixo da recomendada, sem contar o fio das roscas";
     NA_AREA "balanco_mm2" "área em balanço";
     UMA "altura_mm" "altura deitada na mesa";
     UMA "largura_mm" "tamanho em X deitada na mesa";

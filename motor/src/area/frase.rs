@@ -200,6 +200,54 @@ impl No {
             outro => outro,
         }
     }
+
+    /// As peças, quando o pedido é o nome de uma ou uma soma delas, e mais nada.
+    pub fn so_pecas(&self) -> Option<Vec<&str>> {
+        match self {
+            Self::Peca(n) => Some(vec![n]),
+            Self::Soma(a, b) => Some([a.so_pecas()?, b.so_pecas()?].concat()),
+            _ => None,
+        }
+    }
+
+    /// Se o pedido chama esta peça pelo nome, em qualquer lugar dele.
+    pub(crate) fn cita(&self, peca: &str) -> bool {
+        match self {
+            Self::Peca(n) => n == peca,
+            Self::PertoDe(_, a)
+            | Self::Filtra(a, _)
+            | Self::TiraFiltro(a, _)
+            | Self::Ajusta(a, _) => a.cita(peca),
+            Self::Soma(a, b) | Self::Tira(a, b) | Self::Cruza(a, b) => a.cita(peca) || b.cita(peca),
+            _ => false,
+        }
+    }
+
+    /// As peças que o pedido chama pelo nome. Quando ele tira ou cruza com uma parte, é a
+    /// superfície da parte que diz até onde a área vai, e a peça não conta.
+    pub(crate) fn pecas_ditas(&self) -> Vec<&str> {
+        match self {
+            Self::Peca(n) => vec![n],
+            Self::Filtra(a, _) | Self::TiraFiltro(a, _) | Self::Ajusta(a, _) => a.pecas_ditas(),
+            Self::Soma(a, b) => [a.pecas_ditas(), b.pecas_ditas()].concat(),
+            Self::Tira(a, b) | Self::Cruza(a, b) => match (a.so_pecas(), b.so_pecas()) {
+                (Some(a), Some(b)) => [a, b].concat(),
+                _ => vec![],
+            },
+            _ => vec![],
+        }
+    }
+
+    /// Se o pedido parte da figura inteira, como em "só a metade de cima".
+    pub(crate) fn diz_tudo(&self) -> bool {
+        match self {
+            Self::Tudo => true,
+            Self::Filtra(a, _) | Self::TiraFiltro(a, _) | Self::Ajusta(a, _) => a.diz_tudo(),
+            Self::Tira(a, _) => a.diz_tudo(),
+            Self::Soma(a, b) => a.diz_tudo() || b.diz_tudo(),
+            _ => false,
+        }
+    }
 }
 
 /// Número como se escreve em português, sem zeros sobrando.

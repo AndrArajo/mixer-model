@@ -586,6 +586,7 @@ pub fn mostrar(p: &Pergunta, f: &Fontes) -> Result<Resposta, String> {
                 .objetos
                 .iter()
                 .enumerate()
+                .filter(|x| !x.1.e_real())
                 .map(|(i, o)| {
                     let faces = (0..o.malha.triangulos.len() as u32).collect();
                     uma(o.nome.clone(), None, BTreeMap::from([(i, faces)]))

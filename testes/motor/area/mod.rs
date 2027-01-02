@@ -8,6 +8,7 @@ mod guia;
 mod lado;
 mod mapa;
 mod partes;
+mod peca_inteira;
 mod pele;
 mod recibo;
 mod selecao;

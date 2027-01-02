@@ -22,7 +22,7 @@ pub(crate) fn cuida(op: &str) -> bool {
 
 /// As peças por fórmula de antes da operação.
 pub(crate) struct Guarda {
-    antes: Vec<Objeto>,
+    pub(super) antes: Vec<Objeto>,
     /// As mistas que estão com a casca no lugar da malha.
     abertas: Vec<String>,
 }
@@ -68,7 +68,7 @@ impl Guarda {
     }
 
     /// Depois da operação: refaz o que dá e recusa o resto. Devolve os avisos.
-    pub fn fechar(self, cena: &mut Cena) -> Result<Vec<String>, String> {
+    pub fn fechar(&self, cena: &mut Cena) -> Result<Vec<String>, String> {
         let mut avisos = Vec::new();
         let materiais = &mut cena.materiais;
         // Peça que volta sem a fórmula e com outra malha: ninguém disse para largar.

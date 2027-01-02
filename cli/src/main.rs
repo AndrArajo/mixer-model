@@ -84,7 +84,7 @@ pub const COMANDOS: &[Comando] = comandos! {
         "consertar NOME P1 P3 | seguros [com=PLUGIN] [--simular]", "conserta, mede de novo e repete até sobrar só o que você decide", |a, _| problemas::consertar(a);
     }
     "versões" {
-        "novo ENTRADA --nome NOME [--altura MM]", "começa um trabalho", trabalho::novo;
+        "novo [ENTRADA] --nome NOME [--altura MM]", "começa um trabalho, de um arquivo ou do zero", trabalho::novo;
         "corrigir NOME PLANO.json | --op JSON", "aplica, confere e grava a versão; --mao traz mudança feita fora", |a, _| trabalho::corrigir(a);
         "fechar-local NOME --centro X,Y,Z --raio MM [--g MM] [--tunel]", "enche o vão ou o furo em volta de um ponto", |a, _| fechar::fechar_local(a);
         "ensaiar NOME PLANO.json [--variar op.campo=v1,v2]", "compara opções sem criar versão", |a, _| sessao::ensaiar(a);
@@ -258,7 +258,7 @@ fn resumo(lida: &Leitura) -> String {
         .collect();
     let mut t = format!(
         "{} peça(s), {} triângulos, {} material(is), {} imagem(ns)",
-        pecas.len(),
+        pecas.iter().filter(|&&i| !cena.objetos[i].e_real()).count(),
         cena.triangulos(),
         cena.materiais.len(),
         cena.imagens.len()
@@ -302,6 +302,9 @@ fn linha(cena: &Cena, i: usize) -> String {
     };
     if ramos > 0 {
         let _ = write!(t, ", {ramos} arestas com 3 ou mais faces");
+    }
+    if let Some(de) = cena.objetos[i].real_de() {
+        let _ = write!(t, ", objeto real de {de}, não vai para a impressora");
     }
     if !cena.objetos[i].visivel {
         t.push_str(", escondida");

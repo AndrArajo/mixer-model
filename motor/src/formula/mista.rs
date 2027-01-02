@@ -58,7 +58,7 @@ impl Exatos {
 }
 
 /// Os triângulos de `a` que `b` não tem, pelo lugar dos três cantos.
-fn so_em(a: &Malha, b: &Malha) -> Vec<u32> {
+pub(super) fn so_em(a: &Malha, b: &Malha) -> Vec<u32> {
     let chave = |m: &Malha, t: [u32; 3]| {
         let mut l = t.map(|v| m.posicoes[v as usize].map(f32::to_bits));
         l.sort_unstable();
@@ -72,7 +72,7 @@ fn so_em(a: &Malha, b: &Malha) -> Vec<u32> {
 }
 
 /// Pontos espalhados num triângulo, a no máximo `passo` mm um do outro.
-fn espalhar([a, b, c]: [DVec3; 3], passo: f64) -> impl Iterator<Item = DVec3> {
+pub(crate) fn espalhar([a, b, c]: [DVec3; 3], passo: f64) -> impl Iterator<Item = DVec3> {
     let maior = a.distance(b).max(b.distance(c)).max(c.distance(a));
     let n = (maior / passo).ceil().clamp(1.0, 400.0) as u32;
     (0..=n).flat_map(move |i| {

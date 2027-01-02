@@ -187,7 +187,7 @@ nomear "capa" = "capa + parte 12"              corrige o nome para as próximas 
 
 - **`A3`:** `ver "ÁREA"` e `mixer area` dão um código para a área. Depois, `em A3: ...` usa a mesma, sem escrever de novo. Se ela mudou desde então, o motor recusa.
 - **O que ficou de fora:** quando uma parte sem nome está ao lado da área e parece dela, o recibo avisa e traz a linha pronta para incluir.
-- **`aceitando parede`** cria uma versão marcada como forçada, e `exportar` continua travado nela. Malha aberta, área travada e mexer fora da área nunca passam.
+- **`aceitando parede`** cria uma versão marcada como forçada e aceita, com o mesmo motivo, os problemas de parede das peças que o pedido mudou, como o `aceitar P3`: o `exportar` libera, e o motivo sai no diário e, no 3MF, nos cuidados. Vale nessa versão e nas que saem dela. Se a parede piorar, volta a travar. Peça que não cai, cruzamento, malha aberta, encaixe sem confirmar e parede de outra peça continuam travando. Área travada e mexer fora da área nunca passam.
 - **`igual a`** acha o espelho sozinho. Leva só a forma; a cor vai com `com cor`. Áreas diferentes demais são recusadas.
 - **`com imagem`** mostra antes e depois, com um close quando a mudança é pequena, e em cores quando a cor muda. `sem sombra` tira a sombra.
 - **Ordens:** `ver`, `comparar v01 com v03`, `conferir tudo`, `aceitar`, `travar`, `zona livre`, `cupom`, `serviu`, `onde nasceu`, `chamar`, `exportar`, `ir para v03`. No terminal, `ajuda ordens` mostra um exemplo de cada.
@@ -205,10 +205,23 @@ esculpir peca=base exato=pinos,furo,apoio                      o resto se alisa;
 em "olho direito": contornar marca=sulco comprimento=8 altura=4 largura=0.8 profundidade=0.4
 em "olho direito": contornar marca=relevo comprimento=8 altura=4 largura=0.8 profundidade=0.4 espelhar="olho esquerdo"
 trocar medida=contorno_largura valor=1
+construir peca=base parte=passagem forma=furo diametro=3 x=10                  sem `altura`, atravessa e continua atravessando
+construir peca=base parte=numero forma=texto faz=tirar texto="{diametro:.1f}" altura_letra=5 espessura=0.6 y=-15 z="altura - 0.5"
+construir peca=eixo contraparte_de=base forma=cilindro diametro=pinos_diametro altura=8 x=20 z=8
+em "base": mover x=5                                           peça vale como área, mesmo a que acabou de nascer
 ```
 
+- **Do zero:** `mixer novo --nome NOME [--perfil P]`, sem arquivo, começa sem peça nenhuma; a primeira vem do `construir`.
 - **Formas:** caixa, cilindro, furo, cone, esfera, anel, rosca (`rosca=M10x1`) e texto. Contorno, tubo e peça de vários passos vão em `passos=[...]`, com as medidas em `medidas={...}`.
 - **Medida:** cada número ganha nome. A parte põe o dela na frente, como `pinos_diametro`. No lugar do número cabe uma conta com `+ - * /`, outra medida e `folga(TIPO)`.
+- **Origem da medida:** `medidas={"aro": {"valor": 25.5, "fonte": "pesquisa", "encaixe": true}}`. A fonte é `medida`, `foto`, `pesquisa` ou `estimada`. Medida de encaixe sem confirmar trava o `exportar`; depois de medir na peça de verdade, `trocar peca=base confirmar=aro`. `mixer medida NOME` lista as do trabalho e as das peças; `--todas`, sem corte.
+- **Furo:** sem `altura`, atravessa a peça para os dois lados. Com `canto` ou `chanfro`, diga a altura.
+- **Texto:** `altura` é o corpo da fonte, e o número sai com uns 3/4 dela. `altura_letra` é a altura do que se vê, de baixo até em cima: com o mesmo valor, "25.5" e "gol" têm corpos diferentes. Diga um dos dois.
+- **Medida dentro do texto:** `{aro}`, `{aro:.1f}` (de 0 a 6 casas, metade para cima) ou uma conta, `{aro + 2 * folga(pino):.2f}`. Muda junto com a medida. A chave de verdade é `{{` e `}}`. Cabem 60 letras, já com o número. Texto com letras separadas, como peça, pede `soltas=sim`.
+- **Dentro de `passos`** valem os nomes da linha: `largura`, `fundo` e `altura` na caixa, `topo` no cone, `rosca` e `altura` na rosca, e `x`, `y`, `z`, `vezes`. Os de antes (`lados`, `diametro_topo`, `norma`, `comprimento`, `posicao`) continuam. No anel, `tubo` em `passos` é o raio do tubo; na linha é a grossura.
+- **`trocar` sem `peca`:** com o mesmo valor em todas as peças, muda todas; com valores diferentes, pergunta em qual.
+- **Contraparte:** o objeto real em que a peça encaixa. As medidas da peça valem nela pelo nome, e as dela levam o nome dela (`eixo_altura`). Trocar a medida na peça muda as duas numa versão só. Ela não vai para a impressora nem conta como defeito. No `projeto.json`, `{"trabalho": "../base", "peca": "eixo"}` entra no lugar de `{"stl": ...}`, com `versao` se não for a atual.
+- **Parede fina, pedaço solto e peça que fecha** se conferem igual num pedido só, em passos separados e ao trocar medida.
 - **Peça que já existe:** com `parte=`, a figura ou a peça recebe só aquela parte. Trocar a medida refaz a partir da figura sem ela: não sobra marca.
 - **Esculpir:** alisar ou mover pontos de uma peça por fórmula é recusado até alguém dizer o que fica exato.
 - **`contornar`:** `marca` é `sulco`, `relevo` ou `pintura`. Curva própria vai em `curva={...}`, e linha que não fecha leva `aberta`. Não cabe na área ou a pele dobra demais: recusa e diz onde.

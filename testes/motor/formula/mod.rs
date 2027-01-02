@@ -1,13 +1,22 @@
 //! Testes da peça por fórmula.
 
+mod apelidos;
 mod contas;
 mod contorno;
+mod dois_caminhos;
+mod fina_que_anda;
 mod fora;
 mod formas;
+mod furo_que_atravessa;
 mod gerar;
 mod letras;
+mod lista;
+mod modelo;
 mod na_pele;
+mod parede_sem_fio;
 mod pedidos;
+mod qual_peca;
+mod real;
 mod recusas;
 mod rosca;
 mod usar;

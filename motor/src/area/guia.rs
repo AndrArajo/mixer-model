@@ -35,6 +35,8 @@ pub struct Achada {
     pub zona: Zona,
     /// Como a descrição foi entendida e o que nela é estranho.
     pub avisos: Vec<String>,
+    /// As peças da figura que a área pega, quando ela é o nome de uma ou uma soma delas.
+    pub pecas: Vec<usize>,
 }
 
 impl Guia {
@@ -75,7 +77,18 @@ impl Guia {
                 None => vec![false; n],
             }
         };
-        Ok((0..posta.objetos.len()).map(uma).collect())
+        let mut l: Vec<Vec<bool>> = (0..posta.objetos.len()).map(uma).collect();
+        // O objeto real só entra na área de quem o chamou pelo nome. Da superfície já achada o
+        // nome sumiu: ela é dele se não pega nenhuma peça que se imprime.
+        let real = |i: usize| posta.objetos[i].e_real();
+        let das_outras = (l.iter().enumerate()).any(|(i, l)| !real(i) && l.contains(&true));
+        let achado = matches!(zona, Zona::Forma(Forma::Superficie { .. })) && !das_outras;
+        for (i, l) in l.iter_mut().enumerate() {
+            if real(i) && !achado && !achada.pecas.contains(&i) {
+                l.fill(false);
+            }
+        }
+        Ok(l)
     }
 
     fn procurar(
@@ -110,6 +123,7 @@ impl Guia {
             return Ok(Achada {
                 zona: zona.clone(),
                 avisos: vec![],
+                pecas: vec![],
             });
         }
         let t = Terreno::novo(posta);
@@ -132,7 +146,7 @@ impl Guia {
         if !mudar_pode
             && !matches!(no, No::Regiao(_))
             && let (Some(_), Some((m, a))) = (pedido, b.mapa)
-            && let Some(mudou) = m.mudou(&t, a, &area)
+            && let Some(mudou) = m.mudou_no(&t, a, &area, &no)
         {
             return Err(format!(
                 "zona: {mudou}. Confira com `mixer area` e aceite com `mixer partes NOME --confirmar`"
@@ -152,6 +166,7 @@ impl Guia {
             return Ok(Achada {
                 zona: zona.clone(),
                 avisos: vec![],
+                pecas: vec![],
             });
         };
         let mut avisos = vec![format!("zona entendida como: {}", r.entendi)];
@@ -163,7 +178,15 @@ impl Guia {
         } else {
             Zona::Forma(Forma::da_area(&t, &area))
         };
-        Ok(Achada { zona, avisos })
+        let ditas = no.so_pecas().unwrap_or_default();
+        let pecas = (0..posta.objetos.len())
+            .filter(|&i| ditas.contains(&posta.objetos[i].nome.as_str()))
+            .collect();
+        Ok(Achada {
+            zona,
+            avisos,
+            pecas,
+        })
     }
 
     /// A mesma coisa para uma figura ainda fora do lugar e sem nada esperado.

@@ -313,7 +313,8 @@ impl Plugin {
             }
             let a = self.arquivo(&pasta, r.formula.as_ref(), "fórmula")?;
             let texto = fs::read_to_string(&a).map_err(|e| e.to_string())?;
-            let nova = Formula::escrita(&texto).map_err(|e| format!("{}: {e}", self.nome()))?;
+            let lida = Formula::com_ditos(&texto).map_err(|e| format!("{}: {e}", self.nome()));
+            let (nova, ditos) = lida?;
             let i = cena.peca(&pacote.encaixe.peca)?;
             let uso = Uso {
                 perfil: m.perfil.clone(),
@@ -325,13 +326,16 @@ impl Plugin {
             // Onde a peça está e o que nela é exato quem diz é o motor.
             let velha = o.formula.as_ref();
             let velha = velha.ok_or_else(|| format!("{} não é uma peça por fórmula", o.nome))?;
-            let nova = Formula {
+            let mut nova = Formula {
                 lugar: velha.lugar,
                 exatos: velha.exatos.clone(),
                 margem_mm: velha.margem_mm,
                 ..nova
             };
-            o.com_formula(nova, &uso, &mut cena.materiais)?;
+            nova.marcar_textos(Some(velha))
+                .map_err(|e| format!("{}: {e}", self.nome()))?;
+            let feita = o.com_formula(nova, &uso, &mut cena.materiais);
+            feita.map_err(|e| ditos.no_erro(e))?;
             return Ok(cena);
         }
         if r.malha.is_some() || r.imagem.is_none() {

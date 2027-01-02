@@ -117,7 +117,7 @@ impl Recibo {
             l.push("é quase a figura inteira".into());
         }
         if let Some((m, a)) = b.mapa {
-            l.extend(m.mudou(b.t, a, area));
+            l.extend(m.mudou_no(b.t, a, area, no));
         }
         self.alertas = l;
     }

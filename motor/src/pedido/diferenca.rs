@@ -65,6 +65,17 @@ impl Diferenca {
         !self.antes.is_empty() || !self.depois.is_empty()
     }
 
+    /// Os vértices novos e também os cantos das faces novas, mesmo na superfície de antes. A parede reta
+    /// de um furo só tem ponto na beira: sem eles, a parede fina que ela deixa não aparece.
+    pub(super) fn com_a_beira(&self, b: &Malha) -> Vec<u32> {
+        let l = b.triangulos.iter().zip(&self.iguais);
+        let l = l.filter(|x| x.1.is_none()).flat_map(|x| x.0);
+        let mut l: Vec<u32> = l.chain(&self.vertices).copied().collect();
+        l.par_sort_unstable();
+        l.dedup();
+        l
+    }
+
     pub fn nova(a: &Malha, b: &Malha) -> Self {
         if a.posicoes.len() == b.posicoes.len() && (a.triangulos == b.triangulos || espelhada(a, b))
         {

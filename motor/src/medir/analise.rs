@@ -1,7 +1,7 @@
 //! A análise completa de uma figura, peça por peça.
 
 use crate::{
-    Arvore, Cena, Malha, Mancha, Objeto, Vizinhanca,
+    Arvore, Cena, Malha, Mancha, Material, Objeto, Vizinhanca,
     camada::{
         Escada, ForaDaCamada, PinoFraco, apoio_errado, escadas, fora_da_camada, levar, para_a_mesa,
         pinos_em_pe,
@@ -17,7 +17,7 @@ use crate::{
     imprimir::{Achado, diagnosticar},
     primeira::Primeira,
     regra::{Forca, Regra},
-    regras::{Avaliada, NaArea, avaliar, medida, unidade},
+    regras::{Avaliada, NaArea, SO_COM_A_ROSCA, avaliar, medida, unidade},
     zona::{Alcance, MARGEM, Zona},
 };
 use glam::DVec3;
@@ -25,9 +25,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Muda quando a conta muda, para a análise guardada não valer mais.
-pub const VERSAO: u32 = 6;
+pub const VERSAO: u32 = 7;
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Relatorio {
     pub versao: u32,
     pub perfil: String,
@@ -162,7 +162,8 @@ pub fn analisar_de_novo(
 ) -> Result<Relatorio, String> {
     let pronta = |o: &Objeto| {
         let igual = |a: &&Objeto| {
-            a.nome == o.nome && a.mesa == o.mesa && a.soltas == o.soltas && a.malha == o.malha
+            let pose = a.nome == o.nome && a.mesa == o.mesa && a.soltas == o.soltas;
+            pose && a.com_fio.is_some() == o.com_fio.is_some() && a.malha == o.malha
         };
         antes.0.objetos.iter().find(igual)?;
         antes.1.pecas.iter().find(|p| p.nome == o.nome).cloned()
@@ -215,17 +216,22 @@ fn contar(
             r.falar(forca, texto, p);
         }
     }
+    // Medir a peça de novo sem o fio só vale a pena se alguma regra pergunta.
+    let sem_fio = regras
+        .iter()
+        .any(|(_, r)| r.forca != Forca::Desligada && SO_COM_A_ROSCA.contains(&r.medida.as_str()));
     let mut detalhes = Vec::new();
     for o in &cena.objetos {
         let (p, mut d) = match pronta(o) {
             Some(p) => (p, None),
             None => {
-                let (p, d) = peca(
-                    o,
-                    &limites,
-                    encaixes.pino.em_pe_diametro_min_mm,
-                    roscas.get(&o.nome).map_or(&[], Vec::as_slice),
-                );
+                let roscas = roscas.get(&o.nome).map_or(&[][..], Vec::as_slice);
+                let em_pe = encaixes.pino.em_pe_diametro_min_mm;
+                let (mut p, d) = peca(o, &limites, em_pe, roscas);
+                // Com a contraparte à mão vale ela, que diz também onde a rosca fica.
+                if sem_fio && roscas.is_empty() {
+                    p.parede.fora_da_rosca = na_lisa(o, &cena.materiais, &limites);
+                }
                 (p, Some(d))
             }
         };
@@ -421,6 +427,17 @@ impl Relatorio {
             p.seguro = a.seguro;
         }
     }
+}
+
+/// A parede da peça por fórmula medida sem o fio das roscas dela: a crista acaba em nada, e não é
+/// a parede. `None` quando ela não tem rosca, ou não dá para refazer: aí vale a peça com o fio.
+fn na_lisa(o: &Objeto, materiais: &[Material], perfil: &Perfil) -> Option<ForaDaRosca> {
+    let m = o.com_fio.as_ref()?.lisa(materiais)?;
+    let arvore = Arvore::nova(&m);
+    let cascas = Cascas::nova(&arvore);
+    let e = Espessura::nova(&arvore, &cascas);
+    let nas_faces = e.nas_faces(&e.em_todos(), perfil.parede_recomendada_mm);
+    Some(ForaDaRosca::medir(&nas_faces, &[], perfil))
 }
 
 fn peca(o: &Objeto, perfil: &Perfil, em_pe: f64, roscas: &[DeRosca]) -> (Peca, Detalhe) {

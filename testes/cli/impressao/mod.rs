@@ -2,5 +2,6 @@
 
 mod entrega;
 mod imprimir;
+mod parede_aceita;
 pub mod pecas;
 mod projeto;

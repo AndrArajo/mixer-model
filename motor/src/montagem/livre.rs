@@ -105,7 +105,7 @@ pub fn invadiu(
                     .any(|p| depois.peca(p).is_ok_and(|i| depois.objetos[i].nome == peca))
         };
         let mudaram: Vec<(usize, Vec<DVec3>)> = (0..depois.objetos.len())
-            .filter(|&i| vale(&depois.objetos[i].nome))
+            .filter(|&i| vale(&depois.objetos[i].nome) && !depois.objetos[i].e_real())
             .map(|i| {
                 let o = &depois.objetos[i];
                 let era = antes.objetos.iter().find(|a| a.nome == o.nome);

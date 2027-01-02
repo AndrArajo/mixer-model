@@ -562,8 +562,8 @@ A figura continua em triângulos: rosto e cabelo esculpidos não têm fórmula. 
 - [x] 8B.14 Segundo prompt para o projeto de geometria, como o da 7.23: peça nova pode nascer no motor; as antigas continuam no `build123d`.
 
 **Ficou em aberto:**
-- [ ] 8B.17 Seguir a parte de fórmula do `PROMPT_GEOMETRIA_0.8.1.md` numa cópia do projeto de geometria: só dá depois de publicar uma versão com a 8B.
-- [ ] 8B.18 Aresta fina que já existia e só mudou de lugar não devia recusar a troca de medida (cupom M10, `altura` de 10 para 12). Hoje dá para aceitar com o motivo.
+- [x] 8B.17 Seguir a parte de fórmula do `PROMPT_GEOMETRIA_0.8.1.md` numa cópia do projeto de geometria: só dá depois de publicar uma versão com a 8B.
+- [x] 8B.18 Aresta fina que já existia e só mudou de lugar não devia recusar a troca de medida (cupom M10, `altura` de 10 para 12). Hoje dá para aceitar com o motivo.
 
 **Pronto quando:** três peças já entregues do projeto de geometria (uma com rosca, uma com contorno esticado e uma com texto), refeitas por fórmula, ficam a até 0,02 mm do STL de lá; trocar uma medida é um pedido só, e a peça nova passa na conferência; os pinos da sololeving v215, por fórmula, dão a mesma folga de hoje; a eudes47 ganha uma base por fórmula e troca de diâmetro sem mudar a figura; uma base com pinos, alisada só na lateral, mantém furos e pinos a até 0,01 mm da fórmula, antes e depois de trocar a folga; o contorno do olho direito da sololeving e o de uma sobrancelha da eudes47 (os olhos dela ficam atrás dos óculos) saem por fórmula com a profundidade a até 0,02 mm do pedido em toda a volta, e trocar a largura não deixa marca da anterior; e os arquivos antigos abrem iguais.
 
@@ -715,29 +715,58 @@ Pedido do André de 31/12/2026, depois de usar a 0.8.1 para nascer peça sob med
 **Regras do pedido:** reproduzir cada item antes de consertar e dizer o que não for defeito. Nada se compensa do lado de quem usa. Cada item tem teste que falha antes e passa depois, e o `mixer ref` atualizado. O veredito de projeto que passa hoje no `conferir-projeto` não muda sem mostrar os números ao André antes.
 
 **Defeitos** (perfil `geo_petg`)
-- [ ] 9B.1 Passo separado é recusado, e o mesmo desenho num pedido só, com `passos=[...]`, passa. O terceiro passo diz "a figura mudou fora do lugar da fórmula em 1 pontos, como em -3.06,-14.07,0.00", na junção da aba com o anel:
+- [x] 9B.1 Passo separado é recusado, e o mesmo desenho num pedido só, com `passos=[...]`, passa. O terceiro passo diz "a figura mudou fora do lugar da fórmula em 1 pontos, como em -3.06,-14.07,0.00", na junção da aba com o anel:
 ```
 construir peca=g forma=cilindro diametro=28.8 altura=3
 construir peca=g parte=aba forma=caixa largura=18 fundo=9 altura=2 y=-17.9
 construir peca=g parte=furo forma=furo diametro=25.6 altura=3
 ```
-- [ ] 9B.2 Rosca como segundo passo é recusada por parede fina; num pedido só, com `passos`, é aceita. A checagem de parede tem de dar o mesmo resultado nos dois caminhos.
+- [x] 9B.2 Rosca como segundo passo é recusada por parede fina; num pedido só, com `passos`, é aceita. A checagem de parede tem de dar o mesmo resultado nos dois caminhos.
   - cilindro de 26 × 8 mm e depois `parte=fio forma=rosca faz=tirar rosca=M20x1.5 folga="folga(rosca)" altura=8`: "27,9 mm² abaixo de 0.8 mm, até 0,02 mm". Com diâmetro 40 dá igual: é a ponta do fio, não a parede da peça;
   - com `chanfro=1`, 20,6 mm². Rosca macho sobre uma base: 3,0 mm², até 0,41 mm.
-- [ ] 9B.3 Erro que não diz o que corrigir. Medida `{"valor": 9, "fonte": "usuario", "encaixe": true}` (também `padrao`, `derivada` e medida sem fonte) dá "data did not match any variant of untagged enum Cota". Dizer as fontes que valem: `medida`, `foto`, `pesquisa` e `estimada`. Procurar outros erros crus como este.
-- [ ] 9B.4 `altura` do texto é o corpo da fonte, e o manual diz "de baixo até em cima". Com DejaVu Bold, `altura=3.7817 texto=25.5` desenha dígitos de 2,86 mm; só `altura=5` dá os 3,78. Ou passa a ser a altura da letra desenhada, ou o manual diz que é o corpo. Peça já guardada não pode mudar de tamanho sozinha.
-- [ ] 9B.5 `em "zz": apagar_peca` é recusado com "apagaria a figura inteira: diga em objeto". Pelo `corrigir --op`, com `objeto`, funciona.
-- [ ] 9B.6 `mixer medida NOME` diz "nenhuma medida anotada" num trabalho com medidas de encaixe na fórmula.
+- [x] 9B.3 Erro que não diz o que corrigir. Medida `{"valor": 9, "fonte": "usuario", "encaixe": true}` (também `padrao`, `derivada` e medida sem fonte) dá "data did not match any variant of untagged enum Cota". Dizer as fontes que valem: `medida`, `foto`, `pesquisa` e `estimada`. Procurar outros erros crus como este.
+- [x] 9B.4 `altura` do texto é o corpo da fonte, e o manual diz "de baixo até em cima". Com DejaVu Bold, `altura=3.7817 texto=25.5` desenha dígitos de 2,86 mm; só `altura=5` dá os 3,78. Ou passa a ser a altura da letra desenhada, ou o manual diz que é o corpo. Peça já guardada não pode mudar de tamanho sozinha.
+- [x] 9B.5 `em "zz": apagar_peca` é recusado com "apagaria a figura inteira: diga em objeto". Pelo `corrigir --op`, com `objeto`, funciona.
+- [x] 9B.6 `mixer medida NOME` diz "nenhuma medida anotada" num trabalho com medidas de encaixe na fórmula.
 
 **Mais dinâmico**
-- [ ] 9B.7 Começar do zero: `mixer novo --nome N`, sem arquivo. Hoje se começa de um cubo de 1 mm que se apaga depois, e enquanto ele existe o `exportar` recusa, porque tomba.
-- [ ] 9B.8 Texto a partir de medida: `texto="{aro:.1f}"`. Hoje o `trocar` muda o furo, e o número gravado fica antigo.
-- [ ] 9B.9 Os mesmos nomes na linha e em `passos`. A linha usa `largura`, `fundo`, `altura` e `topo`; dentro de `passos`, a caixa é `lados:[x,y,z]` e o cone é `diametro_topo`. Os nomes antigos continuam aceitos. O erro mostra só a forma pedida, e não todas de uma vez.
-- [ ] 9B.10 Contraparte por fórmula ligada à peça: declarar o objeto real com as mesmas medidas. Um `trocar` atualiza a peça e a contraparte, e o `conferir-projeto` vale sem refazer a contraparte por fora.
-- [ ] 9B.11 STEP da peça por fórmula: ver se é viável e responder ao André. O caminho previsto é o `mixer-cad-plugin` (17.4), que não depende das etapas 11 a 16 e pode ser adiantado: aqui se confere, com três peças, se a fórmula entregue pela porta da 8B.13 basta para gravar as faces exatas, e o que faltar entra no motor.
-- [ ] 9B.12 Trazidos da 8B: 8B.17 (seguir o prompt numa cópia do projeto de geometria) e 8B.18 (aresta fina que já existia e só mudou de lugar).
+- [x] 9B.7 Começar do zero: `mixer novo --nome N`, sem arquivo. Hoje se começa de um cubo de 1 mm que se apaga depois, e enquanto ele existe o `exportar` recusa, porque tomba.
+- [x] 9B.8 Texto a partir de medida: `texto="{aro:.1f}"`. Hoje o `trocar` muda o furo, e o número gravado fica antigo.
+- [x] 9B.9 Os mesmos nomes na linha e em `passos`. A linha usa `largura`, `fundo`, `altura` e `topo`; dentro de `passos`, a caixa é `lados:[x,y,z]` e o cone é `diametro_topo`. Os nomes antigos continuam aceitos. O erro mostra só a forma pedida, e não todas de uma vez.
+- [x] 9B.10 Contraparte por fórmula ligada à peça: declarar o objeto real com as mesmas medidas. Um `trocar` atualiza a peça e a contraparte, e o `conferir-projeto` vale sem refazer a contraparte por fora.
+- [x] 9B.11 STEP da peça por fórmula: ver se é viável e responder ao André. O caminho previsto é o `mixer-cad-plugin` (17.4), que não depende das etapas 11 a 16 e pode ser adiantado: aqui se confere, com três peças, se a fórmula entregue pela porta da 8B.13 basta para gravar as faces exatas, e o que faltar entra no motor.
+- [x] 9B.12 Trazidos da 8B: 8B.17 (seguir o prompt numa cópia do projeto de geometria) e 8B.18 (aresta fina que já existia e só mudou de lugar).
+- [x] 9B.13 **Avaliar os pedidos inteiros (pedido do André de 31/12/2026):** usar `construir`, `trocar`, `esculpir`, `contornar` e a linha como quem faz uma peça de verdade, e procurar o que mais atrapalha, além dos itens acima. Fazer cedo, para os consertos já nascerem juntos.
+  - o mesmo desenho por todos os caminhos (linha, passos separados, `passos=[...]`, arquivo da figura, `corrigir --op`) dá a mesma malha e o mesmo veredito;
+  - cada erro diz o que corrigir, com um exemplo que funciona: nenhum texto cru de biblioteca. O manual bate com o que o motor faz, e todo exemplo dele roda;
+  - trocar medida, desfazer, repetir e exportar depois de vários passos; medida ligada a outra; nome repetido, vazio, com acento; zero, negativo, enorme; ordem trocada das partes;
+  - a lista sai com o que é defeito, o que é falta e o que está certo, com o comando que mostra. Defeito pequeno do mesmo tipo se conserta aqui; o que mudar o jeito de usar ou for grande vai para o André decidir.
+- [x] 9B.14 `trocar` sem dizer a peça: quando mais de uma tem a medida, com valores diferentes, o motor pergunta qual. Com valores iguais, muda todas, como hoje (André, 31/12/2026).
+- [x] 9B.15 Furo sem `altura` atravessa a peça, e continua atravessando quando a altura dela muda. Com `altura`, fica como hoje (André, 31/12/2026).
+- [x] 9B.16 `exportar`, `analisar` e `validar` de peça por fórmula com rosca: medir a parede sem contar o fio. Hoje a luva M52 é recusada com 2,66%, limite 0,5%, e o `conferir-projeto` a passa (André, 31/12/2026).
+- [x] 9B.17 `aceitando parede "por quê"` passa a liberar o `exportar`, como o `aceitar P3` (André, 31/12/2026).
 
 **Pronto quando:** cada item reproduzido tem o teste e o número de antes e depois, e o que não era defeito está explicado; o gabarito refeito em passos separados e num pedido só dá a mesma malha, a até 0,02 mm do entregue; os projetos de geometria dão no `conferir-projeto` o mesmo veredito de antes, ou a diferença foi mostrada antes; versão nova com notas e soma, publicada só com o ok do André.
+
+## Etapa 9C: um critério só para a parede fina (P)
+
+Ficou fora da 0.8.2 (André, 31/12/2026). Muda o que o motor recusa: **antes de valer, mostrar ao André os vereditos de antes e depois.** Detalhes medidos no fim da 9B:
+
+| Exemplo (perfil `geo_petg`) | Hoje |
+|---|---|
+| Placa de 100 × 60 × 5 mm, furo cego de 3 mm que deixa 0,5 mm de fundo | `construir` recusa (1 mm² fixo no código); `analisar` e `conferir-projeto` passam (0,1%, limite 0,5%) |
+| A área fina dessa placa | o `construir` diz 28,4 mm² até 0,73 mm; são 7,1 mm² e 0,50 mm |
+| Aleta de 0,5 mm já aceita, de 12 para 20 mm de altura | a troca passa sem dizer nada; o `exportar` recusa: "piorou", de 11,07% para 17,17% |
+| A mesma aleta, andando 16 mm | a troca e o `exportar` passam. Fica assim (André, 31/12/2026) |
+
+- [ ] 9C.1 O mesmo critério de parede em todos os comandos, vindo do perfil, e não do código.
+- [ ] 9C.2 Medir só a área que é fina, com pontos espalhados na face, e não um terço de cada triângulo que toca um ponto fino.
+- [ ] 9C.3 Ao trocar medida, recusar quando a parede fina já aceita cresce, comparando a área fina de cada parte. Folga proposta, a medir: 1 mm² e 1%. Crescer aos poucos também conta: comparar com a versão em que ela foi aceita.
+- [ ] 9C.4 A resposta da troca avisa quando a parede aceita cresce ou anda.
+- [ ] 9C.5 No perfil padrão `fdm`, ver duas diferenças para o `geo_petg`: parede aceita que anda mais de uns 8,8 mm trava o `exportar`; e peça por fórmula com rosca ainda é recusada por causa do fio, porque a regra "fora da rosca" só existe na configuração do projeto de geometria (porca de 26 mm com M20x1.5).
+- [ ] 9C.6 Arquivo que não existe responde em inglês ("No such file or directory") em `analisar`, `info`, `render` e `conferir-projeto`. Dizer em português o que falta e, se for nome de trabalho, o caminho certo.
+
+**Pronto quando:** a placa e a aleta dão a mesma resposta em todos os comandos; a área medida bate com a conta à mão; a tabela de vereditos de antes e depois (os projetos de geometria, os trabalhos por fórmula, a eudes47 e a sololeving) foi mostrada ao André e aceita.
 
 ## Etapa 10: escultura guiada por números (G)
 

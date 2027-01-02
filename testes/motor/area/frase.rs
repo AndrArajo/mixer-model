@@ -1,7 +1,7 @@
 //! Passos 4.4, 4.5, 4.7 e 4.10: o que a pessoa escreve e o que o motor entende.
 
 use motor::{
-    frase::{Parada, Pergunta, Vocabulario, escolha, ler, limpo},
+    frase::{Para, Parada, Pergunta, Vocabulario, escolha, ler, limpo},
     lado::Lado,
 };
 
@@ -300,4 +300,50 @@ fn pergunta_com_muitas_opcoes_cabe_na_tela() {
     assert!(t.lines().count() <= 10, "{t}");
     let erro: String = Parada::from("não deu").into();
     assert_eq!(erro, "não deu");
+}
+
+/// A figura olha para -Y: a direita dela é -X.
+#[test]
+fn cada_lado_aponta_para_onde_a_figura_diz() {
+    for (palavra, nome, para, vetor) in [
+        ("frente", "da frente", Para::Frente, [0.0, -1.0, 0.0]),
+        ("costas", "das costas", Para::Costas, [0.0, 1.0, 0.0]),
+        ("cima", "de cima", Para::Cima, [0.0, 0.0, 1.0]),
+        ("baixo", "de baixo", Para::Baixo, [0.0, 0.0, -1.0]),
+        (
+            "direita",
+            "da direita da figura",
+            Para::Direita,
+            [-1.0, 0.0, 0.0],
+        ),
+        (
+            "esquerda",
+            "da esquerda da figura",
+            Para::Esquerda,
+            [1.0, 0.0, 0.0],
+        ),
+    ] {
+        assert_eq!(para.vetor(), vetor, "{palavra}");
+        let deu = entendi(&format!("camisa virada para a {palavra}"));
+        assert_eq!(deu, format!("camisa, só a face {nome}"));
+    }
+}
+
+/// Só o que fala da figura inteira passa a falar da parte. O que já tem nome continua igual.
+#[test]
+fn o_pedido_feito_para_uma_parte_fala_dela() {
+    for (pedido, quer) in [
+        ("tudo", "parte 5"),
+        ("camisa", "camisa"),
+        ("vermelho", "parte 5, só o que é vermelho"),
+        ("tudo - gola", "parte 5, sem camisa > gola"),
+        ("tudo sem costas", "parte 5, sem a face das costas"),
+        ("camisa + tudo", "camisa mais parte 5"),
+        ("tudo & casaco", "o que parte 5 e casaco têm em comum"),
+        ("tudo, crescer 1 mm", "parte 5, mais 1 mm em volta"),
+        ("até 8 mm da gola", "até 8 mm em volta de camisa > gola"),
+    ] {
+        let no = ler(pedido, &nomes()).unwrap().na_parte(5);
+        assert_eq!(no.to_string(), quer, "{pedido}");
+    }
 }

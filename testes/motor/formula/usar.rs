@@ -15,13 +15,13 @@ use motor::{
 use serde_json::{Value, json};
 use std::f64::consts::PI;
 
-struct Mesa {
-    s: Sessao,
+pub(super) struct Mesa {
+    pub(super) s: Sessao,
     pasta: Pasta,
 }
 
 impl Mesa {
-    fn nova(nome: &str, cena: &Cena) -> Self {
+    pub(super) fn nova(nome: &str, cena: &Cena) -> Self {
         Self::com(nome, cena, &Config::padrao())
     }
 
@@ -46,14 +46,14 @@ impl Mesa {
     }
 
     #[track_caller]
-    fn certo(&mut self, op: Value) -> Vec<String> {
+    pub(super) fn certo(&mut self, op: Value) -> Vec<String> {
         let r = self.pedir(op).unwrap();
         assert_eq!(r.motivos, Vec::<String>::new());
         r.avisos
     }
 
     #[track_caller]
-    fn negado(&mut self, op: Value, diz: &str) {
+    pub(super) fn negado(&mut self, op: Value, diz: &str) {
         let antes = self.s.cena().clone();
         match self.pedir(op) {
             Err(e) => assert!(e.contains(diz), "{e}"),
@@ -62,7 +62,7 @@ impl Mesa {
         assert!(*self.s.cena() == antes);
     }
 
-    fn peca(&self, nome: &str) -> &Objeto {
+    pub(super) fn peca(&self, nome: &str) -> &Objeto {
         let c = self.s.cena();
         &c.objetos[c.peca(nome).unwrap()]
     }
@@ -348,6 +348,45 @@ fn a_figura_ganha_base_por_formula() {
 }
 
 #[test]
+fn o_numero_gravado_na_figura_e_na_peca_mista_segue_a_medida() {
+    let gravar = |texto: &str, d: f64| {
+        json!({"op": "juntar_formula", "peca": "Figura", "medidas": {"d": d}, "passos": [
+            {"nome": "base", "forma": {"tipo": "cilindro", "diametro": 50, "altura": 3}, "posicao": [0, 0, -2]},
+            {"nome": "numero", "faz": "tirar", "forma": {"tipo": "texto", "texto": texto, "altura_letra": 6,
+             "espessura": 1}, "posicao": [0, -17, 0.4]}]})
+    };
+    let mut m = Mesa::nova("formula-numero", &figura());
+    let antes = m.peca("Figura").malha.clone();
+    m.certo(gravar("{d:.1f}", 25.5));
+    let primeira = m.peca("Figura").malha.clone();
+    m.certo(json!({"op": "trocar_medida", "medidas": {"d": 31}}));
+    let mut n = Mesa::nova("formula-numero-2", &figura());
+    n.certo(gravar("31.0", 1.0));
+    assert!(m.peca("Figura").malha != primeira);
+    assert!(m.peca("Figura").malha == n.peca("Figura").malha);
+    assert!(m.peca("Figura").casca.as_ref().unwrap().malha == antes);
+
+    // Peça mista: o número é exato, a casca fica como está.
+    let mut m = mista_com_numero();
+    let casca = m.peca("base").casca.clone();
+    let primeira = m.peca("base").malha.clone();
+    m.certo(json!({"op": "trocar_medida", "medidas": {"d": 31}}));
+    assert!(m.peca("base").malha != primeira);
+    assert!(m.peca("base").casca == casca);
+    volume(&m.peca("base").malha);
+}
+
+fn mista_com_numero() -> Mesa {
+    let mut m = Mesa::nova("formula-numero-mista", &figura());
+    m.certo(json!({"op": "peca_formula", "nome": "base", "medidas": {"d": 25.5}, "passos": [
+        {"nome": "corpo", "forma": {"tipo": "cilindro", "diametro": 80, "altura": 6}},
+        {"nome": "numero", "faz": "tirar", "forma": {"tipo": "texto", "texto": "{d}", "altura_letra": 12,
+         "espessura": 2}, "posicao": [0, 0, 5]}], "posicao": [100, 0, 0]}));
+    m.certo(json!({"op": "esculpir_casca", "peca": "base", "exato": ["numero"]}));
+    m
+}
+
+#[test]
 fn a_folga_do_perfil_so_muda_quando_se_pede() {
     let mut m = Mesa::nova("formula-folga", &figura());
     m.certo(base());
@@ -391,4 +430,30 @@ fn peca_em_pedacos_ou_so_de_nome_errado_e_recusada() {
         .map(|_| ()),
         "",
     );
+}
+
+/// A recusa de nome em branco só vale para peça e parte novas: o arquivo antigo continua servindo.
+#[test]
+fn arquivo_com_nome_em_branco_abre_e_troca_medida() {
+    for (nome, peca, parte) in [
+        ("branco-peca", " ", "corpo"),
+        ("sinal-peca", "--", "corpo"),
+        ("branco-parte", "base", ""),
+    ] {
+        let mut m = Mesa::nova(nome, &figura());
+        m.certo(base());
+        let mut c = m.s.cena().clone();
+        let i = c.peca("base").unwrap();
+        c.objetos[i].nome = peca.into();
+        let f = c.objetos[i].formula.as_mut().unwrap();
+        f.passos[0].nome = parte.into();
+        let arquivo = m.pasta.0.join("antigo.mixer");
+        arquivos::gravar(&c, &arquivo).unwrap();
+        let aberta = arquivos::ler(&arquivo, None).unwrap().cena;
+        assert!(aberta.objetos[i] == c.objetos[i]);
+        let mut m = Mesa::nova(&format!("{nome}-aberto"), &aberta);
+        m.certo(json!({"op": "trocar_medida", "medidas": {"diametro": 70}}));
+        let d = m.s.cena().objetos[i].malha.medir();
+        entre(d.maximo[0] - d.minimo[0], 69.98, 70.0);
+    }
 }

@@ -2,8 +2,10 @@
 //! refaz igual em outra máquina, sem o arquivo.
 
 use super::{
-    Forma, Formula, Passo,
+    Forma, Formula, Passo, Valores,
+    contas::MAIOR,
     contorno::{Laco, dobro_da_area},
+    modelo::{DOS_NUMEROS, preencher},
 };
 use crate::prontas;
 use glam::DVec2;
@@ -121,13 +123,56 @@ pub fn ler(dados: &[u8], quais: &str) -> Result<BTreeMap<char, Letra>, String> {
     Ok(l)
 }
 
+pub(crate) const UM_DOS_DOIS: &str = "diga altura, o corpo da fonte, ou altura_letra, a altura \
+                                      do texto desenhado: um dos dois";
+
+/// O tamanho do texto, em mm.
+#[derive(Clone, Copy)]
+pub(crate) enum Tamanho {
+    /// O corpo da fonte.
+    Corpo(f64),
+    /// Do ponto mais baixo ao mais alto do que se desenha.
+    Desenho(f64),
+}
+
+type Fonte<'a> = Option<(&'a str, Option<&'a BTreeMap<char, Letra>>)>;
+
+/// O menor e o maior ponto.
+fn caixa(l: impl Iterator<Item = DVec2>) -> [DVec2; 2] {
+    l.fold([DVec2::INFINITY, DVec2::NEG_INFINITY], |[a, b], p| {
+        [a.min(p), b.max(p)]
+    })
+}
+
 /// Os laços do texto, com o meio dele em 0,0. A fonte traz as letras já lidas.
 pub(crate) fn lacos(
     texto: &str,
-    altura: f64,
-    fonte: Option<(&str, Option<&BTreeMap<char, Letra>>)>,
+    tamanho: Tamanho,
+    fonte: Fonte,
     erro: f64,
 ) -> Result<Vec<Laco>, String> {
+    let alto = match tamanho {
+        Tamanho::Corpo(corpo) => return com_corpo(texto, corpo, fonte, erro),
+        Tamanho::Desenho(alto) => alto,
+    };
+    let um = contornos(texto, 1.0, fonte)?;
+    let [a, b] = caixa(um.into_iter().flatten().map(DVec2::from));
+    // Só espaço não tem ponto nenhum: a conta de baixo diz que está vazio.
+    let corpo = if b.y > a.y { alto / (b.y - a.y) } else { alto };
+    if corpo > MAIOR {
+        return Err(format!(
+            "altura_letra = {alto} pede letra de corpo {corpo:.0} mm, e o maior é {MAIOR}"
+        ));
+    }
+    let mut l = com_corpo(texto, corpo, fonte, erro)?;
+    // Tirar os pontos à toa muda um nada a altura: aqui ela volta a ser a pedida.
+    let [a, b] = caixa(l.iter().flatten().copied());
+    let k = alto / (b.y - a.y);
+    l.iter_mut().flatten().for_each(|p| *p *= k);
+    Ok(l)
+}
+
+fn contornos(texto: &str, altura: f64, fonte: Fonte) -> Result<Vec<Vec<[f64; 2]>>, String> {
     let mut l: Vec<Vec<[f64; 2]>> = Vec::new();
     if let Some((nome, letras)) = fonte {
         let mut x = 0.0;
@@ -145,6 +190,11 @@ pub(crate) fn lacos(
     } else {
         l = prontas::contornos_do_texto(texto, altura)?;
     }
+    Ok(l)
+}
+
+fn com_corpo(texto: &str, corpo: f64, fonte: Fonte, erro: f64) -> Result<Vec<Laco>, String> {
+    let l = contornos(texto, corpo, fonte)?;
     // Letra com traços por cima um do outro, ou letra que toca a vizinha, vira uma coisa só.
     let s = CrossSection::from_polygons_with_fill_rule(&l, manifold3d::FillRule::NonZero);
     let s = s.simplify(erro / 4.0);
@@ -155,11 +205,7 @@ pub(crate) fn lacos(
     if l.is_empty() {
         return Err("o texto está vazio".into());
     }
-    let (mut a, mut b) = (DVec2::INFINITY, DVec2::NEG_INFINITY);
-    for p in l.iter().flatten() {
-        a = a.min(*p);
-        b = b.max(*p);
-    }
+    let [a, b] = caixa(l.iter().flatten().copied());
     let meio = a.midpoint(b);
     l.iter_mut().flatten().for_each(|p| *p -= meio);
     Ok(l)
@@ -167,33 +213,55 @@ pub(crate) fn lacos(
 
 impl Formula {
     /// Lê dos arquivos de fonte as letras que ainda faltam. Quem já tem todas não procura o
-    /// arquivo.
+    /// arquivo. Texto com medida guarda também as letras de qualquer número.
     pub fn ler_letras(&mut self) -> Result<(), String> {
-        fn textos<'a>(l: &'a [Passo], fim: &mut Vec<(&'a str, &'a str)>) {
+        fn textos<'a>(l: &'a [Passo], fim: &mut Vec<(&'a str, &'a str, bool)>) {
             for p in l {
                 match &p.forma {
                     Forma::Texto {
                         texto,
                         fonte: Some(f),
+                        preenche,
                         ..
-                    } => fim.push((f, texto)),
+                    } => fim.push((f, texto, *preenche)),
                     Forma::Conjunto { passos } => textos(passos, fim),
                     _ => {}
                 }
             }
         }
-        let mut l = Vec::new();
-        textos(&self.passos, &mut l);
-        let l: Vec<(String, String)> = l.into_iter().map(|(a, b)| (a.into(), b.into())).collect();
+        let mut escritos = Vec::new();
+        textos(&self.passos, &mut escritos);
+        let mut l: Vec<(String, String, bool)> = Vec::new();
+        for (fonte, texto, preenche) in escritos {
+            let cheio = if preenche {
+                preencher(texto, &Valores::novos(self)?)
+                    .map_err(|e| format!("texto {texto:?}: {e}"))?
+            } else {
+                texto.into()
+            };
+            l.push((fonte.into(), cheio, preenche));
+        }
         self.letras.retain(|f, _| l.iter().any(|x| x.0 == *f));
-        for (fonte, texto) in l {
+        for (fonte, texto, preenche) in l {
             let tem = self.letras.entry(fonte.clone()).or_default();
-            let faltam: String = texto.chars().filter(|c| !tem.contains_key(c)).collect();
-            if faltam.is_empty() {
+            let falta = |c: &char| !tem.contains_key(c);
+            let faltam: String = texto.chars().filter(falta).collect();
+            let numeros = if preenche { DOS_NUMEROS } else { "" };
+            let numeros: Vec<char> = numeros.chars().filter(falta).collect();
+            if faltam.is_empty() && numeros.is_empty() {
                 continue;
             }
-            let dados = std::fs::read(&fonte).map_err(|e| format!("fonte {fonte}: {e}"))?;
+            let dados = match std::fs::read(&fonte) {
+                Ok(d) => d,
+                // O que o texto usa agora já está guardado.
+                Err(_) if faltam.is_empty() => continue,
+                Err(e) => return Err(format!("fonte {fonte}: {e}")),
+            };
             tem.extend(ler(&dados, &faltam).map_err(|e| format!("fonte {fonte}: {e}"))?);
+            // A fonte pode não ter todos: só faz falta se um dia o número usar.
+            for c in numeros {
+                tem.extend(ler(&dados, &c.to_string()).unwrap_or_default());
+            }
         }
         Ok(())
     }

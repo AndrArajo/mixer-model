@@ -254,3 +254,34 @@ fn escala_e_pedaco_nao_ficam_com_a_formula() {
         "pedaço: saiu de uma peça por fórmula e virou malha",
     );
 }
+
+#[test]
+fn nome_em_branco_na_operacao_e_recusado() {
+    let c = bola();
+    let p = |n: &str| json!([{"nome": n, "forma": {"tipo": "esfera", "raio": 21}, "posicao": [0, 0, 20]}]);
+    for n in ["", " "] {
+        negado(
+            &c,
+            json!({"op": "peca_formula", "nome": n, "passos": p("a")}),
+            "\"nome\": \"base\"",
+        );
+    }
+    let branco = "passos[0].nome está em branco";
+    negado(
+        &c,
+        json!({"op": "peca_formula", "nome": "x", "passos": p(" ")}),
+        branco,
+    );
+    negado(
+        &c,
+        json!({"op": "juntar_formula", "peca": "Figura", "passos": p(" ")}),
+        branco,
+    );
+    // Sem nome a parte ganha um, como antes.
+    for op in [
+        json!({"op": "peca_formula", "nome": "x", "passos": p("")}),
+        json!({"op": "juntar_formula", "peca": "Figura", "passos": p("")}),
+    ] {
+        fazer(&mut c.clone(), op).unwrap();
+    }
+}

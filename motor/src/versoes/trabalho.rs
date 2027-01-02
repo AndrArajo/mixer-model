@@ -79,6 +79,9 @@ pub struct Passo {
     /// O motivo de quem aceitou uma recusa neste passo.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub forcada: Option<String>,
+    /// As peças que este passo mudou aceitando parede fina.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parede_em: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -95,7 +98,7 @@ pub struct Versao {
     /// O arquivo da figura que valia, já somado com os modelos: o nome dele em `figuras/`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub figura: Option<String>,
-    /// Feita aceitando uma recusa, com o motivo. Não se exporta sem forçar de novo.
+    /// Feita aceitando uma recusa, com o motivo. Só se exporta com a parede dela aceita.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub forcada: Option<String>,
 }
@@ -273,6 +276,11 @@ fn numero(versao: &str) -> Option<u32> {
 }
 
 impl Trabalho {
+    /// Começa do zero: a `v00` não tem peça nenhuma, e a primeira vem de um pedido.
+    pub fn criar_vazio(pasta: &Path, ficha: Ficha, config: &Config) -> Result<Self, String> {
+        Self::criar_com(pasta, ficha, &Cena::default(), config)
+    }
+
     /// Começa um trabalho com a figura em `v00`. A pasta não pode ter outro.
     pub fn criar(pasta: &Path, ficha: Ficha, cena: &Cena) -> Result<Self, String> {
         Self::criar_com(pasta, ficha, cena, &Config::padrao())
@@ -301,14 +309,20 @@ impl Trabalho {
             trava: Some(trancar(pasta)?),
             ficha,
         };
-        let descricao = format!("veio de {}", t.ficha.entrada);
+        let descricao = match t.ficha.entrada.as_str() {
+            "" => "começou do zero".to_owned(),
+            e => format!("veio de {e}"),
+        };
         t.gravar(cena, None, "base", &descricao, vec![])?;
-        let posta = cena.toda_no_lugar();
-        match Mapa::novo(&Terreno::novo(&posta)) {
-            Ok(m) => gravar_json(&t.pasta.join(MAPA), &m)?,
-            Err(e) => t
-                .avisos
-                .push(format!("não deu para dividir em partes: {e}")),
+        // Sem peça não há o que dividir: o mapa se faz quando alguém pedir as partes.
+        if cena.triangulos() > 0 {
+            let posta = cena.toda_no_lugar();
+            match Mapa::novo(&Terreno::novo(&posta)) {
+                Ok(m) => gravar_json(&t.pasta.join(MAPA), &m)?,
+                Err(e) => t
+                    .avisos
+                    .push(format!("não deu para dividir em partes: {e}")),
+            }
         }
         // Por último: sem este arquivo a pasta ainda não é um trabalho.
         gravar_json(&t.pasta.join("trabalho.json"), &t.ficha)?;
@@ -491,6 +505,11 @@ impl Trabalho {
         Ok(arquivos::ler(&self.arquivo(versao)?, None)?.cena)
     }
 
+    /// Como [`Trabalho::cena`], para quem aguenta a figura sem peça de quem começou do zero.
+    pub fn cena_ou_vazia(&self, versao: &str) -> Result<Cena, String> {
+        Ok(arquivos::ler_ou_vazia(&self.arquivo(versao)?, None)?.cena)
+    }
+
     pub fn regioes(&self) -> Result<Regioes, String> {
         ler_regioes(&self.pasta.join("regioes.json"))
     }
@@ -563,7 +582,7 @@ impl Trabalho {
         if let Some(b) = base {
             let b = self.pasta.join(b);
             if arquivos::base_de(&b)?.map_or(0, |b| b.1) + 1 < FILA {
-                let cena_base = arquivos::ler(&b, None)?.cena;
+                let cena_base = arquivos::ler_ou_vazia(&b, None)?.cena;
                 return arquivos::gravar_sobre(cena, &a, &b, &cena_base);
             }
         }

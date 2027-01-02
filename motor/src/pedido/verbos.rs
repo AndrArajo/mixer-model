@@ -12,7 +12,9 @@ pub use super::parecidos::{Aumentar, Como, Igualar, IrPara};
 pub use super::por_formula::{Construir, Contornar, Esculpir, Trocar};
 
 use super::contrato::Uso;
-use crate::{Cena, consertar::Quais, esquema, guia::Guia, plugin::Plugin};
+use crate::{
+    Cena, consertar::Quais, esquema, formula::apelidos::Ditos, guia::Guia, plugin::Plugin,
+};
 use glam::DVec3;
 use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
@@ -54,9 +56,16 @@ impl Verbo {
             };
             certo.insert(k.clone(), v);
         }
-        let v = Value::Object(certo);
-        esquema::conferir(&v, &self.parametros)
-            .map_err(|e| format!("{}: {e}. Exemplo: {}", self.nome, self.exemplo))?;
+        let mut v = Value::Object(certo);
+        let ditos = Ditos::trocar(&self.nome, &mut v);
+        let ditos = ditos.map_err(|e| format!("{}: {e}", self.nome))?;
+        esquema::conferir(&v, &self.parametros).map_err(|e| {
+            let e = ditos.no_erro(e);
+            match e.contains(esquema::EXEMPLO) {
+                true => format!("{}: {e}", self.nome),
+                false => esquema::dar_exemplo(&format!("{}: {e}", self.nome), &self.exemplo),
+            }
+        })?;
         Ok(v)
     }
 }

@@ -4,10 +4,12 @@
 use crate::{
     Cena,
     analise::Relatorio,
+    arquivos::SEM_PECA,
     conjunto::{self, Conjunto},
     consertar::{Conserto, Medidor, Quais, consertar},
     contrato::{Registro, Uso},
     esforco::Cargas,
+    formula::apelidos::Ditos,
     guia::Guia,
     imprimir::Achado,
     linha::{Condicao, DO_PROBLEMA, Nomes},
@@ -163,7 +165,13 @@ impl Atendente<'_> {
         if self.simular || r.as_ref().map_or(true, |r| r.recusa.is_some()) {
             s.voltar_a(marca)?;
         }
-        let mut r = r?;
+        // O pedido já tem os nomes de sempre: o erro volta para os que a pessoa escreveu.
+        let nome = pedido["pedido"].as_str().unwrap_or_default();
+        let ditos = Ditos::trocar(nome, &mut pedido.clone()).unwrap_or_default();
+        let mut r = r.map_err(|e| ditos.no_erro(e))?;
+        if let Some(x) = &mut r.recusa {
+            x.motivo = ditos.no_erro(std::mem::take(&mut x.motivo));
+        }
         // Nenhuma recusa fica sem dizer o que fazer.
         if let Some(x) = r.recusa.as_mut().filter(|x| x.saidas.is_empty()) {
             x.saidas = vec![format!(
@@ -176,6 +184,9 @@ impl Atendente<'_> {
 
     fn fazer(&self, s: &mut Sessao, pedido: &Value) -> Result<Atendido, String> {
         let mut l = ler(&s.registro, pedido)?;
+        if s.cena().triangulos() == 0 && l.nome != "construir" {
+            return Err(SEM_PECA.into());
+        }
         let marca = s.marcar();
         let antes = self.imagem.then(|| s.cena().clone());
         // Numa sessão com passos, o risco se compara com a figura de agora, não com a versão.
@@ -386,7 +397,7 @@ impl Atendente<'_> {
         if s.passos().is_empty() {
             return Ok(antes);
         }
-        let velha = s.trabalho.cena(&s.trabalho.estado.atual)?;
+        let velha = s.trabalho.cena_ou_vazia(&s.trabalho.estado.atual)?;
         self.depois(&velha, &antes, s.cena())
     }
 
@@ -410,7 +421,10 @@ impl Atendente<'_> {
     ) -> Result<(), String> {
         let (velha, antes) = match partida {
             Some(p) => p,
-            None => (s.trabalho.cena(&s.trabalho.estado.atual)?, (self.antes)()?),
+            None => (
+                s.trabalho.cena_ou_vazia(&s.trabalho.estado.atual)?,
+                (self.antes)()?,
+            ),
         };
         let depois = self.depois(&velha, &antes, s.cena())?;
         let novos = depois.1.novos(&antes.1);

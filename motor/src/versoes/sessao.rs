@@ -3,14 +3,20 @@
 
 use crate::{
     Cena, Objeto,
+    aceitos::{ParedeAceita, mexidas},
+    arquivos::SEM_PECA,
     camadas::Config,
     conferencia::{
-        Conferencia, Copias, Regras, Trava, conferir_arranjo, conferir_copias, travadas,
+        Conferencia, Copias, Lisas, Regras, Trava, conferir_arranjo, conferir_com, conferir_copias,
+        travadas,
     },
     contrato::{Chamada, Contrato, Dado, Registro, Uso},
     esforco::Cargas,
-    formula::guarda::{Guarda, cuida},
-    guia::Guia,
+    formula::{
+        guarda::{Guarda, cuida},
+        real::acompanhar,
+    },
+    guia::{Achada, Guia},
     livre::invadiu,
     medida::Medidas,
     operacoes::{com_modificadores, copias},
@@ -24,6 +30,9 @@ use glam::DAffine3;
 use rayon::prelude::*;
 use serde_json::Value;
 use std::{collections::BTreeMap, path::Path, time::Instant};
+
+/// As operações que fazem peça sem precisar de outra: uma delas começa o trabalho vazio.
+const DO_ZERO: [&str; 3] = ["peca_formula", "criar", "trazer"];
 
 /// O que um pedido deu.
 #[derive(Clone, Debug)]
@@ -39,6 +48,8 @@ pub struct Resultado {
     pub segundos: f64,
     /// Número no histórico.
     pub tentativa: usize,
+    /// As peças que mudaram com a parede fina aceita por escrito.
+    pub parede_em: Vec<String>,
 }
 
 /// Mudança feita fora do motor: por um plug-in ou à mão em outro programa.
@@ -109,6 +120,58 @@ struct Contexto<'a> {
 }
 
 impl Contexto<'_> {
+    /// As peças que a área diz, para a operação que só vale na peça inteira. `dito` são as do
+    /// campo `objeto`. `None` quando a área não escolhe peça: é a figura toda, ou só limita a
+    /// peça que o `objeto` já disse.
+    fn pecas_da_area(
+        &self,
+        posta: &Cena,
+        zona: &Zona,
+        achada: &Achada,
+        dito: Option<&[usize]>,
+    ) -> Result<Option<Vec<usize>>, String> {
+        if achada.zona == Zona::Tudo {
+            return Ok(None);
+        }
+        let nomes = |l: &[usize]| {
+            let l: Vec<&str> = l.iter().map(|&i| posta.objetos[i].nome.as_str()).collect();
+            l.join(", ")
+        };
+        let area = match zona {
+            Zona::Area(t) | Zona::Nome(t) => Some(format!("{t:?}")),
+            _ => None,
+        };
+        let Some(dito) = dito else {
+            if !achada.pecas.is_empty() {
+                return Ok(Some(achada.pecas.clone()));
+            }
+            let todas: Vec<usize> = (0..posta.objetos.len()).collect();
+            return Err(format!(
+                "vale para a peça inteira, e {} não é o nome de uma peça. Diga qual em objeto ou \
+                 na área: {}",
+                area.as_deref().unwrap_or("a área"),
+                nomes(&todas)
+            ));
+        };
+        // Números na zona só limitam.
+        let Some(area) = area else { return Ok(None) };
+        let pega = if achada.pecas.is_empty() {
+            let faces = self.guia.faces(&achada.zona, posta)?;
+            let com = |i: &usize| faces[*i].contains(&true);
+            (0..faces.len()).filter(com).collect()
+        } else {
+            achada.pecas.clone()
+        };
+        if !pega.iter().all(|i| dito.contains(i)) || !dito.iter().all(|i| pega.contains(i)) {
+            return Err(format!(
+                "o objeto diz {}, e a área {area} fica em {}: diga um só",
+                nomes(dito),
+                nomes(&pega)
+            ));
+        }
+        Ok((!achada.pecas.is_empty()).then(|| dito.to_vec()))
+    }
+
     /// Aplica o plano numa cópia. `Err` é pedido errado, que nem começou.
     fn executar(&self, cena: &Cena, plano: &Plano) -> Result<Resultado, String> {
         let inicio = Instant::now();
@@ -120,6 +183,7 @@ impl Contexto<'_> {
             cena: None,
             segundos: 0.0,
             tentativa: 0,
+            parede_em: vec![],
         };
         let config = plano.configurar(self.config)?;
         let mut uso = Uso::novo(&config, plano.perfil.as_deref().unwrap_or(self.perfil))?;
@@ -133,6 +197,10 @@ impl Contexto<'_> {
             .map(|p| self.registro.chamar_com(&p.op, &p.parametros, &uso))
             .collect::<Result<Vec<_>, _>>()?;
         plano.conferir_versoes(self.registro)?;
+        let comeca = |c: &Chamada| DO_ZERO.contains(&c.contrato.nome.as_str());
+        if cena.triangulos() == 0 && !chamadas.first().is_some_and(comeca) {
+            return Err(SEM_PECA.into());
+        }
         for (p, parametros) in chamadas.iter().filter_map(Chamada::de_fora) {
             p.liberar(Tipo::Operacao, parametros, self.autorizado)?;
         }
@@ -152,10 +220,9 @@ impl Contexto<'_> {
         let mut das_travas = Vec::new();
         for (p, chamada) in plano.operacoes.iter().zip(&chamadas) {
             let op = &p.op;
-            let alvo = p.alvo(&atual)?;
-            com_a_pilha_livre(&atual, &alvo, chamada.contrato)?;
+            let mut alvo = p.alvo(&atual)?;
             let zona = p.zona.clone().or_else(|| plano.zona.clone());
-            let zona = zona.or_else(|| chamada.zona()).ok_or(format!(
+            let mut zona = zona.or_else(|| chamada.zona()).ok_or(format!(
                 "{op}: falta dizer a zona. Para a figura inteira, use \"zona\": \"tudo\""
             ))?;
             let espera: Vec<_> = [&plano.espera, &p.espera]
@@ -170,7 +237,30 @@ impl Contexto<'_> {
             } else {
                 self.guia.seguir(&zona, &espera, &posta)
             };
-            let achada = achada.map_err(|e| format!("{op}: {e}"))?;
+            let mut achada = achada.map_err(|e| format!("{op}: {e}"))?;
+            // A área de um plano com outras operações é delas, e não de quem já diz a peça.
+            let dela = p.zona.is_some() || chamadas.iter().all(|c| c.contrato.peca_inteira);
+            if chamada.contrato.peca_inteira && (dela || p.objetos.is_empty()) {
+                let dito = (!p.objetos.is_empty()).then_some(&alvo[..]);
+                let l = self.pecas_da_area(&posta, &zona, &achada, dito);
+                if let Some(l) = l.map_err(|e| format!("{op}: {e}"))? {
+                    alvo = l;
+                    // Daqui em diante é o mesmo que ter dito só o objeto.
+                    (zona, achada.zona) = (Zona::Tudo, Zona::Tudo);
+                }
+            }
+            let real = achada.pecas.iter().map(|&i| &posta.objetos[i]);
+            if let Some(o) = real
+                .filter(|o| o.e_real())
+                .find(|_| !chamada.contrato.peca_inteira)
+            {
+                return Err(format!(
+                    "{op}: {} é um objeto real: ele acompanha a peça dele, e só muda trocando uma \
+                     medida",
+                    o.nome
+                ));
+            }
+            com_a_pilha_livre(&atual, &alvo, chamada.contrato)?;
             chamada.contrato.exigir(&atual, &alvo, &achada.zona)?;
             r.avisos.extend(achada.avisos);
             // Quem deu o nome da área, ou escolheu vértice por vértice, já disse onde agir.
@@ -221,12 +311,19 @@ impl Contexto<'_> {
                 }
                 None => chamada.aplicar_avisando(&mut atual, &alvo, &onde),
             };
+            let mut lisas = Lisas::new();
             let feito = feito.and_then(|dela| {
                 das_travas.extend(dela.into_iter().map(|a| format!("{op}: {a}")));
                 let avisos = if cuida(op) {
+                    acompanhar(&guarda, &mut atual, &uso)?;
+                    if parede.is_some() {
+                        lisas = guarda.lisas(&atual);
+                    }
                     guarda.contar(&atual)
                 } else {
-                    guarda.fechar(&mut atual)?
+                    let mut l = guarda.fechar(&mut atual)?;
+                    l.extend(acompanhar(&guarda, &mut atual, &uso)?);
+                    l
                 };
                 r.avisos.extend(avisos);
                 Ok(())
@@ -245,7 +342,13 @@ impl Contexto<'_> {
             };
             let copias = copias_feitas(&chamada.copias(), &atual, &alvo)
                 .map_err(|e| format!("{op}: {e}"))?;
-            let nova = julgar(&mut r, op, (&posta, &arranjo), (&atual, &copias), &regras);
+            let nova = julgar(
+                &mut r,
+                op,
+                (&posta, &arranjo),
+                (&atual, &copias, &lisas),
+                &regras,
+            );
             if r.motivos.is_empty() {
                 let l = invadiu(&posta, &nova, &self.guia.livres, &self.guia)?;
                 r.motivos
@@ -266,8 +369,13 @@ impl Contexto<'_> {
                 r.avisos
                     .push(format!("{op}: a área foi de {} para {} mm", mm(a), mm(b)));
             }
+            if aceita {
+                r.parede_em.extend(mexidas(&posta, &nova));
+            }
             posta = nova;
         }
+        r.parede_em.sort_unstable();
+        r.parede_em.dedup();
         r.avisos.splice(0..0, das_travas);
         if let Some(m) = plano.aceitar.get("parede") {
             r.avisos.push(format!("parede fina aceita: {m}"));
@@ -292,6 +400,7 @@ impl Contexto<'_> {
             cena: None,
             segundos: 0.0,
             tentativa: 0,
+            parede_em: vec![],
         };
         let regras = Regras {
             zona: &alcance,
@@ -302,7 +411,14 @@ impl Contexto<'_> {
         };
         let arranjo: Vec<_> = cena.objetos.iter().map(Objeto::sem_malha).collect();
         let mut chega = p.cena.clone();
-        match Guarda::nova(cena).fechar(&mut chega) {
+        let mut uso = Uso::novo(self.config, self.perfil)?;
+        uso.medidas.clone_from(&self.medidas);
+        let guarda = Guarda::nova(cena);
+        let feito = guarda.fechar(&mut chega).and_then(|mut l| {
+            l.extend(acompanhar(&guarda, &mut chega, &uso)?);
+            Ok(l)
+        });
+        match feito {
             Ok(l) => r.avisos.extend(l),
             Err(e) => {
                 r.motivos.push(format!("{}: {e}", p.nome));
@@ -314,7 +430,7 @@ impl Contexto<'_> {
             &mut r,
             &p.nome,
             (&posta, &arranjo),
-            (&chega, &copias),
+            (&chega, &copias, &Lisas::new()),
             &regras,
         );
         if r.motivos.is_empty() {
@@ -371,7 +487,7 @@ fn julgar(
     r: &mut Resultado,
     op: &str,
     (posta, arranjo): (&Cena, &[Objeto]),
-    (nova, copias): (&Cena, &Copias),
+    (nova, copias, lisas): (&Cena, &Copias, &Lisas),
     regras: &Regras,
 ) -> Cena {
     // Cena estragada não tem como ser posta no lugar; a conferência diz o defeito.
@@ -386,7 +502,7 @@ fn julgar(
     } else {
         nova.clone()
     };
-    let mut c = conferir_copias(posta, &nova, regras, copias);
+    let mut c = conferir_com(posta, &nova, regras, (copias, lisas));
     conferir_arranjo(arranjo, &guardada.objetos, regras.altera, &mut c);
     if c.passou() && c.mudanca.nenhuma() {
         if op == "copiar_cor" && !r.medidas.is_empty() {
@@ -466,7 +582,7 @@ impl Sessao {
 
     fn carregar(&mut self) -> Result<(), String> {
         let a = self.trabalho.pasta.join(self.arquivo());
-        self.cena = crate::arquivos::ler(&a, None)?.cena;
+        self.cena = crate::arquivos::ler_ou_vazia(&a, None)?.cena;
         Ok(())
     }
 
@@ -627,6 +743,7 @@ impl Sessao {
             tentativa: r.tentativa,
             config: plano.and_then(|p| p.config.clone()),
             forcada: plano.and_then(|p| p.aceitar.get("parede").cloned()),
+            parede_em: r.parede_em.clone(),
         });
         rascunho.feitos = numero;
         self.trabalho.estado.rascunho = Some(rascunho);
@@ -796,15 +913,25 @@ impl Sessao {
                 rotulo: rotulo.unwrap_or(&nomes),
                 descricao: &juntar(|p| &p.descricao),
                 tentativas: passos.iter().map(|p| p.tentativa).collect(),
-                forcada: Some(forcada).filter(|f| !f.is_empty()),
+                forcada: Some(forcada.clone()).filter(|f| !f.is_empty()),
             },
         );
-        if v.is_err() {
-            // O rascunho continua valendo se a versão não saiu.
-            self.trabalho.estado.rascunho = rascunho;
-            return v;
+        let nova = match v {
+            Ok(n) => n,
+            Err(e) => {
+                // O rascunho continua valendo se a versão não saiu.
+                self.trabalho.estado.rascunho = rascunho;
+                return Err(e);
+            }
+        };
+        let mut pecas: Vec<String> = passos.iter().flat_map(|p| p.parede_em.clone()).collect();
+        pecas.sort_unstable();
+        pecas.dedup();
+        if !pecas.is_empty() {
+            let motivo = forcada;
+            (self.trabalho).anotar_parede(&nova, ParedeAceita { pecas, motivo })?;
         }
         self.trabalho.apagar_rascunho()?;
-        v
+        Ok(nova)
     }
 }

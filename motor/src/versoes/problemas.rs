@@ -109,6 +109,16 @@ impl Lista {
         }
     }
 
+    /// Esta lista com o que a de outra versão tem a mais, para os códigos dela não se perderem.
+    #[must_use]
+    pub fn com_os_de(mut self, outra: &Self) -> Self {
+        let falta = |p: &&Problema| self.itens.iter().all(|q| q.codigo != p.codigo);
+        let novos: Vec<Problema> = outra.itens.iter().filter(falta).cloned().collect();
+        self.itens.extend(novos);
+        self.dados = self.dados.max(outra.dados);
+        self
+    }
+
     pub fn achar(&self, codigo: &str) -> Result<&Problema, String> {
         let nome = codigo.trim().to_uppercase();
         if let Some(p) = self.itens.iter().find(|p| p.codigo == nome) {

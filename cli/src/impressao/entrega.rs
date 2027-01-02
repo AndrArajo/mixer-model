@@ -3,15 +3,17 @@
 use crate::{
     arquivo,
     config::{ativa, com_rosca, config_de, perfil_de, trabalho_de},
-    figura::{abrir_no_lado, analise_autorizada, examinar, lado_de},
+    figura::{
+        abrir_no_lado, analise_autorizada, examinar, lado_de, paredes_de_antes, resolver_paredes,
+    },
     opcoes::Opcoes,
     plugin::{autorizacao, pastas},
     saida::Falha,
     trabalho::{curto, olhar, separar, uso},
 };
 use motor::{
-    aceitos::repartir,
-    analise::Relatorio,
+    aceitos::{de_parede, repartir, resolver_parede},
+    analise::{NAO_MEDIU, Relatorio},
     camadas::Config,
     cuidados::cuidados,
     exportar::{Entrega, FORMATOS, Gravar, Nomes, RECUSA, entregar, gravar_pecas, travar},
@@ -222,25 +224,64 @@ pub struct Preparo {
     mudou: bool,
 }
 
-/// O que ainda trava a entrega, sem os problemas já aceitos.
-fn travas(
-    r: &Relatorio,
-    t: &Trabalho,
-    versao: &str,
-    perfil: &Perfil,
-) -> Result<(Vec<String>, Vec<String>), String> {
-    let aceitos = t.aceitos()?;
-    if aceitos.is_empty() || r.impede.is_empty() {
-        return Ok((r.impede.clone(), vec![]));
-    }
+/// O que ainda trava a entrega e o que já foi aceito.
+#[derive(Default)]
+struct Travas {
+    impede: Vec<String>,
+    aceitos: Vec<String>,
+    /// A parede fina aceita, com a peça e o motivo, para quem imprime saber.
+    paredes: Vec<String>,
+}
+
+/// Sem os problemas já aceitos, por `aceitar` ou por `aceitando parede`.
+fn travas(r: &Relatorio, t: &Trabalho, versao: &str, perfil: &Perfil) -> Result<Travas, String> {
+    let nome = &t.ficha.perfil;
     let achados = diagnosticar(r, perfil, usize::MAX);
-    let l = Lista::ler(&t.pasta)?.seguinte(versao, &t.ficha.perfil, achados);
+    let l = Lista::ler(&t.pasta)?.seguinte(versao, nome, achados);
+    if t.paredes_a_resolver(versao)?.iter().any(|v| v == versao) {
+        // Os códigos que o aceite usa têm de continuar os mesmos.
+        l.gravar(&t.pasta)?;
+        resolver_parede(&t.pasta, &l, r)?;
+    }
+    let forcada = t.versao(versao)?.forcada.as_deref();
+    let aceitos = t.aceitos_em(versao)?;
     let (abertos, valem, voltaram) = repartir(&l, &aceitos);
-    let ficam = abertos.iter().filter(|p| p.achado.impede);
-    let ficam = ficam.map(|p| format!("{} {}", p.codigo, p.achado.em_texto()));
-    let valem = valem.iter().filter(|a| a.problema.achado.impede);
-    let valem = valem.map(|a| format!("{} ({})", a.problema.codigo, a.motivo));
-    Ok((voltaram.into_iter().chain(ficam).collect(), valem.collect()))
+    let valem: Vec<_> = (valem.iter())
+        .filter(|a| a.problema.achado.impede)
+        .collect();
+    let mut s = Travas::default();
+    for a in &valem {
+        let (p, motivo) = (&a.problema, &a.motivo);
+        s.aceitos.push(format!("{} ({motivo})", p.codigo));
+        let diz = format!("Parede fina de propósito em {}: {motivo}.", p.achado.peca);
+        if de_parede(r, &p.achado) && !s.paredes.contains(&diz) {
+            s.paredes.push(diz);
+        }
+    }
+    let ficam: Vec<_> = abertos.iter().filter(|p| p.achado.impede).collect();
+    if aceitos.is_empty() {
+        s.impede.clone_from(&r.impede);
+    } else {
+        s.impede.extend(voltaram);
+        let ficam = ficam.iter();
+        s.impede
+            .extend(ficam.map(|p| format!("{} {}", p.codigo, p.achado.em_texto())));
+        // Regra que não se conseguiu medir não vira problema com código, e ninguém a aceita.
+        let sem_medir = r.problemas.iter();
+        let sem_medir = sem_medir.filter(|a| a.impede && a.regra == NAO_MEDIU);
+        s.impede.extend(sem_medir.map(|a| a.problema.clone()));
+    }
+    if let Some(motivo) = forcada {
+        let diz = format!("a {versao} foi feita aceitando uma recusa: {motivo}");
+        if ficam.iter().any(|p| de_parede(r, &p.achado)) {
+            s.impede.push(diz);
+        } else if s.paredes.is_empty() {
+            s.aceitos.push(format!("parede ({motivo})"));
+            s.paredes
+                .push(format!("Parede fina de propósito: {motivo}."));
+        }
+    }
+    Ok(s)
 }
 
 pub fn preparar(t: &Trabalho, versao: &str, q: &Quer) -> Result<Preparo, String> {
@@ -274,13 +315,19 @@ pub fn preparar(t: &Trabalho, versao: &str, q: &Quer) -> Result<Preparo, String>
     }
     let nome = &t.ficha.perfil;
     let perfil = p.config.perfil(nome)?;
+    let de_antes = paredes_de_antes(t, versao)?;
+    resolver_paredes(&t.pasta, &de_antes, nome, &p.config, q.autorizado)?;
     let a = t.arquivo(versao)?;
     let r = analise_autorizada(&a.to_string_lossy(), nome, &p.config, q.autorizado)?.relatorio;
     let deitada = t.cena(versao)?.objetos.iter().any(|o| o.mesa.is_some());
     if q.formatos.contains(&"3mf") {
         p.cuidados = cuidados(&r, &perfil, deitada);
     }
-    (p.impede, p.aceitos) = travas(&r, t, versao, &perfil)?;
+    let s = travas(&r, t, versao, &perfil)?;
+    (p.impede, p.aceitos) = (s.impede, s.aceitos);
+    if q.formatos.contains(&"3mf") {
+        p.cuidados.extend(s.paredes);
+    }
     // O arquivo da figura que valia quando ela foi feita, ou o de hoje.
     let hoje = t.figura()?;
     let dela = if q.config_atual {
@@ -294,11 +341,6 @@ pub fn preparar(t: &Trabalho, versao: &str, q: &Quer) -> Result<Preparo, String>
     if let Some(f) = dela.or(hoje) {
         p.impede
             .extend(arquivo::impede(t, versao, &f, q.autorizado)?);
-    }
-    if let Some(motivo) = &t.versao(versao)?.forcada {
-        p.impede.push(format!(
-            "a {versao} foi feita aceitando uma recusa: {motivo}"
-        ));
     }
     Ok(p)
 }

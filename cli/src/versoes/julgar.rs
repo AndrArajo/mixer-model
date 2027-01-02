@@ -67,7 +67,7 @@ fn figura(alvo: &str) -> Result<Cena, String> {
         return Ok(arquivos::ler(a, None)?.cena);
     }
     let (t, v) = olhar(alvo)?;
-    t.cena(&v)
+    t.cena_ou_vazia(&v)
 }
 
 fn julgamento(c: &Conferencia) -> String {
@@ -97,7 +97,7 @@ pub fn comparar(args: &[&str]) -> Result<String, String> {
             let base = base.ok_or(format!("a {v} é a primeira: não há com o que comparar"))?;
             let z = zona(&o)?.or(zona_da_versao(&t, &v)?);
             let perfil = t.config.perfil(perfil.unwrap_or(&t.ficha.perfil))?;
-            (t.cena(&base)?, t.cena(&v)?, z, t.guia()?, perfil)
+            (t.cena_ou_vazia(&base)?, t.cena(&v)?, z, t.guia()?, perfil)
         }
         [a, b] => {
             let guia = Trabalho::olhar_com(&separar(a).0, &ativa()?)
@@ -144,7 +144,11 @@ fn regras_da(t: &Trabalho, versao: &str) -> Result<Vec<Regra>, String> {
         let a = t.arquivo(v)?;
         Ok::<_, String>(analise_com(&a.to_string_lossy(), perfil, &t.config)?.relatorio)
     };
-    let base = t.versao(versao)?.base.as_deref().map(analise).transpose()?;
+    let base = match t.versao(versao)?.base.as_deref() {
+        // Quem começou do zero não tem com que comparar.
+        Some(b) if t.ficha.entrada.is_empty() && t.cena_ou_vazia(b)?.objetos.is_empty() => None,
+        b => b.map(analise).transpose()?,
+    };
     Ok(t.ficha.criterio.revisar(&analise(versao)?, base.as_ref()))
 }
 
@@ -177,7 +181,7 @@ pub fn validar(args: &[&str]) -> Result<String, Falha> {
     if let Some(base) = &t.versao(&v)?.base {
         let z = zona_da_versao(&t, &v)?.unwrap_or(Zona::Tudo);
         let c = contra(
-            &t.cena(base)?,
+            &t.cena_ou_vazia(base)?,
             &t.cena(&v)?,
             &z,
             &t.guia()?,

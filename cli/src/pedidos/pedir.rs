@@ -2,7 +2,7 @@
 //! perfil, e o que não dá para fazer volta com o que dá.
 
 use crate::{
-    figura::{analise_autorizada, guardar_analise},
+    figura::{analise_autorizada, guardar_analise, paredes_de_antes, resolver_paredes},
     olhar::lado,
     opcoes::Opcoes,
     plugin::autorizacao,
@@ -12,7 +12,9 @@ use crate::{
 };
 use motor::{
     Cena,
-    analise::Relatorio,
+    aceitos::resolver_parede,
+    analise::{Relatorio, VERSAO},
+    arquivos::SEM_PECA,
     camadas::Config,
     contrato::Uso,
     cumprir::Cumprida,
@@ -40,6 +42,10 @@ pub struct Partida {
     arquivo: String,
     versao: String,
     perfil: String,
+    /// O do trabalho: só nele a parede aceita por escrito vira problema aceito.
+    perfil_dele: String,
+    /// As versões de antes que têm parede aceita e ainda não foram medidas.
+    de_antes: Vec<(String, String)>,
     config: Config,
     guia: Guia,
     autorizado: Autorizacao,
@@ -57,6 +63,8 @@ impl Partida {
             arquivo: t.arquivo(versao)?.to_string_lossy().into(),
             versao: versao.into(),
             perfil: perfil.unwrap_or(&t.ficha.perfil).into(),
+            perfil_dele: t.ficha.perfil.clone(),
+            de_antes: paredes_de_antes(t, versao)?,
             config: t.config.clone(),
             guia: t.guia()?,
             autorizado,
@@ -66,11 +74,39 @@ impl Partida {
     /// A análise da versão e a lista dela, com os códigos que o trabalho já deu.
     pub fn lista(&self) -> Result<(Relatorio, Lista), String> {
         let (perfil, config) = (&self.perfil, &self.config);
+        if *perfil == self.perfil_dele {
+            resolver_paredes(&self.pasta, &self.de_antes, perfil, config, self.autorizado)?;
+        }
         let r = analise_autorizada(&self.arquivo, perfil, config, self.autorizado)?.relatorio;
         let achados = diagnosticar(&r, &config.perfil(perfil)?, usize::MAX);
         let l = Lista::ler(&self.pasta)?.seguinte(&self.versao, perfil, achados);
         l.gravar(&self.pasta)?;
+        self.resolver(&l, &r)?;
         Ok((r, l))
+    }
+
+    fn resolver(&self, l: &Lista, r: &Relatorio) -> Result<(), String> {
+        if self.perfil == self.perfil_dele {
+            resolver_parede(&self.pasta, l, r)?;
+        }
+        Ok(())
+    }
+
+    /// A mesma, e a de nenhuma peça no trabalho que começou do zero.
+    fn lista_ou_vazia(&self, exame: &Exame) -> Result<(Relatorio, Lista), String> {
+        match self.lista() {
+            Err(e) if e.ends_with(SEM_PECA) => {
+                let l = Lista::ler(&self.pasta)?.seguinte(&self.versao, &self.perfil, vec![]);
+                // Sem peça não há o que medir, e tudo o que a primeira trouxer é novo.
+                let r = Relatorio {
+                    versao: VERSAO,
+                    perfil: exame.perfil.into(),
+                    ..Relatorio::default()
+                };
+                Ok((r, l))
+            }
+            r => r,
+        }
     }
 
     /// Atende o pedido na figura da sessão, sem gravar versão.
@@ -191,7 +227,7 @@ impl Partida {
         };
         let a = Atendente {
             medidor: &exame,
-            antes: &|| self.lista(),
+            antes: &|| self.lista_ou_vazia(&exame),
             simular,
             imagem: false,
             ensaio: false,
@@ -216,6 +252,7 @@ impl Partida {
                 ..l.clone()
             };
             l.gravar(&s.trabalho.pasta)?;
+            self.resolver(&l, r)?;
         }
         Ok(format!(
             "{} → {nova}, em {}",

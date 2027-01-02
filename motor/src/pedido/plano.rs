@@ -5,6 +5,7 @@ use crate::{
     camadas::Config,
     contrato::Registro,
     escultura::pinceis::por_extenso,
+    formula::apelidos::Ditos,
     recibo::Expectativa,
     zona::{MARGEM, Zona},
 };
@@ -117,7 +118,26 @@ impl Plano {
             return Err("o plano não tem nenhuma operação".into());
         }
         p.pinceis_por_extenso(&config);
+        p.nomes_de_sempre();
         Ok(p)
+    }
+
+    /// A fórmula se guarda com os nomes de sempre. As operações ficam com os que a pessoa
+    /// escreveu, para o erro falar com eles; o que estiver errado se diz ao chamar cada uma.
+    fn nomes_de_sempre(&mut self) {
+        let mut v = inteiro(&self.original);
+        let mut mudou = false;
+        for o in v["operacoes"].as_array_mut().into_iter().flatten() {
+            let nome = o["op"].as_str().unwrap_or_default().to_owned();
+            let mut novo = o.clone();
+            if Ditos::trocar(&nome, &mut novo).is_ok_and(|d| !d.nenhum()) {
+                *o = novo;
+                mudou = true;
+            }
+        }
+        if mudou {
+            self.original = v;
+        }
     }
 
     /// O pedido guardado leva o pincel inteiro: mudar depois o pincel salvo não muda o traço já
@@ -238,7 +258,11 @@ impl Pedido {
 
     /// As peças pedidas, pelo nome inteiro ou pelo fim dele, depois do ponto.
     pub fn alvo(&self, cena: &Cena) -> Result<Vec<usize>, String> {
-        let com_forma = |i: &usize| !cena.objetos[*i].malha.triangulos.is_empty();
+        // O objeto real acompanha a peça dele: só entra quando alguém o chama pelo nome.
+        let com_forma = |i: &usize| {
+            let o = &cena.objetos[*i];
+            !o.malha.triangulos.is_empty() && !o.e_real()
+        };
         if self.objetos.is_empty() {
             return Ok((0..cena.objetos.len()).filter(com_forma).collect());
         }

@@ -162,7 +162,15 @@ pub(crate) fn fazer(f: &Forma, j: &Jeito) -> Result<Manifold, String> {
     } else {
         1.0 / (TAU / f64::from(n) / 2.0).cos()
     };
-    let mut s = barra([maior * k, menor * k], p, l, n);
+    let mut s = if j.v.sem_fio {
+        // O que sobra de parede: do fundo do fio no furo, e no núcleo da barra.
+        let r = if j.cheio { menor } else { maior };
+        let laco = (0..n).map(|k| angulo(k, n));
+        let laco: Vec<DVec2> = laco.map(|(s, c)| DVec2::new(c, s) * r * k).collect();
+        camadas(&[(vec![laco.clone()], -1.0), (vec![laco], l + 1.0)])?
+    } else {
+        barra([maior * k, menor * k], p, l, n)
+    };
     if *mao == Mao::Esquerda {
         s.p.iter_mut().for_each(|p| p.y = -p.y);
         s.t.iter_mut().for_each(|t| t.swap(1, 2));

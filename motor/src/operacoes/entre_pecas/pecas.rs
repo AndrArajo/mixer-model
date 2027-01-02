@@ -76,6 +76,7 @@ operacao! {
     altera [Dado::Pecas], exige [], ate LONGE;
 
     const JA_DIZ_ONDE: bool = true;
+    const PECA_INTEIRA: bool = true;
 
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)
@@ -109,6 +110,7 @@ operacao! {
     altera [Dado::Pecas, Dado::Forma, Dado::Triangulos, Dado::Arranjo], exige [], ate LONGE;
 
     const JA_DIZ_ONDE: bool = true;
+    const PECA_INTEIRA: bool = true;
 
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)
@@ -149,7 +151,13 @@ fn renomear(cena: &mut Cena, i: usize, nome: &str) -> Result<(), String> {
     {
         return Err(format!("já há uma peça {nome}"));
     }
-    cena.objetos[i].nome = nome.into();
+    let era = std::mem::replace(&mut cena.objetos[i].nome, nome.into());
+    // O objeto real continua sendo desta peça.
+    for r in cena.objetos.iter_mut().filter_map(|o| o.formula.as_mut()) {
+        if let Some(r) = r.real.as_mut().filter(|r| r.de == era) {
+            r.de = nome.into();
+        }
+    }
     Ok(())
 }
 
@@ -260,14 +268,27 @@ operacao! {
     altera [Dado::Pecas, Dado::Arranjo], exige [], ate LONGE;
 
     const JA_DIZ_ONDE: bool = true;
+    const PECA_INTEIRA: bool = true;
 
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)
     }
 
     fn aplicar(&self, cena: &mut Cena, alvo: &[usize]) -> Result<(), String> {
-        if alvo.len() == cena.objetos.len() {
-            return Err("isso apagaria a figura inteira: diga em objeto qual peça".into());
+        // O objeto real não conta: sem peça que se imprima, não há figura.
+        let ficam = |i: usize| !alvo.contains(&i) && !cena.objetos[i].e_real();
+        if !(0..cena.objetos.len()).any(ficam) {
+            let l: Vec<&Objeto> = cena.objetos.iter().filter(|o| !o.e_real()).collect();
+            return Err(match &l[..] {
+                [o] => format!(
+                    "isso apagaria a figura inteira: {} é a única peça dela, e tem de ficar uma",
+                    o.nome
+                ),
+                l => format!(
+                    "isso apagaria a figura inteira: diga qual peça, como objeto={0:?} ou em {0:?}",
+                    l[l.len() - 1].nome
+                ),
+            });
         }
         // Uma de cada vez, da última para a primeira: os números das outras não mudam.
         let mut l = alvo.to_vec();
@@ -293,6 +314,7 @@ operacao! {
     altera [Dado::Pecas, Dado::Arranjo], exige [], ate LONGE;
 
     const JA_DIZ_ONDE: bool = true;
+    const PECA_INTEIRA: bool = true;
 
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)
@@ -320,6 +342,7 @@ operacao! {
     altera [Dado::Arranjo], exige [], ate LONGE;
 
     const JA_DIZ_ONDE: bool = true;
+    const PECA_INTEIRA: bool = true;
 
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)
@@ -358,6 +381,7 @@ operacao! {
     altera [Dado::Arranjo], exige [], ate LONGE;
 
     const JA_DIZ_ONDE: bool = true;
+    const PECA_INTEIRA: bool = true;
 
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)
@@ -389,6 +413,7 @@ operacao! {
     altera [Dado::Arranjo], exige [], ate 0.01;
 
     const JA_DIZ_ONDE: bool = true;
+    const PECA_INTEIRA: bool = true;
 
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)
@@ -421,6 +446,7 @@ operacao! {
     altera [Dado::Arranjo], exige [], ate 0.01;
 
     const JA_DIZ_ONDE: bool = true;
+    const PECA_INTEIRA: bool = true;
 
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)
@@ -475,6 +501,7 @@ operacao! {
     altera [Dado::Forma, Dado::Arranjo], exige [], ate LONGE;
 
     const JA_DIZ_ONDE: bool = true;
+    const PECA_INTEIRA: bool = true;
 
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)
@@ -517,6 +544,7 @@ operacao! {
     altera [Dado::Forma, Dado::Arranjo], exige [], ate LONGE;
 
     const JA_DIZ_ONDE: bool = true;
+    const PECA_INTEIRA: bool = true;
 
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)
@@ -552,6 +580,7 @@ operacao! {
     altera [Dado::Arranjo], exige [], ate LONGE;
 
     const JA_DIZ_ONDE: bool = true;
+    const PECA_INTEIRA: bool = true;
 
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)
@@ -582,6 +611,7 @@ operacao! {
     altera [Dado::Arranjo], exige [], ate LONGE;
 
     const JA_DIZ_ONDE: bool = true;
+    const PECA_INTEIRA: bool = true;
 
     fn zona(&self) -> Option<Zona> {
         Some(Zona::Tudo)

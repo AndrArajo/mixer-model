@@ -8,6 +8,7 @@ use crate::{
     encaixe::Encaixes,
     escultura::pinceis::Pinceis,
     esquema,
+    formula::apelidos::Ditos,
     medida::Medidas,
     onde::Onde,
     perfil::Perfil,
@@ -72,6 +73,9 @@ pub struct Contrato {
     /// Dá para pedir sem dizer a área: os campos dela já dizem.
     #[serde(default)]
     pub ja_diz_onde: bool,
+    /// Ela mexe na peça inteira, e nunca num pedaço: a área só diz quais peças.
+    #[serde(default)]
+    pub peca_inteira: bool,
     /// Numa área travada ela para na borda e avisa, em vez de ser recusada inteira.
     #[serde(default)]
     pub para_na_trava: bool,
@@ -168,6 +172,9 @@ pub trait Operacao: DeserializeOwned + JsonSchema + 'static {
     const MUDANCA_MAX_MM: f64;
     /// Os campos dela já dizem em que mexe: `apagar_peca objeto="base"` não precisa de área.
     const JA_DIZ_ONDE: bool = false;
+    /// Ela vale para a peça inteira, como apagar e renomear. A área tem de ser o nome de uma
+    /// peça ou uma soma delas, e aí é o mesmo que dizer `objeto`.
+    const PECA_INTEIRA: bool = false;
     /// Ela mesma respeita as travas de [`Onde::travas`] e avisa o que ficou preso. A conferência
     /// continua valendo por cima.
     const PARA_NA_TRAVA: bool = false;
@@ -309,6 +316,8 @@ pub struct Registro {
 pub struct Chamada<'a> {
     pub contrato: &'a Contrato,
     feita: Feita<'a>,
+    /// Os nomes da linha que vieram nos passos de uma fórmula.
+    ditos: Ditos,
 }
 
 enum Feita<'a> {
@@ -379,7 +388,10 @@ impl Chamada<'_> {
         onde: &Onde,
     ) -> Result<Vec<String>, String> {
         match &self.feita {
-            Feita::Casa(o) => o.aplicar_avisando(cena, alvo, onde),
+            Feita::Casa(o) => {
+                let r = o.aplicar_avisando(cena, alvo, onde);
+                r.map_err(|e| self.ditos.no_erro(e))
+            }
             Feita::Fora(..) => Err("é de um plug-in, e só roda dentro de um trabalho".into()),
         }
     }
@@ -423,6 +435,7 @@ impl Registro {
             exige: O::EXIGE.into(),
             mudanca_max_mm: O::MUDANCA_MAX_MM,
             ja_diz_onde: O::JA_DIZ_ONDE,
+            peca_inteira: O::PECA_INTEIRA,
             para_na_trava: O::PARA_NA_TRAVA,
             parametros,
         };
@@ -653,12 +666,18 @@ impl Registro {
         uso: &Uso,
     ) -> Result<Chamada<'_>, String> {
         let (contrato, quem) = self.achar(nome)?;
-        let erro = |e: String| format!("{nome}: {e}");
-        esquema::conferir(parametros, &contrato.parametros).map_err(erro)?;
+        let mut parametros = parametros.clone();
+        let ditos = Ditos::trocar(nome, &mut parametros).map_err(|e| format!("{nome}: {e}"))?;
+        let erro = |e: String| format!("{nome}: {}", ditos.no_erro(e));
+        esquema::conferir(&parametros, &contrato.parametros).map_err(erro)?;
         let feita = match quem {
-            Quem::Casa(montar) => Feita::Casa(montar(parametros, uso).map_err(erro)?),
-            Quem::Fora(p) => Feita::Fora(p, parametros.clone()),
+            Quem::Casa(montar) => Feita::Casa(montar(&parametros, uso).map_err(erro)?),
+            Quem::Fora(p) => Feita::Fora(p, parametros),
         };
-        Ok(Chamada { contrato, feita })
+        Ok(Chamada {
+            contrato,
+            feita,
+            ditos,
+        })
     }
 }

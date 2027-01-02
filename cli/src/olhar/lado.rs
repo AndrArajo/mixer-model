@@ -150,7 +150,11 @@ fn linha(nome: &str, cena: &Cena, l: &[Camera], pedido: &Pedido) -> Result<Vec<T
 
 pub fn lado_a_lado(cenas: Vec<(String, Cena)>, destino: &Path, j: Jeito) -> Result<(), String> {
     let postas = cenas.into_iter().map(|(n, c)| (n, c.no_lugar()));
-    let postas: Vec<(String, Cena)> = postas.collect();
+    let mut postas: Vec<(String, Cena)> = postas.collect();
+    // Quem começou do zero não tem um antes para desenhar.
+    if postas.iter().any(|c| c.1.triangulos() > 0) {
+        postas.retain(|c| c.1.triangulos() > 0);
+    }
     let mudou = match &postas[..] {
         [(_, antes), (_, depois)] if j.ajudar => Mudou::achar(antes, depois)?,
         _ => Mudou::default(),

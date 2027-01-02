@@ -24,13 +24,20 @@ fn be(l: &[i32]) -> Vec<u8> {
 
 /// Uma fonte mínima, com um quadrado em `A`, montada byte a byte.
 fn fonte() -> Vec<u8> {
+    fonte_com(b'A', 1)
+}
+
+/// Como [`fonte`], com o quadrado na `primeira` letra; as seguintes não têm desenho.
+pub(super) fn fonte_com(primeira: u8, quantas: u8) -> Vec<u8> {
     // Um quadrado de 100 a 500, com um lado em curva para fora.
     let mut glyf = be(&[1, 100, 0, 600, 500, 4, 0]);
     glyf.extend([1u8, 1, 0, 1, 1]);
     glyf.extend(be(&[100, 400, 200, -200, -400, 0, 0, 250, 250, 0]));
     glyf.push(0);
-    let loca = be(&[0, 0, glyf.len() as i32 / 2]);
-    montar(vec![(b"glyf", glyf), (b"loca", loca)])
+    let fim = glyf.len() as i32 / 2;
+    let mut loca = be(&[0, 0]);
+    (0..quantas).for_each(|_| loca.extend(be(&[fim])));
+    montar(vec![(b"glyf", glyf), (b"loca", loca)], primeira, quantas)
 }
 
 /// O mesmo quadrado como as fontes `.otf` guardam: a barriga é uma curva de quatro pontos.
@@ -58,10 +65,10 @@ fn fonte_otf() -> Vec<u8> {
     cff.extend([0, 0, 0, 0]);
     cff.extend([0, 2, 1, 1, 2, 2 + letra.len() as u8, 14]);
     cff.extend(letra);
-    montar(vec![(b"CFF ", cff)])
+    montar(vec![(b"CFF ", cff)], b'A', 1)
 }
 
-fn montar(desenho: Vec<(&[u8; 4], Vec<u8>)>) -> Vec<u8> {
+fn montar(desenho: Vec<(&[u8; 4], Vec<u8>)>, primeira: u8, quantas: u8) -> Vec<u8> {
     let mut head = vec![0u8; 54];
     head[0..4].copy_from_slice(&[0, 1, 0, 0]);
     head[12..16].copy_from_slice(&[0x5f, 0x0f, 0x3c, 0xf5]);
@@ -69,12 +76,35 @@ fn montar(desenho: Vec<(&[u8; 4], Vec<u8>)>) -> Vec<u8> {
     let mut hhea = vec![0u8; 36];
     hhea[0..4].copy_from_slice(&[0, 1, 0, 0]);
     hhea[34..36].copy_from_slice(&2u16.to_be_bytes());
-    let mut maxp = vec![0, 1, 0, 0, 0, 2];
+    let mut maxp = vec![0, 1, 0, 0, 0, 1 + quantas];
     maxp.resize(32, 0);
-    let hmtx = be(&[500, 0, 600, 0]);
-    // cmap formato 4: só o `A` (65), que é o desenho 1.
+    let mut hmtx = be(&[500, 0, 600, 0]);
+    hmtx.extend(be(&[0]).repeat(usize::from(quantas) - 1));
+    // cmap formato 4: a primeira letra é o desenho 1.
+    let (a, b) = (i32::from(primeira), i32::from(primeira + quantas) - 1);
     let mut cmap = be(&[
-        0, 1, 3, 1, 0, 12, 4, 32, 0, 4, 4, 1, 0, 65, -1, 0, 65, -1, -64, 1, 0, 0,
+        0,
+        1,
+        3,
+        1,
+        0,
+        12,
+        4,
+        32,
+        0,
+        4,
+        4,
+        1,
+        0,
+        b,
+        -1,
+        0,
+        a,
+        -1,
+        1 - a,
+        1,
+        0,
+        0,
     ]);
     cmap.resize(44, 0);
     let mut l: Vec<(&[u8; 4], Vec<u8>)> = vec![
@@ -147,4 +177,65 @@ fn a_curva_da_fonte_otf_tambem_se_le() {
         "espessura": 1}}]),
     );
     assert!(com_nada.gerar().is_err());
+}
+
+/// A altura do que se desenha, em mm, com a forma como ela foi escrita.
+fn alto(forma: serde_json::Value) -> f64 {
+    let c = uma(forma).unwrap().malha.medir();
+    c.maximo[1] - c.minimo[1]
+}
+
+#[test]
+fn a_altura_da_letra_e_a_do_texto_desenhado() {
+    let p = Pasta::nova("formula-altura-letra");
+    p.com("f.ttf", fonte());
+    let texto =
+        |t: &str| json!({"tipo": "texto", "texto": t, "altura_letra": 3.7817, "espessura": 1});
+    for t in ["25.5", "gol", "-", "Ag"] {
+        let h = alto(texto(t));
+        assert!((h - 3.7817).abs() < 1e-3, "{t}: {h}");
+        // Com triângulo grosso a altura também tem de bater.
+        let mut f = com(json!({}), json!([{"forma": texto(t)}]));
+        f.erro_mm = 0.5;
+        let c = f.gerar().unwrap().malha.medir();
+        entre(c.maximo[1] - c.minimo[1], 3.7807, 3.7827);
+    }
+    let mut da_fonte = texto("AA");
+    da_fonte["fonte"] = json!(p.em("f.ttf"));
+    let mut f = com(json!({}), json!([{"forma": da_fonte}]));
+    f.ler_letras().unwrap();
+    let c = f.gerar().unwrap().malha.medir();
+    entre(c.maximo[1] - c.minimo[1], 3.7807, 3.7827);
+    // `altura` continua sendo o corpo: o quadrado da fonte tem 0,5 dele.
+    let mut do_corpo = json!({"tipo": "texto", "texto": "A", "altura": 10, "espessura": 1});
+    do_corpo["fonte"] = json!(p.em("f.ttf"));
+    let mut f = com(json!({}), json!([{"forma": do_corpo}]));
+    f.ler_letras().unwrap();
+    let c = f.gerar().unwrap().malha.medir();
+    entre(c.maximo[1] - c.minimo[1], 4.99, 5.01);
+}
+
+#[test]
+fn a_altura_do_texto_se_diz_de_um_jeito_so() {
+    let forma = |extra: serde_json::Value| {
+        let mut v = json!({"tipo": "texto", "texto": "A", "espessura": 1});
+        v.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        uma(v)
+    };
+    recusou(forma(json!({})), "ou altura_letra");
+    recusou(
+        forma(json!({"altura": 5, "altura_letra": 5})),
+        "um dos dois",
+    );
+    recusou(forma(json!({"altura_letra": 0})), "maior que zero");
+    recusou(
+        forma(json!({"altura_letra": 900, "texto": "-"})),
+        "pede letra de corpo",
+    );
+    recusou(
+        forma(json!({"altura_letra": 5, "texto": "  "})),
+        "o texto está vazio",
+    );
 }

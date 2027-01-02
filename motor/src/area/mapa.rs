@@ -6,7 +6,7 @@ use crate::{
     area::{
         amostras::{Achadas, Amostras, Rotulos},
         cor::em_rgb,
-        frase::{limpo, reservada},
+        frase::{No, limpo, reservada},
         lado::Lado,
         partes::{Ajuste, dividir},
         terreno::{Area, Terreno},
@@ -108,6 +108,10 @@ fn debaixo(dentro: &str, fora: &str) -> bool {
 impl Mapa {
     /// Divide a figura em partes, só com conta, e numera da maior para a menor.
     pub fn novo(t: &Terreno) -> Result<Self, String> {
+        // O objeto real não é parte da figura.
+        if t.cena.tem_real() {
+            return Self::novo(&Terreno::novo(&t.cena.sem_reais()));
+        }
         let tudo = t.tudo();
         let total = t.medir(&tudo).ok_or("a figura está vazia")?.area_mm2;
         let mut rotulos: Rotulos = Vec::new();
@@ -506,7 +510,8 @@ impl Mapa {
     /// Aceita a figura de agora como a certa: as partes passam a valer como estão nela.
     /// A superfície nova passa a ser uma parte em cada peça, sem nome.
     pub fn confirmar(&mut self, t: &Terreno, achadas: &mut Achadas) -> Result<(), String> {
-        for r in achadas.rotulos.iter_mut().filter(|r| r.contains(&NOVA)) {
+        let l = achadas.rotulos.iter_mut().zip(&t.cena.objetos);
+        for (r, _) in l.filter(|(r, o)| r.contains(&NOVA) && !o.e_real()) {
             let n = self.proximo;
             self.proximo += 1;
             r.iter_mut().filter(|c| **c == NOVA).for_each(|c| *c = n);
@@ -525,9 +530,36 @@ impl Mapa {
 
     /// Avisa quando a superfície da área não é mais a que ganhou nome.
     pub fn mudou(&self, t: &Terreno, achadas: &Achadas, area: &Area) -> Option<String> {
+        self.mudou_sem(t, achadas, area, &[])
+    }
+
+    /// Como [`Mapa::mudou`], para a área de um pedido. A peça chamada pelo nome, e que não
+    /// existia quando a figura foi dividida, não tem superfície antiga de que sair.
+    pub fn mudou_no(&self, t: &Terreno, a: &Achadas, area: &Area, no: &No) -> Option<String> {
+        let mut novas = no.pecas_ditas();
+        // Com uma peça antiga faltando, a de nome novo pode ser ela, só com o nome trocado.
+        if no.diz_tudo() && !self.amostras.falta_alguma(t.cena) {
+            novas.extend(t.cena.objetos.iter().map(|o| o.nome.as_str()));
+        }
+        novas.retain(|n| !self.amostras.conhece(n));
+        self.mudou_sem(t, a, area, &novas)
+    }
+
+    fn mudou_sem(
+        &self,
+        t: &Terreno,
+        achadas: &Achadas,
+        area: &Area,
+        sem: &[&str],
+    ) -> Option<String> {
         let (mut total, mut fora) = (0.0, 0.0);
         let mut agora: BTreeMap<u32, [f64; 2]> = BTreeMap::new();
-        for (i, p) in t.peles.iter().enumerate() {
+        let conta = |i: &usize| {
+            let o = &t.cena.objetos[*i];
+            !o.e_real() && !sem.contains(&o.nome.as_str())
+        };
+        for i in (0..t.peles.len()).filter(conta) {
+            let p = &t.peles[i];
             for f in 0..area[i].len() {
                 let mm = p.area(f as u32);
                 let c = agora.entry(achadas.rotulos[i][f]).or_default();

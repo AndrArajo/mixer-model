@@ -60,7 +60,7 @@ fn levar(m: &Manifold, a: &DAffine3) -> Manifold {
 }
 
 /// Onde vai cada cópia do passo.
-fn lugares(p: &Passo, j: &Jeito) -> Result<Vec<DAffine3>, String> {
+pub(super) fn lugares(p: &Passo, j: &Jeito) -> Result<Vec<DAffine3>, String> {
     let campo = |c: &str| format!("{}, {c}", j.onde);
     let g = j.v.tres(&campo("giro"), &p.giro)?;
     let em = j.v.tres(&campo("posicao"), &p.posicao)?;
@@ -89,12 +89,45 @@ fn lugares(p: &Passo, j: &Jeito) -> Result<Vec<DAffine3>, String> {
     Ok(l.collect())
 }
 
+impl Passo {
+    /// Se o que ele tira não tem fim: um furo sem altura, sozinho ou num conjunto.
+    pub(crate) fn sem_fim(&self) -> bool {
+        match &self.forma {
+            Forma::Furo { altura, .. } => altura.is_none(),
+            Forma::Conjunto { passos } => passos.iter().any(|p| p.faz == Faz::Unir && p.sem_fim()),
+            _ => false,
+        }
+    }
+}
+
+/// O sólido de um passo antes de ir para o lugar.
+fn solta(p: &Passo, j: &Jeito) -> Result<Manifold, String> {
+    match &p.forma {
+        Forma::Conjunto { passos } => fila(passos.iter(), j),
+        f => fazer(f, j),
+    }
+}
+
+/// A superfície dela, para comparar uma forma com a outra.
+pub(super) fn forma_de(p: &Passo, j: &Jeito) -> Result<Malha, String> {
+    let deste = Jeito {
+        cheio: p.faz != Faz::Tirar,
+        onde: p.nome.clone(),
+        ..*j
+    };
+    Ok(em_obra(&solta(p, &deste)?, 0.0)?.malha())
+}
+
 /// O sólido de um passo, já no lugar e com as cópias.
 fn um_passo(p: &Passo, j: &Jeito) -> Result<Manifold, String> {
-    let m = match &p.forma {
-        Forma::Conjunto { passos } => fila(passos.iter(), j)?,
-        f => fazer(f, j)?,
-    };
+    // Dentro de um conjunto que se tira, unir também é tirar da peça.
+    if matches!(p.forma, Forma::Furo { altura: None, .. }) && p.faz != Faz::Tirar && j.cheio {
+        return Err(format!(
+            "{}: furo sem altura não tem fim, e só serve para tirar. Diga a altura",
+            j.onde
+        ));
+    }
+    let m = solta(p, j)?;
     let l: Vec<Manifold> = lugares(p, j)?.iter().map(|a| levar(&m, a)).collect();
     match &l[..] {
         [so] => Ok(so.clone()),
@@ -175,7 +208,7 @@ pub(crate) fn em_obra(m: &Manifold, lasca: f64) -> Result<Obra, String> {
 }
 
 impl Formula {
-    fn jeito<'a>(&'a self, v: &'a Valores) -> Result<Jeito<'a>, String> {
+    pub(super) fn jeito<'a>(&'a self, v: &'a Valores) -> Result<Jeito<'a>, String> {
         if !(0.0005..=1.0).contains(&self.erro_mm) {
             return Err(format!(
                 "erro_mm = {}: precisa ficar entre 0.0005 e 1",
@@ -249,7 +282,10 @@ impl Formula {
 
     /// Faz a peça inteira por fórmula. A mesma fórmula dá sempre os mesmos triângulos.
     pub fn gerar(&self) -> Result<Gerada, String> {
-        let valores = Valores::novos(self)?;
+        self.gerar_com(Valores::novos(self)?)
+    }
+
+    pub(super) fn gerar_com(&self, valores: Valores) -> Result<Gerada, String> {
         let m = self.solido(&valores, &|_| true)?;
         let malha = em_obra(&m, self.lasca())?.malha();
         // Um vão fechado também vem à parte, com volume negativo.

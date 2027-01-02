@@ -1,6 +1,6 @@
 //! Passo 3.1: contrato, limites e manual saídos do código, e o `escalar`.
 
-use crate::comum::recusou;
+use crate::comum::{consta, recusou};
 use motor::{
     Cena, Malha, Objeto,
     contrato::{Contrato, Dado, Exigencia, Registro},
@@ -124,7 +124,7 @@ fn esquema_confere_cada_tipo() {
             "a = 0 está fora do limite: maior que 0 em diante",
         ),
         ("a", json!(1.5), "a precisa ser um número inteiro"),
-        ("b", json!(1), "b precisa ser um texto ou vazio"),
+        ("b", json!(1), "b precisa ser um texto"),
         ("c", json!("sim"), "c precisa ser true ou false"),
         (
             "d",
@@ -312,4 +312,181 @@ fn mesma_saida_com_qualquer_numero_de_nucleos() {
         Registro::default().contrato("escalar").unwrap().altera,
         [Dado::Forma]
     );
+}
+
+/// O erro inteiro de um pedido por fórmula com este campo trocado.
+fn da_formula(op: &str, v: Value) -> String {
+    let r = Registro::default();
+    let e = r.chamar(op, &v).map(|_| ()).unwrap_err();
+    assert!(
+        !e.contains("untagged") && !e.contains("variant") && !e.contains("vazio"),
+        "{e}"
+    );
+    e
+}
+
+#[test]
+fn medida_mal_escrita_diz_o_que_vale_e_da_exemplo() {
+    let com = |m: Value| {
+        let p = json!([{"forma": {"tipo": "cilindro", "diametro": "d", "altura": 3}}]);
+        da_formula(
+            "peca_formula",
+            json!({"nome": "k", "passos": p, "medidas": {"d": m}}),
+        )
+    };
+    const EXEMPLO: &str = r#"Exemplo: {"valor": 25.5, "fonte": "medida", "encaixe": true}"#;
+    for fonte in ["usuario", "padrao", "derivada"] {
+        let e = com(json!({"valor": 9, "fonte": fonte, "encaixe": true}));
+        let diz = r#"medidas.d.fonte só aceita "medida", "foto", "pesquisa" ou "estimada""#;
+        assert!(e.contains(diz) && e.contains(EXEMPLO), "{e}");
+    }
+    for (m, diz) in [
+        (json!({"valor": 9}), "falta medidas.d.fonte"),
+        (
+            json!({"valor": 9, "fonte": "foto", "encaixe": "sim"}),
+            "medidas.d.encaixe precisa ser true ou false",
+        ),
+        (
+            json!(null),
+            "medidas.d precisa ser um número, uma conta entre aspas ou um grupo com ",
+        ),
+    ] {
+        let e = com(m);
+        assert!(e.contains(diz) && e.contains(EXEMPLO), "{e}");
+    }
+    let e = da_formula("trocar_medida", json!({"medidas": {"d": true}}));
+    assert_eq!(
+        e,
+        "trocar_medida: medidas.d precisa ser um número ou uma conta entre aspas"
+    );
+    // O exemplo do erro roda, e a origem que só o motor escreve continua lida.
+    let r = Registro::default();
+    let p = json!([{"forma": {"tipo": "esfera", "diametro": "d"}}]);
+    for m in [
+        json!({"valor": 25.5, "fonte": "medida", "encaixe": true}),
+        json!({"valor": 25.5, "fonte": "calculada"}),
+        json!("5 + 5"),
+        json!(5),
+    ] {
+        let v = json!({"nome": "k", "passos": p, "medidas": {"d": m}});
+        assert!(r.chamar("peca_formula", &v).is_ok(), "{m}");
+    }
+}
+
+#[test]
+fn o_erro_da_forma_fala_so_dela() {
+    let com = |f: Value| {
+        da_formula(
+            "peca_formula",
+            json!({"nome": "k", "passos": [{"forma": f}]}),
+        )
+    };
+    let e = com(json!({"tipo": "cilindro", "diametro": 5}));
+    assert_eq!(e, "peca_formula: falta passos[0].forma.altura");
+    let e = com(json!({"tipo": "cone", "diametro": 10, "ponta": 5, "altura": 3}));
+    assert!(
+        e.starts_with("peca_formula: não conheço passos[0].forma.ponta."),
+        "{e}"
+    );
+    assert!(e.contains("diametro_topo") && !e.contains("lados"), "{e}");
+    let e = com(json!({"tipo": "cilindro", "diametro": true, "altura": 3}));
+    assert!(
+        e.ends_with("passos[0].forma.diametro precisa ser um número ou uma conta entre aspas"),
+        "{e}"
+    );
+    let e = com(json!({"tipo": "cilindr", "altura": 3}));
+    assert!(
+        e.contains("passos[0].forma.tipo só aceita \"caixa\", \"cilindro\""),
+        "{e}"
+    );
+    assert!(e.ends_with("Quis dizer cilindro?"), "{e}");
+    let e = com(json!({"altura": 3}));
+    assert!(e.contains("falta passos[0].forma.tipo: \"caixa\""), "{e}");
+    let faz =
+        json!({"nome": "k", "passos": [{"faz": "cortar", "forma": {"tipo": "esfera", "raio": 1}}]});
+    let e = da_formula("peca_formula", faz);
+    assert!(
+        e.contains("passos[0].faz só aceita \"unir\", \"tirar\", \"cruzar\""),
+        "{e}"
+    );
+    // O canto de um contorno, que pode ser só o lugar ou o lugar com jeito.
+    let e = com(json!({"tipo": "esticar", "altura": 2,
+        "contorno": {"fora": {"pontos": [[0, 0], {"em": [5, 0], "raio": 1}, "x"]}}}));
+    assert!(e.contains("pontos[1].raio"), "{e}");
+}
+
+#[test]
+fn numero_que_nao_cabe_no_tipo_e_recusado_com_o_limite() {
+    let e = json!({"properties": {"n": {"type": "integer", "format": "uint32"},
+        "b": {"type": "integer", "format": "uint8"}, "c": {"type": "integer", "format": "uint16"},
+        "i": {"type": "integer", "format": "int32"}, "z": {"type": "integer", "format": "uint"}}});
+    let ok = json!({"n": u32::MAX, "b": 255, "c": 9, "i": -1, "z": 5e9 as u64});
+    assert_eq!(conferir(&ok, &e), Ok(()));
+    recusou(
+        conferir(&json!({"n": 5_000_000_000_u64}), &e),
+        "até 4294967295",
+    );
+    recusou(conferir(&json!({"b": 256}), &e), "até 255");
+    recusou(conferir(&json!({"c": 70000}), &e), "até 65535");
+    recusou(
+        conferir(&json!({"i": 3_000_000_000_u64}), &e),
+        "até 2147483647",
+    );
+}
+
+#[test]
+fn a_uniao_diz_so_o_que_interessa() {
+    let ponto = json!({"type": "object", "required": ["em"], "exemplo": "{\"em\": 1}",
+        "properties": {"em": {"type": "number"}}});
+    let e = json!({"properties": {
+        "livre": {"anyOf": [{"type": "null"}, {"type": "number"}, ponto]},
+        "solto": {"anyOf": [{"type": "object", "properties": {"tipo": {"const": "a"}}},
+            {"type": "object", "required": ["q"], "properties": {"q": {}}}]},
+        "mapa": {"type": "object", "additionalProperties": {"type": "number"}},
+        "grupo": {"type": "object"},
+        "lista": {"type": "array", "items": {"type": "string"}},
+    }});
+    assert_eq!(
+        conferir(&json!({"livre": null, "mapa": {"x": 1}, "solto": {}}), &e),
+        Ok(())
+    );
+    for (v, diz) in [
+        (
+            json!({"livre": "a"}),
+            "livre precisa ser um número ou um grupo com em. Exemplo: {\"em\": 1}",
+        ),
+        (json!({"livre": {}}), "falta livre.em. Exemplo: {\"em\": 1}"),
+        (
+            json!({"solto": {"tipo": "outro"}}),
+            "solto.tipo só aceita \"a\"",
+        ),
+        (json!({"mapa": {"x": "a"}}), "mapa.x precisa ser um número"),
+    ] {
+        assert_eq!(conferir(&v, &e), Err(diz.into()));
+    }
+    let l = explicar(&e);
+    consta(&l, "mapa (opcional): {NOME: um número}.");
+    consta(&l, "grupo (opcional): um grupo de campos.");
+    consta(&l, "lista (opcional): lista: um texto.");
+    let m = Registro::default().verbo("construir").unwrap().manual();
+    for parte in [
+        "faz (opcional): \"unir\" | \"tirar\" | \"cruzar\"",
+        "altura (opcional): um número, ou uma conta entre aspas",
+        "passos (opcional): lista: {",
+        "medidas (opcional): {NOME: um número, ou uma conta entre aspas, ou {",
+        "soltas (opcional): true ou false",
+    ] {
+        assert!(m.contains(parte), "falta {parte} em:\n{m}");
+    }
+}
+
+/// A dica que já é uma pergunta não ganha ponto depois.
+#[test]
+fn o_exemplo_vem_depois_de_um_sinal_so() {
+    let r = Registro::default();
+    let pede = |v: Value| r.verbo("construir").unwrap().conferir(&v).unwrap_err();
+    let e = pede(json!({"peca": "a", "forma": "furp", "diametro": 5}));
+    assert!(e.contains("Quis dizer furo? Exemplo: construir"), "{e}");
+    let e = pede(json!({"peca": "a", "forma": "furo", "diametro": 5, "vezes": []}));
+    assert!(e.contains(". Exemplo: ") && !e.contains("?."), "{e}");
 }

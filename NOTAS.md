@@ -1,5 +1,44 @@
 # Notas de versão
 
+## 0.8.2
+
+**Pode recusar o que passava: leia antes de trocar**
+- Peça por fórmula com parede fina é recusada também quando nasce num pedido só. Antes, só em passos separados.
+  `aceitando parede "por quê"` continua valendo.
+- Pedaço solto, e furo reto que deixa parede fina, são recusados também em passos separados e ao trocar medida.
+- `trocar` sem `peca` pergunta em qual quando a mesma medida vale números diferentes. Com valores iguais, muda todas.
+- Operação de peça inteira (`apagar_peca`, `renomear`, `duplicar`, `mesa` e as outras) com zona só em números e sem
+  `objeto` é recusada: antes, agia em todas as peças.
+- `livre --formula` recusa na hora a fórmula que não fecha. Peça ou parte com nome vazio é recusada.
+- O `conferir-projeto` de projeto feito com `stl` não mudou.
+
+**Libera o que travava**
+- `aceitando parede "por quê"` passa a liberar o `exportar` NOME, só na parede das peças que o pedido mudou, como o
+  `aceitar P3`. Se ela piorar, volta a travar. Trabalho antigo com a marca: `aceitar` os problemas libera.
+- Peça por fórmula com rosca: a regra "fora da rosca" é medida na própria peça, sem o fio, também em `analisar`,
+  `validar`, `problemas` e `exportar` NOME. Os números da peça inteira não mudam, e a análise guardada é refeita.
+
+**Consertado**
+- O mesmo desenho dá o mesmo resultado em passos separados e num pedido só: a junção de duas partes não é mais
+  "fora do lugar da fórmula", e a ponta do fio da rosca não é mais "parede fina".
+- `em "PEÇA": ...` vale para peça criada depois do `novo`, e `apagar_peca` e as outras agem só nela.
+- Erro de medida, forma e passo diz o campo, o que vale e um exemplo; na forma, só o que falta naquela.
+- `mixer medida NOME` lista também as medidas das peças por fórmula.
+
+**Novo na peça por fórmula**
+- `mixer novo --nome NOME`, sem arquivo, começa do zero.
+- `altura_letra` é a altura do texto desenhado. `altura` continua sendo o corpo da fonte.
+- Medida dentro do texto: `texto="{aro:.1f}"`.
+- Furo sem `altura` atravessa, e continua atravessando quando a peça muda.
+- Em `passos` valem os nomes da linha (`largura`, `fundo`, `topo`, `x`, `vezes`). Os de antes continuam.
+- `contraparte_de=PECA`: o objeto real, que muda junto com a peça e não vai para a impressora. No `projeto.json`,
+  `trabalho` + `peca` no lugar de `stl`; o JSON ganha `lidas`, com a versão usada.
+- `soltas=sim` no `construir`, para peça de vários pedaços.
+
+**Arquivos**
+- Os de antes abrem e se regravam iguais. Peça com `altura_letra`, medida no texto, furo sem altura ou contraparte, e
+  trabalho começado do zero, não abrem na 0.8.1: ela recusa e diz o campo.
+
 ## 0.8.1
 
 **Novo: conferência de um projeto inteiro**
@@ -26,8 +65,8 @@
 - No perfil, o bloco `rosca`: `camada_mm`, `passo_min_mm`, `fios_min` e `fios_recomendado`. **A 0.8.0 recusa um
   perfil com ele:** troque o motor primeiro e a configuração depois.
 - Nas regras, `parede_abaixo_do_minimo_fora_da_rosca_pct` e `parede_abaixo_do_recomendado_fora_da_rosca_pct`: a
-  parede fina sem contar o filete. Só o `conferir-projeto` sabe onde fica a rosca: em `analisar` e `exportar` de um
-  arquivo com `--rosca`, saem com aviso; sem ela, a peça inteira conta.
+  parede fina sem contar o filete. Sabem onde ela fica o `conferir-projeto` e a peça por fórmula: em `analisar` e
+  `exportar` de um arquivo solto com `--rosca`, saem com aviso; sem ela, a peça inteira conta.
 - No tipo de encaixe, `frouxo`, `sem_contato` e `gira` (`rosca` pede o passo; `baioneta` sem ângulo avisa). Só o
   `conferir-projeto` os obedece; `pecas-conferir` continua recusando.
 

@@ -191,7 +191,8 @@ impl Mao<'_> {
             _ => format!("impressão: {}", self.partida()?.mostrar(self.s, &q)?),
         }];
         let mut certo = impedem == 0;
-        let quantas = self.s.cena().objetos.iter().filter(|o| !o.soltas).count();
+        let quantas = self.s.cena().objetos.iter();
+        let quantas = quantas.filter(|o| !o.soltas && !o.e_real()).count();
         if quantas > 1 {
             let a = self.arquivo();
             for (nome, r) in [

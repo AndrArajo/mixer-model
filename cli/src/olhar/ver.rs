@@ -87,6 +87,10 @@ pub fn render(args: &[&str]) -> Result<String, String> {
             arquivo: String::new(),
             cena: cena(l),
         },
+        // As cores de medida são da peça que se imprime: o objeto real só entra no desenho.
+        None if matches!(o.valor("modo"), None | Some("cinza" | "textura")) => {
+            Figura::abrir_com_reais(arquivo, o.valor("peca"))?
+        }
         None => Figura::abrir(arquivo, o.valor("peca"))?,
     };
     let config = config_de(arquivo)?;
